@@ -4,7 +4,10 @@ set -euo pipefail
 umask 077
 test "$(hostname)" = apps
 test "$(id -un)" = enicolalde
-test "$#" -eq 1
+if [[ $# != 1 && !( $# == 2 && ${2-} == --actualizar-conteo ) ]]; then
+  echo 'Uso: habilitar_centro.sh REVISION [--actualizar-conteo]' >&2
+  exit 2
+fi
 imsRevision="$1"
 [[ "$imsRevision" =~ ^[a-f0-9]{40}$ ]]
 imsCodigo='/home/enicolalde/bryan/centro_mando_ims'
@@ -23,6 +26,12 @@ cd "$imsTrabajo/enterprise"
 npm ci --omit=dev --ignore-scripts --no-audit --no-fund --cache "$imsDatos/cache/npm"
 npm test
 python3 -m unittest discover -s tests -p '*_test.py'
+if [[ ${2-} == --actualizar-conteo ]]; then
+  sudo -v
+  python3 -B deploy/actualizar_piloto.py --revision "$imsRevision" --conteos-esperados 352 --filas-esperadas 97822 \
+    --operacion-nativa --erp-consulta --erp-creacion --centro --actualizar-conteo
+  exec python3 -B deploy/verificar_cierre.py --revision "$imsRevision"
+fi
 python3 deploy/preparar_erp.py --registro "$imsDatos/ERP_LECTURA_5b24e0016a134b1e9aae96f878faf9ff/registro_erp_runtime_NO_COMPARTIR.json" --creacion
 sudo -v
 python3 deploy/preparar_centro.py

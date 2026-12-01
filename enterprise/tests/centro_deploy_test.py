@@ -83,3 +83,51 @@ class CentroDeployTest(unittest.TestCase):
    with self.assertRaises(op.p.PilotoError):cm.preparar_estado_sin_consolidar(admin)
    self.assertTrue(all(q.startswith('SELECT') for q in llamadas))
   with self.assertRaises(op.p.PilotoError):cm.preparar_estado_sin_consolidar(lambda q:[[anterior,'YES']] if q.startswith('SELECT') else [])
+
+class ActualizacionConteoTest(unittest.TestCase):
+ def test_origen_cambiado_o_centro_incompleto_detiene_el_despliegue(self):
+  nueva='a'*40
+  estado={'revision':cm.BASE_CONTEO,'modo':'operacion_nativa_ensayo','erp_consulta':True,'erp_creacion':True,'centro':True}
+  for revision in (cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,nueva):
+   cm.validar_origen_conteo({**estado,'revision':revision},nueva)
+  for invalido in (None, {**estado,'revision':'b'*40}, {**estado,'erp_creacion':False}):
+   with self.assertRaises(cm.p.PilotoError):cm.validar_origen_conteo(invalido,nueva)
+
+ def test_actualiza_solo_tablas_nuevas_y_reutiliza_entornos_sin_sobrescribir(self):
+  import hashlib
+  import json
+  import tempfile
+  from unittest.mock import Mock
+  from uuid import uuid4
+  from contextlib import ExitStack
+
+  anterior,nueva=cm.BASE_CONTEO,'a'*40
+  with tempfile.TemporaryDirectory() as tmp, ExitStack() as mocks:
+   datos=Path(tmp)
+   for nombre in ('centro','erp'):(datos/nombre).mkdir(mode=0o700)
+   perfiles={'centro':'IMS_CENTRO_HABILITADO=1\nIMS_CENTRO_CLAVE='+'c'*64+'\nIMS_CENTRO_ADMIN_ID='+str(uuid4())+'\n',
+             'erp':'IMS_ERP_HABILITADO=1\nIMS_ERP_REGISTRO_BASE64=prueba\nIMS_ERP_CREACION=1\n'}
+   cm.p.escribir(datos/'centro/clave_propia','c'*64+'\n')
+   for nombre,contenido in perfiles.items():cm.p.escribir(datos/nombre/(anterior+'.env'),contenido)
+   admin=mocks.enter_context(patch.object(cm.p,'admin_mysql'))
+   mocks.enter_context(patch.object(cm,'validar_privilegios'))
+   erp=Mock()
+   mocks.enter_context(patch.dict(sys.modules,{'preparar_erp':erp}))
+   for _ in range(2):
+    admin.reset_mock()
+    cm.preparar_mejoras_conteo(DEPLOY.parents[1],datos,anterior,nueva)
+    sql=[call.args[0] for call in admin.call_args_list]
+    self.assertEqual(len(sql),3)
+    self.assertEqual(sql[0],'USE `'+op.DB+'`;\n'+(DEPLOY.parent/'sql/018_orden_inventario.sql').read_text())
+    for tabla,consulta in zip(('ims_cm_orden','ims_cm_presencia_linea'),sql[1:]):
+     self.assertEqual(consulta,f'GRANT {cm.CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
+    for nombre,contenido in perfiles.items():
+     for rev in (nueva,anterior):self.assertEqual(cm.p.privado(datos/nombre/(rev+'.env')).read_text(),contenido)
+    manifest=json.loads(cm.p.privado(datos/'erp'/(nueva+'.json')).read_text())
+    self.assertEqual(manifest,{'revision':nueva,'sha256_env':hashlib.sha256(perfiles['erp'].encode()).hexdigest()})
+   conflicto=datos/'erp'/(nueva+'.env')
+   conflicto.write_text('configuración distinta')
+   admin.reset_mock()
+   with self.assertRaises(cm.p.PilotoError):cm.preparar_mejoras_conteo(DEPLOY.parents[1],datos,anterior,nueva)
+   admin.assert_not_called()
+   self.assertEqual(conflicto.read_text(),'configuración distinta')

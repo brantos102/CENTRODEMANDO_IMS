@@ -226,6 +226,7 @@ def main():
     parser.add_argument('--erp-consulta', action='store_true', help='Habilita consulta ERP sin importación ni cambios de inventario.')
     parser.add_argument('--erp-creacion', action='store_true', help='Habilita creación nativa desde extracciones revisadas.')
     parser.add_argument('--centro', action='store_true', help='Habilita el Centro de Mando previamente recuperado.')
+    parser.add_argument('--actualizar-conteo', action='store_true', help='Aplica la migración 018 sobre el Centro ya instalado.')
     parser.add_argument('--conteos-esperados', type=int, required=True)
     parser.add_argument('--filas-esperadas', type=int, required=True)
     args = parser.parse_args()
@@ -258,6 +259,11 @@ def main():
         else:
             previa = None
             esperado = p.plantillas(p.APP, carpeta)[SERVICIO]
+        if args.actualizar_conteo:
+            exigir(args.centro and args.erp_creacion and args.erp_consulta and args.operacion_nativa,
+                   'La actualización de conteo requiere todos los módulos del Centro.')
+            from preparar_centro import validar_origen_conteo
+            validar_origen_conteo(estado, args.revision)
         exigir(actual['contenido'] == esperado and actual['sha256'] == sha(esperado), 'La unidad propia cambió; no se sobrescribe.')
         transporte = https.TransporteTLS(https.CERTIFICADO,
                                         **({'tiempo_espera': 30, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
@@ -291,6 +297,9 @@ def main():
             exigir(solicitud.get('actorId') == s['lector']['actorId'] and entorno == operacion.entorno(solicitud['clave_mysql']), 'Perfil operativo modificado.')
             if args.centro:
                 from preparar_centro import validar_privilegios,validar_entorno as validar_centro
+                if args.actualizar_conteo and previa != args.revision:
+                    from preparar_centro import preparar_mejoras_conteo
+                    preparar_mejoras_conteo(release, datos, previa, args.revision)
                 validar_privilegios(completo=True)
                 validar_centro(datos,args.revision)
             else:

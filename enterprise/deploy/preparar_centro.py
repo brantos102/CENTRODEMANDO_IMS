@@ -147,6 +147,47 @@ def validar_entorno(datos,revision):
     p.exigir(lineas[1].split('=',1)[1]==p.privado(datos/'centro/clave_propia').read_text().strip(),'Clave privada distinta; no se activa.')
     return True
 
+# Revisiones que contienen el Centro de origen y la interfaz con la migración 018.
+BASE_CONTEO = 'e7a733b6eee468416dda1006195e9219d14a742f'
+INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
+
+
+def validar_origen_conteo(estado, revision):
+    p.exigir(estado and estado.get('revision') in (BASE_CONTEO, INTERFAZ_CONTEO, revision)
+             and estado.get('modo') == 'operacion_nativa_ensayo'
+             and all(estado.get(k) is True for k in ('centro', 'erp_consulta', 'erp_creacion')),
+             'La revisión activa o sus módulos cambiaron. Revisa el despliegue antes de continuar.')
+
+
+def preparar_mejoras_conteo(release, datos, anterior, revision):
+    import preparar_erp as erp
+
+    validar_entorno(datos, anterior)
+    erp.validar_entorno(release, datos, anterior, creacion=True)
+    validar_privilegios()
+    carpeta_erp = p.privado(datos / 'erp', True)
+    carpeta_centro = p.privado(datos / 'centro', True)
+    entorno_erp = p.privado(carpeta_erp / (anterior + '.env')).read_text()
+    manifiesto = {'revision': revision, 'sha256_env': hashlib.sha256(entorno_erp.encode()).hexdigest()}
+    configuraciones = {
+        carpeta_erp / (revision + '.env'): entorno_erp,
+        carpeta_erp / (revision + '.json'): json.dumps(manifiesto) + '\n',
+        carpeta_centro / (revision + '.env'): p.privado(carpeta_centro / (anterior + '.env')).read_text(),
+    }
+    for destino, contenido in configuraciones.items():
+        if os.path.lexists(destino):
+            p.exigir(p.privado(destino).read_text() == contenido,
+                     'La configuración preparada difiere de la activa y se conserva para revisión.')
+        else:
+            p.escribir(destino, contenido)
+    validar_entorno(datos, revision)
+    erp.validar_entorno(release, datos, revision, creacion=True)
+    ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text()
+    p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
+    for tabla in ('ims_cm_orden', 'ims_cm_presencia_linea'):
+        p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
+
+
 def main():
     os.umask(0o077);p.exigir(socket.gethostname()=='apps' and __import__('pwd').getpwuid(os.geteuid()).pw_name=='enicolalde','Ejecuta en apps como enicolalde.')
     repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();datos=p.privado(p.APP.parent/'centro_mando_ims_datos',True)
