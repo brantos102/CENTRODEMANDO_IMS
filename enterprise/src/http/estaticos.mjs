@@ -59,6 +59,6 @@ export async function servirEstatico(req,res,url,{centroHabilitado=false}={}){
   const [file,type]=centroHabilitado&&url.pathname==='/'?FILES['/centro']:FILES[url.pathname],body=await readFile(new URL(file,ROOT));
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
     'Referrer-Policy':'no-referrer','Content-Length':body.length,
-    'Content-Security-Policy':"frame-src 'self'; default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors "+(file==='crear.html'?"'self'":"'none'")+"; form-action 'self'"});
+    'Content-Security-Policy':"frame-src 'self'; default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors "+(file==='crear.html'||url.pathname==='/ims'?"'self'":"'none'")+"; form-action 'self'"});
   res.end(req.method==='HEAD'?undefined:body);return true;
 }

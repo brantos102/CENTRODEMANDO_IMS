@@ -15,6 +15,9 @@ def main():
  if c['puerto'] not in (465,587) or not re.fullmatch(r'(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,63}',c['host']):raise ValueError()
  if not 1<=len(m['destinatarios'])<=30 or any('\n' in x or '\r' in x for x in m['destinatarios']):raise ValueError()
  email=EmailMessage();email['From']=c['remitente'];email['To']=', '.join(m['destinatarios']);email['Subject']=m['asunto'];email['Message-ID']='<'+m['id']+'@centromando.itsanet>';email.set_content(m['texto'])
+ if m.get('html'):
+  email.add_alternative(m['html'],subtype='html')
+  email.get_payload()[-1].add_related(base64.b64decode(m['logo'],validate=True),maintype='image',subtype='png',cid='<marca-ims>',filename='itsanet.png',disposition='inline')
  if m.get('adjunto'):
   a=m['adjunto'];b=base64.b64decode(a['base64'],validate=True)
   if len(b)>10*1024*1024 or a['nombre']!='inventarios.zip':raise ValueError()

@@ -40,7 +40,53 @@ function cronograma(){
  const lista=filtrados().filter(e=>(!q||(e.cliente+' '+e.titulo+' '+e.responsable_nombre).toLocaleLowerCase('es').includes(q))&&(rango==='todos'||rango==='mes'&&e.fecha_inicio.slice(0,7)===mes||rango==='semana'&&e.fecha_inicio<=sumar(desde,6)&&fin(e)>=desde)&&(filtro==='todos'||filtro==='entregados'&&e.estado==='Entregado'||filtro==='pendientes'&&e.estado!=='Entregado'||filtro==='urgentes'&&e.estado!=='Entregado'&&(e.fecha_inicio<hoy()||['Alta','Urgente'].includes(e.prioridad))||filtro==='proximos'&&e.fecha_inicio>=hoy()&&e.fecha_inicio<=sumar(hoy(),7)||filtro==='sin-archivo'&&!e.archivo_drive&&!e.inventarios.length||filtro==='mios'&&(e.responsable_id===estado.sesion.usuario.actorId||e.equipo.some(q=>q.actor_id===estado.sesion.usuario.actorId&&q.estado==='ACTIVO'))));
  tabla($('cronograma'),['Fecha','Cliente / tarea','Responsable','Estado','Acciones'],lista.map(e=>{const desc=nodo('div');desc.append(nodo('strong',e.cliente),nodo('div',e.titulo),nodo('small',e.sede+' · '+e.categoria));const a=nodo('div',undefined,'acciones');a.append(boton('Ver',()=>detalleEvento(e)));const propio=e.responsable_id===estado.sesion.usuario.actorId||ctx.perfil.rol==='ADMIN'||!e.responsable_id&&ctx.perfil.permisos.crear;if(e.estado!=='Entregado'&&propio){a.append(boton(e.estado==='En curso'?'Pausar':'Iniciar',()=>accion(e,e.estado==='En curso'?'pausar':'iniciar')),boton('Fin',()=>finalizar(e)));}return [fmt(e.fecha_inicio),desc,e.responsable_nombre||'Sin responsable',nodo('span',e.estado,'estado-pill'),a];}));
 }
-function archivos(){const q=$('buscar-panel').value.toLocaleLowerCase('es'),ps=datos.panel.filter(p=>(!$('sede').value||p.sede===$('sede').value)&&(!q||(p.cliente+' '+p.archivo_drive).toLocaleLowerCase('es').includes(q))).slice(0,panelLimite);tabla($('panel-archivos'),['Cliente','Sede','Inicio / entrega','Estado','Unidades','Archivo'],ps.map(p=>{const a=nodo('div');if(p.inventarios)for(const i of p.inventarios){const l=nodo('label',undefined,'check'),cb=nodo('input');cb.type='checkbox';cb.checked=seleccionZIP.has(i.id);cb.onchange=()=>cb.checked?seleccionZIP.add(i.id):seleccionZIP.delete(i.id);l.append(cb,enlace(i.codigo,(i.nativo?'/ims':'/inventarios')+'?inventario='+i.id));a.append(l);}if(p.archivo_drive)a.append(enlace('Referencia original','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.archivo_drive)));return[p.cliente,p.sede,fmt(p.fecha_inicio)+' / '+fmt(p.fecha_fin),p.estado,p.unidades===null?'—':formatearCantidad(p.unidades),a];}));}
+function archivos(){
+ const buscar=$('buscar-panel').value.trim().toLocaleLowerCase('es');
+ const usuarios=new Map(ctx.personas.map(u=>[u.actor_id,u]));
+ const responsables=new Map();
+ for(const evento of datos.eventos){
+  const persona=usuarios.get(evento.responsable_id);
+  if(!persona)continue;
+  for(const i of evento.inventarios){
+   if(!responsables.has(i.inventario_id))responsables.set(i.inventario_id,new Map());
+   responsables.get(i.inventario_id).set(persona.actor_id,persona);
+  }
+ }
+ const panel=datos.panel.filter(p=>{
+  const terminos=[p.cliente,p.sede,p.responsable,p.archivo_drive,p.ordenOriginal];
+  for(const i of p.inventarios||[])terminos.push(i.codigo,i.orden?.asunto,i.orden?.remitente);
+  return (!$('sede').value||p.sede===$('sede').value)&&terminos.join(' ').toLocaleLowerCase('es').includes(buscar);
+ }).sort((a,b)=>String(b.fecha_inicio||'').localeCompare(String(a.fecha_inicio||'')));
+ const columnas=['Cliente','Sede','Archivo','Inicio / entrega','Estado','Responsable','Orden por correo','Unidades','Referencias','Posiciones'];
+ const indicadores=['efectividadUnidades','efectividadRef','efectividadPos'];
+ if(ctx.perfil.permisos.exportar)columnas.push('Efectividad unidades','Efectividad referencias','Efectividad posiciones');
+ tabla($('panel-archivos'),columnas,panel.slice(0,panelLimite).map(p=>{
+  const archivos=nodo('div'),orden=nodo('div'),equipo=new Map(),invs=p.inventarios||[];
+  if(p.ordenOriginal)orden.append(nodo('div',p.ordenOriginal));
+  for(const i of invs){
+   const l=nodo('label',undefined,'check'),cb=nodo('input');cb.type='checkbox';cb.checked=seleccionZIP.has(i.id);
+   cb.onchange=()=>cb.checked?seleccionZIP.add(i.id):seleccionZIP.delete(i.id);
+   l.append(cb,enlace(i.codigo,(i.nativo?'/ims':'/inventarios')+'?inventario='+i.id));archivos.append(l);
+   for(const [id,u] of responsables.get(i.id)||[])equipo.set(id,u);
+   if(i.orden){
+    const {asunto,remitente,enlace:url}=i.orden;
+    const item=nodo('div');item.append(url?enlace(asunto,url):nodo('span',asunto));
+    if(remitente)item.append(nodo('small','De: '+remitente));
+    item.append(nodo('small','Recibida por: '+i.orden.titular+' · '+i.orden.cuenta));orden.append(item);
+   }
+  }
+  if(p.archivo_drive)archivos.append(enlace('Referencia original','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.archivo_drive)));
+  const lider=nodo('div');
+  for(const u of equipo.values())lider.append(nodo('div',u.nombre),nodo('small',u.correo));
+  const fila=[p.cliente,p.sede,archivos,fmt(p.fecha_inicio)+' / '+fmt(p.fecha_fin),p.estado,equipo.size?lider:p.responsable||'—',orden.childElementCount?orden:'—',p.unidades==null?'—':formatearCantidad(p.unidades),p.referencias??'—',p.posiciones??'—'];
+  if(ctx.perfil.permisos.exportar)for(const [j,k] of indicadores.entries()){
+   const publicados=invs.filter(i=>i.kpis?.[k]!=null);
+   fila.push(p.efectividadPanel?.[j]??(publicados.map(i=>(invs.length>1?i.codigo+' · ':'')+String(i.kpis[k]).replace('.',',')+' %').join(' / ')||'—'));
+  }
+  return fila;
+ }));
+ $('ver-mas-panel').hidden=panel.length<=panelLimite;
+}
 function tendencia(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 170');svg.setAttribute('role','img');svg.setAttribute('aria-label','Inventarios entregados por mes');const max=Math.max(1,...datos.indicadores.tendencia.map(x=>x.entregados));for(const [i,r] of datos.indicadores.tendencia.entries()){const b=document.createElementNS(ns,'rect');b.setAttribute('x',String(i*59+12));b.setAttribute('y',String(140-r.entregados*110/max));b.setAttribute('width','35');b.setAttribute('height',String(r.entregados*110/max));const t=document.createElementNS(ns,'text');t.setAttribute('x',String(i*59+15));t.setAttribute('y','158');t.textContent=String(r.mes).padStart(2,'0');const v=document.createElementNS(ns,'text');v.setAttribute('x',String(i*59+15));v.setAttribute('y',String(133-r.entregados*110/max));v.textContent=r.entregados;svg.append(b,t,v);}$('tendencia').replaceChildren(svg);}
 
 function actividades(){const es=filtrados().filter(e=>e.estado==='En curso'&&!e.cerradoSinConsolidar),cargas=new Map();tabla($('actividades-actuales'),['Cliente / tarea','Responsable / apoyos','Inventarios','Estado'],es.map(e=>[e.cliente+' · '+e.titulo,e.equipo.filter(q=>q.estado==='ACTIVO').map(q=>q.nombre).join(' · ')||e.responsable_nombre||'Sin asignar',(()=>{const d=nodo('div');for(const i of e.inventarios)d.append(enlace(i.codigo_operativo+' · '+i.estado,'/ims?inventario='+i.inventario_id),nodo('br'));return d;})(),e.estado]));for(const e of filtrados().filter(e=>e.estado!=='Entregado'&&!e.cerradoSinConsolidar))for(const q of e.equipo.filter(q=>q.estado==='ACTIVO'))cargas.set(q.nombre,(cargas.get(q.nombre)||0)+1);$('carga-operarios').replaceChildren(...[...cargas].sort((a,b)=>b[1]-a[1]).map(([n,c])=>nodo('p',n+' · '+c+' tareas')));if(!cargas.size)$('carga-operarios').append(nodo('p','Sin asignaciones activas.'));}
@@ -191,3 +237,30 @@ function estadoFuente(j,google){if(!j)return 'Sin ejecución registrada';if(j.es
 const crearDialog=nodo('dialog',undefined,'crear-workspace');crearDialog.id='dialog-crear-inventario';crearDialog.setAttribute('aria-label','Crear inventario en el Centro de Mando');const crearBarra=nodo('div',undefined,'crear-workspace-barra'),crearCerrar=boton('Volver al Centro',()=>crearDialog.close()),crearFrame=nodo('iframe');crearFrame.title='Crear inventario · UIO / GYE';crearFrame.id='crear-inventario-frame';crearBarra.append(nodo('strong','Preparar inventario'),crearCerrar);crearDialog.append(crearBarra,crearFrame);document.body.append(crearDialog);let crearRuta='';
 document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;const u=new URL(a.href,location.origin);if(u.origin!==location.origin||u.pathname!=='/crear'||!ctx?.perfil.permisos.crear)return;e.preventDefault();u.searchParams.set('integrado','1');const ruta=u.pathname+u.search;if(crearRuta!==ruta){crearFrame.src=ruta;crearRuta=ruta;}crearDialog.showModal();},true);
 window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==crearFrame.contentWindow)return;if(e.data?.tipo==='ims:crear-cerrar'){crearDialog.close();return;}if(e.data?.tipo==='ims:creado'&&/^[a-f0-9-]{36}$/.test(e.data.inventarioId)){crearDialog.close();location.href=(e.data.borrador?'/operacion':'/ims')+'?inventario='+e.data.inventarioId;}});
+
+const ventanaConteo=$('dialog-conteo'),terminalConteo=ventanaConteo.querySelector('iframe');
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==terminalConteo.contentWindow||!ventanaConteo.open)return;
+ if(e.data?.tipo==='ims:salida')location.reload();
+ if(e.data?.tipo==='ims:ir-perfil'){ventanaConteo.close();mostrarVista('perfil');}
+});
+document.addEventListener('click',e=>{
+ const a=e.target.closest('a');
+ if(!a||a.id==='conteo-pestana'||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+ const url=new URL(a.href,location.href);
+ if(url.origin!==location.origin||url.pathname!=='/ims')return;
+ e.preventDefault();terminalConteo.src=url.href;$('conteo-pestana').href=url.href;ventanaConteo.showModal();
+});
+function puedeCerrarTerminal(){
+ return terminalConteo.contentDocument?.dispatchEvent(new Event('ims:cerrar-ventana',{cancelable:true}))!==false;
+}
+$('conteo-cerrar').onclick=()=>{if(puedeCerrarTerminal())ventanaConteo.close();else avisoTerminal();};
+function avisoTerminal(){terminalConteo.contentWindow.alert('Termina o cancela la captura abierta antes de cerrar esta ventana.');}
+ventanaConteo.addEventListener('cancel',e=>{if(!puedeCerrarTerminal()){e.preventDefault();avisoTerminal();}});
+ventanaConteo.addEventListener('close',()=>terminalConteo.removeAttribute('src'));
+$('conteo-pestana').addEventListener('click',e=>{
+ if(!puedeCerrarTerminal()){e.preventDefault();avisoTerminal();return;}
+ const url=new URL(terminalConteo.contentWindow.location.href);
+ if(url.origin===location.origin&&url.pathname==='/ims')e.currentTarget.href=url.href;
+ setTimeout(()=>ventanaConteo.close(),0);
+});

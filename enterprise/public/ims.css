@@ -94,3 +94,17 @@ body.ims-terminal #lineas .captura-inline .conteo-detalle{font-size:12px;font-we
 @media(min-width:1400px){.ims-terminal.ims-seleccionado .ims-header-operativo{flex-wrap:nowrap}.ims-terminal .ims-header-operativo>.ims-avance-chip{padding:8px 12px;flex:0 1 auto;min-width:120px}.ims-header-acciones{flex-wrap:nowrap!important;gap:6px}.ims-header-acciones button,.ims-header-acciones .boton{font-size:10px;padding:9px 11px;white-space:nowrap}.ims-header-operativo #ims-reloj{font-size:10px;white-space:nowrap}.ims-header-operativo .ims-logo .itsa-logotipo{width:106px}}
 @media(min-width:1100px){body.ims-terminal.ims-seleccionado #ims-home .ims-home-lateral{display:flex;flex-direction:column;gap:12px;height:calc(100vh - 290px);max-height:calc(100vh - 290px);overflow:auto;padding-bottom:8px}body.ims-terminal.ims-seleccionado #ims-home .ims-home-lateral>.tarjeta{margin:0;padding:14px;flex-shrink:0}body.ims-terminal.ims-seleccionado #ims-home .ims-home-lateral>.tarjeta:nth-child(2){flex:1;min-height:175px;display:flex;flex-direction:column;overflow:hidden}body.ims-terminal.ims-seleccionado #ims-home .ims-registros{max-height:none;min-height:65px;overflow:auto;flex:1}body.ims-terminal.ims-seleccionado .ims-home-lateral #mapa-detalle{flex:0 0 auto;max-height:235px;overflow:auto}body.ims-terminal[data-ims-vista=mapa] #ims-home .ims-home-lateral{pointer-events:none;height:auto;overflow:visible}body.ims-terminal[data-ims-vista=mapa] .ims-home-lateral>.tarjeta{display:none!important}body.ims-terminal[data-ims-vista=mapa] .ims-home-lateral #mapa-detalle{pointer-events:auto}}
 @media(max-width:1099px){.ims-home-lateral #mapa-detalle{grid-column:1/-1;margin-bottom:12px}}@media(max-width:600px){.ims-terminal.ims-seleccionado #aviso:not(:empty){top:auto;bottom:12px;right:12px;left:12px;max-width:none}.ims-header-acciones .suite-menu-abrir{font-size:10px}.ims-ocupacion-info>summary{font-size:10px}}
+
+body.seleccionando-base #operacion>:not(#selector-base){display:none!important}
+#selector-base{width:min(100%,28rem);margin:clamp(1rem,6vh,4rem) auto;padding:clamp(1.25rem,4vw,2.5rem);box-sizing:border-box}
+#selector-base h1{font-size:1.45rem;margin:.75rem 0 1.5rem}
+#selector-base label{display:block;font-weight:600;margin:1rem 0 .4rem}
+#selector-base select{display:block;width:100%}#selector-base button{width:100%;margin-top:.5rem}
+#selector-base img{background:white;border-radius:.4rem;padding:.35rem}
+body.ims-terminal.ims-seleccionado #ims-home .ims-home-lateral>.tarjeta{
+ background:color-mix(in srgb,var(--s-panel,#19283d) 58%,transparent)!important;
+ backdrop-filter:blur(5px);box-shadow:none}
+body.ims-terminal .ims-home-lateral .ims-ubicacion{background:color-mix(in srgb,var(--s-panel,#19283d) 52%,transparent)}
+
+#ims-equipo-posicion{margin:.35rem 1rem;padding:.5rem .8rem;border-left:3px solid #1c58d7}
+#ims-equipo-posicion.coincidencia,#ims-aviso-compartido{background:#fff2ce;color:#513300;border-left:4px solid #c68100;padding:.65rem}

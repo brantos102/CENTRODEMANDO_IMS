@@ -90,6 +90,23 @@ export async function consultarCentro(pool,p,recurso,query={}){
    const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':'En proceso',responsable:m.responsable,unidades,referencias:Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
    if(row)Object.assign(row,vista);else panel.push(vista);
   }
+  const [ordenes]=pf.sedes.length?await c.execute(`SELECT o.inventario_id,o.asunto,o.remitente,o.enlace,u.nombre titular,u.correo cuenta FROM ims_cm_orden o JOIN ims_auth_usuario u ON u.actor_id=o.cuenta_id
+   JOIN ims_op_inventario i ON i.id=o.inventario_id WHERE i.sede IN (${marcador(pf.sedes)})
+   AND (? OR o.registrado_por=? OR o.cuenta_id=? OR EXISTS(SELECT 1 FROM ims_op_permiso pe WHERE pe.actor_id=? AND pe.inventario_id=i.id))`,[...pf.sedes,pf.permisos.administrar,p.actorId,p.actorId,p.actorId]):[[]];
+  const porId=new Map(ordenes.map(o=>[o.inventario_id,o]));
+  const [publicadas]=pf.sedes.length&&pf.permisos.exportar?await c.execute(`SELECT k.inventario_id,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id WHERE i.estado='ENTREGADO' AND i.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const kpis=new Map(publicadas.map(k=>[k.inventario_id,parse(k.resultado)?.kpis]));
+  for(const row of panel){
+   const celdas=parse(row.datos)?.celdas||[], celda=n=>celdas.find(c=>c.columna===n);
+   row.ordenOriginal=String(celda(8)?.visible||celda(8)?.valor||'');
+   for(const i of row.inventarios||[]){i.orden=porId.get(i.id);i.kpis=kpis.get(i.id);}
+   if(pf.permisos.exportar)row.efectividadPanel=[13,14,15].map(n=>{
+    const c=celda(n),v=String(c?.visible||c?.valor||'').trim();
+    if(/^-?[\d.,]+\s*%$/.test(v))return v;
+    if(c?.tipo==='n'&&c.valor!==''&&c.valor!=null&&String(c.formato||'').includes('%')&&Number.isFinite(Number(c.valor)))return (Number(c.valor)*100).toLocaleString('es-EC',{maximumFractionDigits:2})+' %';
+    return null;
+   });
+  }
   const [trabajos]=await c.execute('SELECT id,tipo,estado,progreso,resultado,actualizado_en FROM ims_cm_trabajo WHERE actor_id=? ORDER BY creado_en DESC LIMIT 10',[p.actorId]);
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
   return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panel),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),trabajos:trabajos.map(x=>({...x,resultado:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:'PANEL_DEL_CORTE_ELEGIDO'};

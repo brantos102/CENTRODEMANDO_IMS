@@ -20,3 +20,13 @@ test('calendario actualiza exclusivamente eventos propios y reutiliza el token d
 test('asuntos largos de correo conservan Unicode y límites MIME sin crear cabeceras nuevas',()=>{
  const asunto='Inventario áéí · 📦 '.repeat(30),mime=Buffer.from(mimeGoogle({cuenta:'oficial@sintetico.invalid'},{id:randomUUID(),destinatarios:['equipo@sintetico.invalid'],asunto,texto:'Reporte'}),'base64url').toString(),codigos=[...mime.matchAll(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g)].map(x=>Buffer.from(x[1],'base64').toString());assert.equal(codigos.join(''),asunto);assert.ok(mime.split('\r\n').every(l=>Buffer.byteLength(l)<=998));assert.ok(!codigos.join('').includes('\uFFFD'));
 });
+
+test('recordatorio de marca conserva el texto e incluye el logo PNG en el mismo mensaje',async()=>{
+ const {contenidoRecordatorio}=await import('../src/centro/recordatorios.mjs');
+ const mensaje=await contenidoRecordatorio({titulo:'Conteo <demo>',cliente:'A & B',sede:'UIO',fecha_inicio:'2026-12-01',estado:'Pendiente'},'Revisa tu agenda.');
+ assert.match(mensaje.texto,/Cliente: A & B/);assert.match(mensaje.html,/A &amp; B/);
+ assert.ok(!mensaje.html.includes('<demo>'));assert.match(mensaje.html,/cid:marca-ims/);
+ const mime=Buffer.from(mimeGoogle({cuenta:'ims@example.test'},{...mensaje,id:randomUUID(),destinatarios:['lider@example.test'],asunto:'Próximo inventario'}),'base64url').toString();
+ for(const marca of ['multipart/alternative','text/plain','text/html','multipart/related','Content-ID: <marca-ims>','image/png'])assert.ok(mime.includes(marca));
+ assert.equal(Buffer.from(mensaje.logo,'base64').readUInt32BE(0),0x89504e47);
+});

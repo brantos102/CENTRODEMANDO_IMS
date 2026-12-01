@@ -70,6 +70,14 @@ export function mimeGoogle(config,m){
  const asunto=palabras.map(p=>'=?UTF-8?B?'+Buffer.from(p).toString('base64')+'?=').join('\r\n ');
  const boundary='ims_'+m.id.replaceAll('-',''),b64=s=>Buffer.from(s).toString('base64').match(/.{1,76}/g)?.join('\r\n')||'',headers=['From: '+remitente,'To: '+destinatarios.join(',\r\n '),'Subject: '+asunto,'Message-ID: <'+m.id+'@centromando.itsanet>','MIME-Version: 1.0'];
  let contenido='';if(m.adjunto){exigir(m.adjunto.nombre==='inventarios.zip'&&typeof m.adjunto.base64==='string'&&m.adjunto.base64.length<=14*1024*1024);const adjunto=Buffer.from(m.adjunto.base64,'base64');exigir(adjunto.length<=10*1024*1024);headers.push('Content-Type: multipart/mixed; boundary="'+boundary+'"');contenido=['--'+boundary,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(m.texto),'--'+boundary,'Content-Type: application/zip','Content-Disposition: attachment; filename="inventarios.zip"','Content-Transfer-Encoding: base64','',b64(adjunto),'--'+boundary+'--',''].join('\r\n');}
+ else if(m.html){
+  const alt=boundary+'_alt',related=boundary+'_related';
+  headers.push('Content-Type: multipart/alternative; boundary="'+alt+'"');
+  contenido=['--'+alt,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(m.texto),
+   '--'+alt,'Content-Type: multipart/related; boundary="'+related+'"','','--'+related,'Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(m.html),
+   '--'+related,'Content-Type: image/png','Content-ID: <marca-ims>','Content-Disposition: inline; filename="itsanet.png"','Content-Transfer-Encoding: base64','',b64(Buffer.from(m.logo,'base64')),
+   '--'+related+'--','--'+alt+'--',''].join('\r\n');
+ }
  else{headers.push('Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64');contenido=b64(m.texto);}return Buffer.from(headers.join('\r\n')+'\r\n\r\n'+contenido).toString('base64url');
 }
 export async function enviarGoogle(config,mensaje,fetchImpl=fetch){
