@@ -52,7 +52,9 @@ export async function consultarCentro(pool,p,recurso,query={}){
   if(!Array.isArray(r?.grupos)||!r.grupos.every(g=>pf.sedes.includes(g.sede)))return {lectura:null};
   const [apps]=await c.execute("SELECT resultado FROM ims_cm_auditoria WHERE actor_id=? AND tipo='google-delta-aplicar' AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.planId'))=? LIMIT 1001",[j.actor_id,j.id]);
   exigir(apps.length<=1000,'SOLICITUD_INVALIDA','Prepara una nueva lectura para actualizar esta revisión.');
-  const aplicados=[...new Set(apps.flatMap(a=>parse(a.resultado).gruposAplicados||[]).filter(g=>pf.sedes.includes(g.sede)).map(g=>g.grupoId))];
+  const confirmados=apps.flatMap(a=>parse(a.resultado).gruposAplicados||[]).filter(g=>pf.sedes.includes(g.sede));
+  const aplicados=[...new Set(confirmados.map(g=>g.grupoId))];
+  r.grupos=r.grupos.map(g=>{const confirmado=confirmados.find(x=>x.grupoId===g.grupoId);return confirmado?{...g,inventarioId:confirmado.inventarioId,estadoActual:confirmado.estadoDestino||g.estadoActual}:g;});
   const campos=['planId','creadoEn','grupos','incidencias','lecturaCompleta','gruposConConflictos','totalConflictos','gruposAplicables','archivosIntentados','archivosConfirmados','archivosLeidos','cerradosConservados','lineas','datosOperativosModificados','fuentesGoogleModificadas'];
   return {lectura:Object.fromEntries(campos.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]])),aplicados,soloConsulta:!Number(j.vigente),motivo:!Number(j.vigente)?'LECTURA_ANTERIOR':null};
  }
@@ -79,6 +81,13 @@ export async function consultarCentro(pool,p,recurso,query={}){
    return {usuarios:cargas};
   }
   const [panel]=pf.sedes.length?await c.execute(`SELECT * FROM ims_cm_panel WHERE sede IN (${marcador(pf.sedes)}) ORDER BY origen_fila`,pf.sedes):[[]];for(const r of panel){r.fecha_inicio=date(r.fecha_inicio);r.fecha_fin=date(r.fecha_fin);}
+  const [panelGoogle]=pf.sedes.length?await c.execute(`SELECT archivo,datos,actualizado_en FROM ims_cm_panel_google WHERE vigente=1 AND sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const actualesGoogle=new Map(panelGoogle.map(f=>[f.archivo,parse(f.datos)]));
+  for(const f of actualesGoogle.values()){
+   const row=panel.find(r=>r.archivo_drive===f.archivo);
+   const valores={archivo_drive:f.archivo,cliente:f.cliente,estado:f.estadoOrigen,sede:f.sede,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,responsable:f.responsable,ordenGoogle:f.ordenAsunto,efectividadGoogle:f.efectividades,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones};
+   if(row)Object.assign(row,valores);else panel.push({id:f.archivo,...valores});
+  }
   const [hist]=pf.sedes.length?await c.execute(`SELECT DISTINCT i.id,i.codigo_operativo,l.origen_drive FROM ims_op_inventario i JOIN ims_op_linea l ON l.inventario_id=i.id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE n.inventario_id IS NULL AND i.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   for(const row of panel)row.inventarios=hist.filter(h=>h.origen_drive===row.archivo_drive).map(h=>({id:h.id,codigo:h.codigo_operativo,nativo:false}));
   // El panel capturado se conserva. Para archivos operativos, la vista usa el estado actual de MySQL.
@@ -87,20 +96,21 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [nombresClientes]=await c.execute('SELECT ic.inventario_id,c.nombre FROM ims_op_inventario_cliente ic JOIN ims_op_cliente c ON c.id=ic.cliente_id ORDER BY c.nombre');
   const grupos=new Map();for(const n of nativos){const key=n.archivo_drive||n.id;if(!grupos.has(key))grupos.set(key,[]);grupos.get(key).push(n);}
   for(const [key,ns] of grupos){const row=panel.find(r=>r.archivo_drive===key),m=ns[0];const total=ns.reduce((a,n)=>{const [v,f='']=String(n.unidades||'0').split('.');return a+BigInt(v+f.padEnd(9,'0'));},0n),unidades=String(total/1000000000n)+'.'+String(total%1000000000n).padStart(9,'0');
-   const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':'En proceso',responsable:m.responsable,unidades,referencias:Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
+   const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':'En proceso',responsable:m.responsable||row?.responsable,unidades:actualesGoogle.get(key)?.unidades??unidades,referencias:actualesGoogle.get(key)?.referencias??Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:actualesGoogle.get(key)?.posiciones??Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
    if(row)Object.assign(row,vista);else panel.push(vista);
   }
   const [ordenes]=pf.sedes.length?await c.execute(`SELECT o.inventario_id,o.asunto,o.remitente,o.enlace,u.nombre titular,u.correo cuenta FROM ims_cm_orden o JOIN ims_auth_usuario u ON u.actor_id=o.cuenta_id
    JOIN ims_op_inventario i ON i.id=o.inventario_id WHERE i.sede IN (${marcador(pf.sedes)})
    AND (? OR o.registrado_por=? OR o.cuenta_id=? OR EXISTS(SELECT 1 FROM ims_op_permiso pe WHERE pe.actor_id=? AND pe.inventario_id=i.id))`,[...pf.sedes,pf.permisos.administrar,p.actorId,p.actorId,p.actorId]):[[]];
   const porId=new Map(ordenes.map(o=>[o.inventario_id,o]));
-  const [publicadas]=pf.sedes.length&&pf.permisos.exportar?await c.execute(`SELECT k.inventario_id,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id WHERE i.estado='ENTREGADO' AND i.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const [publicadas]=pf.sedes.length&&pf.permisos.exportar?await c.execute(`SELECT k.inventario_id,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id WHERE i.estado='ENTREGADO' AND NOT EXISTS(SELECT 1 FROM ims_cm_origen_google o WHERE o.inventario_id=i.id AND o.conflictos>0) AND i.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   const kpis=new Map(publicadas.map(k=>[k.inventario_id,parse(k.resultado)?.kpis]));
   for(const row of panel){
    const celdas=parse(row.datos)?.celdas||[], celda=n=>celdas.find(c=>c.columna===n);
-   row.ordenOriginal=String(celda(8)?.visible||celda(8)?.valor||'');
+   row.ordenOriginal=row.ordenGoogle||String(celda(8)?.visible||celda(8)?.valor||'');
    for(const i of row.inventarios||[]){i.orden=porId.get(i.id);i.kpis=kpis.get(i.id);}
    if(pf.permisos.exportar)row.efectividadPanel=[13,14,15].map(n=>{
+    if(actualesGoogle.has(row.archivo_drive))return row.efectividadGoogle?.[n-13]||null;
     const c=celda(n),v=String(c?.visible||c?.valor||'').trim();
     if(/^-?[\d.,]+\s*%$/.test(v))return v;
     if(c?.tipo==='n'&&c.valor!==''&&c.valor!=null&&String(c.formato||'').includes('%')&&Number.isFinite(Number(c.valor)))return (Number(c.valor)*100).toLocaleString('es-EC',{maximumFractionDigits:2})+' %';
@@ -109,7 +119,9 @@ export async function consultarCentro(pool,p,recurso,query={}){
   }
   const [trabajos]=await c.execute('SELECT id,tipo,estado,progreso,resultado,actualizado_en FROM ims_cm_trabajo WHERE actor_id=? ORDER BY creado_en DESC LIMIT 10',[p.actorId]);
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panel),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),trabajos:trabajos.map(x=>({...x,resultado:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:'PANEL_DEL_CORTE_ELEGIDO'};
+  const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
+  const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),trabajos:trabajos.map(x=>({...x,resultado:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');

@@ -59,6 +59,8 @@ export async function consolidarCentro(pool,p,s){
  for(const i of invs){if(i.estado!=='ENTREGADO')continue;
   // Bloquea la cabecera durante el cálculo para que una entrega revertida no se publique.
   const [[estado]]=await c.execute('SELECT estado FROM ims_op_inventario WHERE id=? FOR SHARE',[i.id]);if(estado.estado!=='ENTREGADO')continue;
+  const [[origen]]=await c.execute('SELECT conflictos FROM ims_cm_origen_google WHERE inventario_id=?',[i.id]);
+  if(origen?.conflictos){incidencias.push({inventarioId:i.id,motivo:'CONFLICTOS_GOOGLE_PENDIENTES'});continue;}
   const {inventario,filas}=await filasInventario(c,p,i.id,{administrativo:true}),a=acumuladorWms();let listo=true;
   for(const r of filas){if(r.depot===null){listo=false;continue;}a.agregar(r);}const out=a.terminar();
   if(!listo){incidencias.push({inventarioId:i.id,motivo:'STOCK_HISTORICO_SIN_PROYECCION_EXACTA'});continue;}
