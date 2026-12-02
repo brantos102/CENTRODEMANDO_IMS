@@ -44,7 +44,7 @@ export function codigosDesdeFilas(filas,mesExplicito){
 }
 export function calendario(eventos,desde,hasta){fecha(desde);fecha(hasta);exigir(hasta>=desde&&hasta<=sumarDias(desde,366));return eventos.filter(e=>!e.eliminado&&e.fecha_inicio<=hasta&&finalEvento(e)>=desde).map(e=>({...e,fecha_final_calendario:finalEvento(e)}));}
 export function indicadores(eventos,panel,hoy=diaEcuador()){
- const anio=hoy.slice(0,4),mes=hoy.slice(0,7),cronograma=eventos.filter(e=>!e.eliminado&&e.fecha_inicio?.slice(0,4)===anio),abiertos=cronograma.filter(e=>e.estado!=='Entregado');
+ const anio=hoy.slice(0,4),mes=hoy.slice(0,7),cronograma=eventos.filter(e=>!e.eliminado&&e.fecha_inicio?.slice(0,4)===anio),abiertos=cronograma.filter(e=>!['Entregado','Cancelado','Cerrado sin consolidar'].includes(e.estado));
  const delAnio=panel.filter(p=>p.fecha_inicio?.slice(0,4)===anio),delMes=delAnio.filter(p=>p.fecha_inicio?.slice(0,7)===mes),entregados=delAnio.filter(p=>normal(p.estado)==='ENTREGADO');
  const decimal=x=>{const m=/^(-?)(\d+)(?:\.(\d{1,9}))?$/.exec(String(x??'0'));exigir(m,'GUARDADO_RECHAZADO','Un indicador guardado tiene un formato incompatible.');return BigInt((m[1]||'')+m[2]+(m[3]||'').padEnd(9,'0'));};
  const total=delAnio.reduce((a,p)=>a+decimal(p.unidades),0n),abs=total<0n?-total:total;

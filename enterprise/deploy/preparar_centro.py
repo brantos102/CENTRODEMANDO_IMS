@@ -153,11 +153,25 @@ BASE_CONTEO = 'e7a733b6eee468416dda1006195e9219d14a742f'
 INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
+ORIGENES_CONTEO = (
+    BASE_CONTEO, INTERFAZ_CONTEO,
+    '13c78f559719510371304ffb8a41299eb2a2e7b7',
+    'f6f0a2d163869485baad5c3960970aae9c07ade1',
+    'ec7f57795da860e30603d906d4134963a3dbb9ba',
+    '3411d6bed6171598b83a0f7a2e0746a23b2e4a81',
+    'ebf871a87b45c4eaac86ba9ba1fa9426508d05be',
+)
+
+
 def validar_origen_conteo(estado, revision):
-    p.exigir(estado and estado.get('revision') in (BASE_CONTEO, INTERFAZ_CONTEO, '13c78f559719510371304ffb8a41299eb2a2e7b7','f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba', revision)
-             and estado.get('modo') == 'operacion_nativa_ensayo'
-             and all(estado.get(k) is True for k in ('centro', 'erp_consulta', 'erp_creacion')),
-             'La revisión activa o sus módulos cambiaron. Revisa el despliegue antes de continuar.')
+    p.exigir(isinstance(estado, dict), 'No existe un estado de despliegue válido.')
+    p.exigir(estado.get('revision') in (*ORIGENES_CONTEO, revision),
+             f"Revisión activa no integrada: {estado.get('revision')}. Destino: {revision}. Conservar el servicio y comparar esa revisión.")
+    p.exigir(estado.get('modo') == 'operacion_nativa_ensayo',
+             f"Modo activo incompatible: {estado.get('modo')}.")
+    for modulo in ('centro', 'erp_consulta', 'erp_creacion'):
+        p.exigir(estado.get(modulo) is True,
+                 f"Módulo activo incompatible: {modulo}={estado.get(modulo)!r}; se requiere true.")
 
 
 def preparar_mejoras_conteo(release, datos, anterior, revision):

@@ -85,8 +85,9 @@ test('programación de media hora encola una sola lectura por franja y aplica la
  const g=grupo('google_auto_'+randomUUID().replaceAll('-',''),'261202_AUTO_'+randomUUID(),[{c1:'0'}]);g.fechaInicio=diaEcuador();
  for(const hora of ['12:00','12:10','12:29'])await programarServiciosCentro(runtime,{clave,actorId:f.actor,hora});
  const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='GOOGLE_DELTA'",[f.actor]);assert.equal(Number(n.n),1);
- const w=iniciarTrabajadorCentro({pool:runtime,clave,intervalo:99999999,clienteHojas:async()=>({panel:async()=>[{archivo:g.archivo,sede:'UIO'}],inventario:async()=>({grupos:[g]})})});t.after(()=>w.cerrar());
- await w.ejecutar();await w.ejecutar();await w.ejecutar();
+ const cronograma=Array.from({length:8},()=>[]);cronograma[7]=Array(20).fill({});for(const [i,v]of [[4,'CLIENTE'],[11,'FECHA'],[12,'ESTADO']])cronograma[7][i]=cell(v);
+ const w=iniciarTrabajadorCentro({pool:runtime,clave,intervalo:99999999,clienteHojas:async()=>({panel:async()=>[{archivo:g.archivo,sede:'UIO'}],centro:async()=>({cronograma,usuarios:[]}),inventario:async()=>({grupos:[g]})})});t.after(()=>w.cerrar());
+ for(let paso=0;paso<10;paso++){await w.ejecutar();const [[listo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE actor_id=? AND tipo='GOOGLE_APLICAR' AND estado='COMPLETO'",[f.actor]);if(listo)break;}
  const [rs]=await pool.execute("SELECT tipo,estado,resultado FROM ims_cm_trabajo WHERE actor_id=? AND tipo IN ('GOOGLE_DELTA','GOOGLE_APLICAR') ORDER BY creado_en",[f.actor]);
  assert.equal(rs.length,2);assert.ok(rs.every(r=>r.estado==='COMPLETO'),JSON.stringify(rs));assert.equal(JSON.parse(rs[1].resultado).inventariosNuevos,1);
  await pool.execute("UPDATE ims_cm_trabajo SET estado='CANCELADO' WHERE estado IN ('PENDIENTE','EJECUTANDO')");await pool.execute("UPDATE ims_cm_trabajo SET resultado=JSON_SET(resultado,'$.sincronizacionContinuada',true) WHERE actor_id=? AND estado='COMPLETO'",[f.actor]);
@@ -99,9 +100,10 @@ test('Google no repone capturas que un administrador anuló para reiniciar el co
  const f=await base(t,[{c1:'3'}]),{ejecutarOperacion,consultarOperacion}=await import('../../src/mysql/operacion-nativa.mjs'),p={actorId:f.actor,centroHabilitado:true};
  await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,lineaId:f.lineas[0].id,versionEsperada:'0',etapa:1,cantidad:'3'}});
  const d=await consultarOperacion(runtime,p,f.id);await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada:d.inventario.version,lineaId:f.lineas[0].id,versionLinea:'1',motivo:'Recontar físicamente por lectura equivocada'}});
+ f.g.estadoOrigen='Entregado';f.g.fechaFin='2026-11-19';
  const pl=await plan(f,f.g);assert.equal(pl.grupos[0].conflictos,1);assert.equal(pl.grupos[0].detalleConflictos[0].motivo,'CONTEO_REINICIADO_EN_IMS');
  const res=await aplicarDeltaGoogle(runtime,p,clave,{planId:pl.planId,grupos:[f.g.id],operacionId:randomUUID(),automatico:true});assert.equal(res.capturasAgregadas,0);
- const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[0].id]);assert.equal(l.conteo_1,null);
+ const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[0].id]);assert.equal(l.conteo_1,null);const [[inv]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(inv.estado,'EN_PROCESO');
 });
 
 test('entrega de Google actualiza estado y cronograma aunque las capturas ya coincidan, conserva orden y publica métricas',async t=>{
@@ -156,8 +158,8 @@ test('actualización completa se recupera tras reiniciar y sincroniza entrega, c
  const g=grupo('google_auto_'+randomUUID().replaceAll('-',''),'261118_AUTO_'+randomUUID(),[{c1:'10'}]);g.estadoOrigen='Entregado';g.fechaFin='2026-11-20';
  const panel=[{archivo:g.archivo,sede:'UIO',estadoOrigen:'Entregado',fechaInicio:g.fechaInicio,fechaFin:g.fechaFin,cliente:'BELIA',unidades:'10.000000000',referencias:'1.000000000',posiciones:'1.000000000'}];
  const cronograma=Array.from({length:8},()=>[]);cronograma[7]=Array(20).fill({});for(const [i,v]of [[4,'CLIENTE'],[11,'FECHA'],[12,'ESTADO']])cronograma[7][i]=cell(v);
- const opciones={pool:runtime,clave,intervalo:600000,clienteHojas:async()=>({panel:async()=>panel,inventario:async()=>({grupos:[g]})}),clienteCentro:async()=>({centro:async()=>({cronograma,usuarios:[]})})};
- const inicio=await solicitarTrabajo(runtime,{actorId:f.actor},{operacionId:randomUUID(),tipo:'GOOGLE_DELTA',sincronizar:true,anio:'2026'});
+ const opciones={pool:runtime,clave,intervalo:600000,clienteHojas:async()=>({panel:async()=>panel,inventario:async()=>({grupos:[g]}),centro:async()=>({cronograma,usuarios:[]})}),clienteCentro:async()=>({centro:async()=>({cronograma,usuarios:[]})})};
+ const inicio=await solicitarTrabajo(runtime,{actorId:f.actor},{operacionId:randomUUID(),tipo:'GOOGLE_ESTADOS',sincronizar:true,urgente:true,anio:'2026'});
  let worker=iniciarTrabajadorCentro(opciones);await worker.ejecutar();await worker.cerrar();
  assert.equal((await consultarTrabajo(runtime,{actorId:f.actor},inicio.trabajoId)).estado,'COMPLETO');
  worker=iniciarTrabajadorCentro(opciones);t.after(()=>worker.cerrar());
@@ -167,16 +169,40 @@ test('actualización completa se recupera tras reiniciar y sincroniza entrega, c
   assert.notEqual(job.estado,'ERROR',JSON.stringify(job.resultado));assert.ok(!job.resultado.errorSincronizacion,JSON.stringify(job.resultado));
   if(job.resultado.sincronizacionContinuada){tipos.push(job.tipo);id=job.resultado.siguienteTrabajo;}
  }
- assert.equal(id,null);assert.deepEqual(tipos,['GOOGLE_DELTA','GOOGLE_APLICAR','CENTRO_REVISION','CENTRO_APLICAR','PUBLICACION']);
+ assert.equal(id,null);assert.deepEqual(tipos,['GOOGLE_ESTADOS','GOOGLE_DELTA','GOOGLE_APLICAR','CENTRO_REVISION','CENTRO_APLICAR','PUBLICACION']);
  const [invs]=await pool.execute('SELECT id,estado FROM ims_op_inventario WHERE codigo_operativo=?',[g.codigo]);assert.equal(invs.length,1);assert.equal(invs[0].estado,'ENTREGADO');
- await worker.ejecutar();const [[jobs]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND JSON_EXTRACT(parametros,'$.sincronizar')=true",[f.actor]);assert.equal(Number(jobs.n),5);
+ await worker.ejecutar();const [[jobs]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND JSON_EXTRACT(parametros,'$.sincronizar')=true",[f.actor]);assert.equal(Number(jobs.n),6);
  const [[pub]]=await pool.execute('SELECT inventario_id FROM ims_cm_publicacion WHERE inventario_id=?',[invs[0].id]);assert.ok(pub);
  const {consultarCentro}=await import('../../src/centro/servicio.mjs');
  const dashboard=await consultarCentro(runtime,{actorId:f.actor},'dashboard',{sede:'UIO'});assert.equal(dashboard.indicadores.unidades,'10.000000000');assert.equal(dashboard.indicadores.entregados,1);assert.equal(dashboard.indicadores.referencias,1);
  assert.equal(dashboard.panel.find(r=>r.archivo_drive===g.archivo).inventarios[0].id,invs[0].id);
  const [[anteriores]]=await pool.execute('SELECT COUNT(*) n FROM ims_cm_panel_google WHERE vigente=0');assert.ok(Number(anteriores.n)>0);
- const manual=await solicitarTrabajo(runtime,{actorId:f.actor},{operacionId:randomUUID(),tipo:'GOOGLE_APLICAR',planId:inicio.trabajoId,grupos:[g.id],sincronizar:true,soloPublicar:true});
+ const primerPaso=await consultarTrabajo(runtime,{actorId:f.actor},inicio.trabajoId);
+ const manual=await solicitarTrabajo(runtime,{actorId:f.actor},{operacionId:randomUUID(),tipo:'GOOGLE_APLICAR',planId:primerPaso.resultado.siguienteTrabajo,grupos:[g.id],sincronizar:true,soloPublicar:true});
  let actual=manual.trabajoId;const pasosManual=[];
  for(let pasos=0;actual&&pasos<10;pasos++){await worker.ejecutar();const job=await consultarTrabajo(runtime,{actorId:f.actor},actual);assert.notEqual(job.estado,'ERROR');if(job.resultado.sincronizacionContinuada){pasosManual.push(job.tipo);actual=job.resultado.siguienteTrabajo;}}
  assert.equal(actual,null);assert.deepEqual(pasosManual,['GOOGLE_APLICAR','PUBLICACION']);
+});
+
+test('consulta ligera actualiza panel y agenda y solicita conciliar entrega sin cerrar antes de incorporar capturas',async t=>{
+ const {refrescarGoogle}=await import('../../src/centro/refresco-google.mjs');
+ const {consultarCentro}=await import('../../src/centro/servicio.mjs');
+ const f=await base(t,[{c1:'10'}]);const cab=Array(20).fill({});for(const [i,v]of [[4,'CLIENTE'],[11,'FECHA'],[12,'ESTADO']])cab[i]=cell(v);
+ const cronograma=Array.from({length:8},()=>[]);cronograma[7]=cab;
+ const panel=[{archivo:f.g.archivo,sede:'UIO',estadoOrigen:'Entregado',nombre:f.g.codigo,cliente:'BELIA',fechaInicio:f.g.fechaInicio,fechaFin:'2026-11-19',unidades:'10.000000000',referencias:'1',posiciones:'1'}];
+ const r=await refrescarGoogle(runtime,{actorId:f.actor},clave,randomUUID(),{anio:'2026',cliente:async()=>({panel:async()=>panel,centro:async()=>({cronograma,usuarios:[]})})});
+ assert.equal(r.requiereInventarios,true);assert.equal(r.capturasModificadas,false);
+ const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(i.estado,'EN_PROCESO');
+ const d=await consultarCentro(runtime,{actorId:f.actor},'dashboard',{sede:'UIO'});assert.equal(d.indicadores.unidades,'10.000000000');
+ for(const k of ['vencidos','hoy','proximos'])assert.equal(d.indicadores[k],d.detalleIndicadores[k].length);
+});
+
+test('entrega automática con diferencias conserva las capturas locales y no rellena las pendientes del grupo',async t=>{
+ const f=await base(t,[{c1:'10'},{c1:'7'}]),p={actorId:f.actor};
+ await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,lineaId:f.lineas[0].id,versionEsperada:'0',etapa:1,cantidad:'9'}});
+ f.g.estadoOrigen='Entregado';f.g.fechaFin='2026-11-19';const pl=await plan(f,f.g);
+ const r=await aplicarDeltaGoogle(runtime,p,clave,{planId:pl.planId,grupos:[f.g.id],operacionId:randomUUID(),automatico:true});
+ assert.equal(r.estadosActualizados,1);assert.equal(r.capturasAgregadas,0);assert.ok(r.incidencias.some(i=>i.motivo==='CONFLICTOS_GOOGLE_PENDIENTES'));
+ for(const [i,esperado]of [[0,'9.000000000'],[1,null]]){const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[i].id]);assert.equal(l.conteo_1,esperado);}
+ const [[inv]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(inv.estado,'ENTREGADO');
 });

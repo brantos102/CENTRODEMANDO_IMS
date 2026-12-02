@@ -1,3 +1,4 @@
+import {refrescarGoogle} from './refresco-google.mjs';
 import {leerPoliticaUI} from './politica-ui.mjs';
 import {contenidoRecordatorio,lideresRecordatorio} from './recordatorios.mjs';
 import {eventoCerradoSinConsolidar} from './agenda-automatica.mjs';
@@ -16,8 +17,9 @@ import {zip} from './archivos.mjs';
 import {obtenerConector,sincronizarEventoGoogle} from './conectores.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 export async function solicitarTrabajo(pool,p,s){
- uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','ZIP','REPORTE','GOOGLE_DELTA','GOOGLE_APLICAR','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
- return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(['AUDITORIA','PUBLICACION','GOOGLE_DELTA','GOOGLE_APLICAR','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':['ZIP','REPORTE'].includes(s.tipo)?per.exportar:per.recordatorios,'SIN_PERMISO','Tu rol no tiene este permiso.');
+ uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','ZIP','REPORTE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
+ return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(['AUDITORIA','PUBLICACION','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':['ZIP','REPORTE'].includes(s.tipo)?per.exportar:per.recordatorios,'SIN_PERMISO','Tu rol no tiene este permiso.');
+ if(s.tipo==='GOOGLE_ESTADOS')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona un año y una sede autorizada.');
  if(s.tipo==='GOOGLE_DELTA')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');if(s.tipo==='GOOGLE_APLICAR'){uuid(s.planId);exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&Array.isArray(s.grupos)&&s.grupos.length>0&&s.grupos.length<=1000&&s.grupos.every(x=>/^[a-f0-9]{64}$/.test(x)));}
  if(s.tipo==='CENTRO_REVISION')exigir(pf.sedes.includes('UIO')&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona el año del cronograma UIO.');if(s.tipo==='CENTRO_APLICAR'){uuid(s.planId);exigir(pf.sedes.includes('UIO')&&(s.cronograma===true||s.usuarios===true),'SIN_PERMISO','Selecciona qué datos del maestro UIO incorporar.');}
  const d=hash(s),[[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===d,'OPERACION_REUTILIZADA','La operación corresponde a otra solicitud.');return parse(prev.resultado);}
@@ -33,7 +35,7 @@ export async function solicitarTrabajo(pool,p,s){
  const id=randomUUID(),resultado={trabajoId:id,estado:'PENDIENTE'};await c.execute('INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,?,?,\'{}\')',[id,p.actorId,s.tipo,JSON.stringify(s)]);await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',\'null\')',[p.actorId,s.operacionId,'trabajo:'+s.tipo,d,JSON.stringify(resultado)]);return resultado;
  });
 }
-export async function consultarTrabajo(pool,p,id){uuid(id);return transaccionOperativa(pool,p,async c=>{const [[r]]=await c.execute('SELECT id,tipo,estado,progreso,resultado FROM ims_cm_trabajo WHERE id=? AND actor_id=?',[id,p.actorId]);exigir(r,'SIN_PERMISO','Trabajo no autorizado.');if(['CENTRO_REVISION','CENTRO_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes('UIO'),'SIN_PERMISO','La revisión de cronograma y cuentas requiere administración de UIO.');}if(['GOOGLE_DELTA','GOOGLE_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','La revisión de Google requiere administración de la sede.');const d=parse(r.resultado),gs=r.tipo==='GOOGLE_DELTA'?d.grupos:d.gruposAplicados;exigir((gs||[]).every(g=>pf.sedes.includes(g.sede)),'SIN_PERMISO','Se revocó una sede del resultado.');}return {...r,resultado:parse(r.resultado)};});}
+export async function consultarTrabajo(pool,p,id){uuid(id);return transaccionOperativa(pool,p,async c=>{const [[r]]=await c.execute('SELECT id,tipo,estado,progreso,resultado FROM ims_cm_trabajo WHERE id=? AND actor_id=?',[id,p.actorId]);exigir(r,'SIN_PERMISO','Trabajo no autorizado.');if(['CENTRO_REVISION','CENTRO_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes('UIO'),'SIN_PERMISO','La revisión de cronograma y cuentas requiere administración de UIO.');}if(['GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','La revisión de Google requiere administración de la sede.');const d=parse(r.resultado),gs=r.tipo==='GOOGLE_DELTA'?d.grupos:r.tipo==='GOOGLE_ESTADOS'?d.agenda:d.gruposAplicados;exigir((gs||[]).every(g=>pf.sedes.includes(g.sede)),'SIN_PERMISO','Se revocó una sede del resultado.');}return {...r,resultado:parse(r.resultado)};});}
 export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOperativa(pool,p,async c=>{
  const [[r]]=await c.execute('SELECT tipo,estado,parametros FROM ims_cm_trabajo WHERE id=? AND actor_id=?',[id,p.actorId]);exigir(r&&r.tipo==='ZIP'&&r.estado==='COMPLETO','SIN_PERMISO','El reporte no está disponible.');const pf=await perfilCentro(c,p);exigir(pf.permisos.exportar,'SIN_PERMISO','Tu rol no exporta.');
  // Un archivo ya generado tampoco concede acceso después de revocar permisos.
@@ -54,7 +56,8 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
   const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY creado_en,id LIMIT 1");if(!job)return;
   const [claim]=await pool.execute("UPDATE ims_cm_trabajo SET estado='EJECUTANDO',actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=? AND estado='PENDIENTE'",[job.id]);if(claim.affectedRows!==1)return;const p={actorId:job.actor_id},s=parse(job.parametros);let r;
   try{
-   if(job.tipo==='CENTRO_REVISION')r=await prepararMigracionCentro(pool,p,clave,job.id,{anio:s.anio,...(clienteCentro?{cliente:clienteCentro}:{})});
+   if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});
+   else if(job.tipo==='CENTRO_REVISION')r=await prepararMigracionCentro(pool,p,clave,job.id,{anio:s.anio,...(clienteCentro?{cliente:clienteCentro}:{})});
    else if(job.tipo==='CENTRO_APLICAR')r=await aplicarMigracionCentro(pool,p,clave,{...s,operacionId:uuidEstable('centro-aplicar-trabajo',job.id)});
    else if(job.tipo==='GOOGLE_DELTA')r=await prepararDeltaGoogle(pool,p,clave,job.id,{...(clienteHojas?{cliente:clienteHojas}:{}),onProgress:async n=>{await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[n,job.id]);}});
    else if(job.tipo==='GOOGLE_APLICAR')r=await aplicarDeltaGoogle(pool,p,clave,{...s,operacionId:uuidEstable('google-aplicar-trabajo',job.id)});
@@ -105,8 +108,10 @@ export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuado
  let cfg=null;try{cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);}catch{}
  if(cfg?.sincronizarAgenda)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-agenda-diaria',[hoy,cfg.cuenta,cfg.calendario]),tipo:'CALENDARIO_LOTE',desde:hoy.slice(0,4)+'-01-01',hasta:(Number(hoy.slice(0,4))+1)+'-12-31'});
  if(cfg?.lecturaProgramada&&cfg.hojasLectura){
+  const franjaRapida=hora.slice(0,3)+String(Math.floor(Number(hora.slice(3))/5)*5).padStart(2,'0');
+  await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-estados',[hoy,franjaRapida,cfg.cuenta]),tipo:'GOOGLE_ESTADOS',sincronizar:true,automatico:true,anio:hoy.slice(0,4)});
   const franja=hora.slice(0,3)+(Number(hora.slice(3))<30?'00':'30');
-  const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE JSON_EXTRACT(parametros,'$.sincronizar')=true AND (estado IN ('PENDIENTE','EJECUTANDO') OR (estado='COMPLETO' AND JSON_EXTRACT(resultado,'$.sincronizacionContinuada') IS NULL AND creado_en>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 HOUR))) LIMIT 1");
+  const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo<>'GOOGLE_ESTADOS' AND JSON_EXTRACT(parametros,'$.sincronizar')=true AND (estado IN ('PENDIENTE','EJECUTANDO') OR (estado='COMPLETO' AND JSON_EXTRACT(resultado,'$.sincronizacionContinuada') IS NULL AND creado_en>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 HOUR))) LIMIT 1");
   if(!activo)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-media-hora',[hoy,franja,cfg.cuenta]),tipo:'GOOGLE_DELTA',sincronizar:true,automatico:true,anio:hoy.slice(0,4)});
  }
  if(hora>='19:00'&&cfg?.reportesSheets)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-reportes-clientes',[hoy,cfg.cuenta]),tipo:'REPORTES_CLIENTES'});
@@ -130,8 +135,8 @@ async function continuarSincronizaciones(pool, clave) {
    const habilitada=!solicitud.automatico||cfg.lecturaProgramada;
    let siguiente=null;
    if(habilitada){
-    if(job.tipo==='GOOGLE_DELTA'){
-     const grupos=(resultado.grupos||[]).filter(g=>g.aplicable&&!g.bloqueo&&!g.entregaPendiente&&!g.conflictos).map(g=>g.grupoId);
+    if(job.tipo==='GOOGLE_ESTADOS'){if(resultado.requiereInventarios||solicitud.urgente){const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo='GOOGLE_DELTA' AND estado IN ('PENDIENTE','EJECUTANDO') AND actor_id=? LIMIT 1",[p.actorId]);if(!activo||solicitud.urgente)siguiente={tipo:'GOOGLE_DELTA'};}}else if(job.tipo==='GOOGLE_DELTA'){
+     const grupos=(resultado.grupos||[]).filter(g=>g.aplicable&&!g.bloqueo&&!g.entregaPendiente&&(!g.conflictos||g.cambioEstado&&g.estadoDestino==='ENTREGADO')).map(g=>g.grupoId);
      if(grupos.length)siguiente={tipo:'GOOGLE_APLICAR',planId:job.id,grupos};
      else siguiente=perfil.sedes.includes('UIO')?{tipo:'CENTRO_REVISION',anio:solicitud.anio}:{tipo:'PUBLICACION'};
     }else if(job.tipo==='GOOGLE_APLICAR')siguiente=!solicitud.soloPublicar&&perfil.sedes.includes('UIO')?{tipo:'CENTRO_REVISION',anio:solicitud.anio}:{tipo:'PUBLICACION'};

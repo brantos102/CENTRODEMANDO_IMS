@@ -88,10 +88,34 @@ class ActualizacionConteoTest(unittest.TestCase):
  def test_origen_cambiado_o_centro_incompleto_detiene_el_despliegue(self):
   nueva='a'*40
   estado={'revision':cm.BASE_CONTEO,'modo':'operacion_nativa_ensayo','erp_consulta':True,'erp_creacion':True,'centro':True}
-  for revision in (cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba',nueva):
+  for revision in (cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba','3411d6bed6171598b83a0f7a2e0746a23b2e4a81','ebf871a87b45c4eaac86ba9ba1fa9426508d05be',nueva):
    cm.validar_origen_conteo({**estado,'revision':revision},nueva)
   for invalido in (None, {**estado,'revision':'b'*40}, {**estado,'erp_creacion':False}):
    with self.assertRaises(cm.p.PilotoError):cm.validar_origen_conteo(invalido,nueva)
+
+ def test_diagnostico_identifica_revision_modo_y_modulo_sin_aceptar_origen_desconocido(self):
+  estado={'revision':'ebf871a87b45c4eaac86ba9ba1fa9426508d05be','modo':'operacion_nativa_ensayo','centro':True,'erp_consulta':True,'erp_creacion':True}
+  cm.validar_origen_conteo(estado,'a'*40)
+  for cambios,texto in [({'revision':'b'*40},'Revisión activa no integrada: '+('b'*40)),({'modo':'lector'},'Modo activo incompatible: lector'),({'erp_consulta':False},'erp_consulta=False'),({'centro':1},'centro=1')]:
+   with self.assertRaises(cm.p.PilotoError) as error:cm.validar_origen_conteo({**estado,**cambios},'a'*40)
+   self.assertIn(texto,str(error.exception))
+
+ def test_precomprobacion_real_no_modifica_estado_y_rechaza_antes_de_instalar(self):
+  import json
+  import subprocess
+  import tempfile
+  script=(DEPLOY/'habilitar_centro.sh').read_text()
+  self.assertLess(script.index("<<'PYIMS'"),script.index('npm ci'))
+  codigo=script.split("<<'PYIMS'\n",1)[1].split('\nPYIMS',1)[0]
+  with tempfile.TemporaryDirectory() as tmp:
+   datos=Path(tmp);(datos/'piloto').mkdir();archivo=datos/'piloto/estado_despliegue.json'
+   for revision,aceptado in [('ebf871a87b45c4eaac86ba9ba1fa9426508d05be',True),('b'*40,False)]:
+    original=json.dumps({'revision':revision,'modo':'operacion_nativa_ensayo','centro':True,'erp_consulta':True,'erp_creacion':True})
+    archivo.write_text(original);archivo.chmod(0o600)
+    r=subprocess.run([sys.executable,'-I','-B','-',str(DEPLOY.resolve()),str(datos),'a'*40],input=codigo,text=True,capture_output=True)
+    self.assertEqual(r.returncode,0 if aceptado else 1,r.stderr)
+    self.assertIn('Origen compatible' if aceptado else 'Revisión activa no integrada',r.stdout+r.stderr)
+    self.assertEqual(archivo.read_text(),original)
 
  def test_actualiza_solo_tablas_nuevas_y_reutiliza_entornos_sin_sobrescribir(self):
   import hashlib

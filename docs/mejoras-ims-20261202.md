@@ -1,6 +1,6 @@
 # Gestión y actualización de inventarios · 2 de diciembre de 2026
 
-Esta revisión integra la versión activa `f6f0a2d163869485baad5c3960970aae9c07ade1` (entregas y métricas Google) con `ec7f57795da860e30603d906d4134963a3dbb9ba` (ajustes y conteo). Ambas partían de `13c78f5`; sustituir una por otra habría perdido funcionalidad. El estado registrado y `/salud` compartidos por el usuario coinciden en `f6f0a2d`. No se dispone de una sesión SSH al servidor `apps` desde el entorno de desarrollo.
+Esta revisión integra la versión activa `f6f0a2d163869485baad5c3960970aae9c07ade1` (entregas y métricas Google) con `ec7f57795da860e30603d906d4134963a3dbb9ba` (ajustes y conteo). Ambas partían de `13c78f5`; sustituir una por otra habría perdido funcionalidad. El diagnóstico posterior del servidor confirmó `ebf871a87b45c4eaac86ba9ba1fa9426508d05be` en el estado registrado y en `/salud`. Esta revisión integra también sus cambios de agenda, indicadores y conciliación DEGSO, conservando ambos historiales de Git. No se dispone de una sesión SSH al servidor `apps` desde el entorno de desarrollo.
 
 ## Conteos y ajustes
 
@@ -18,13 +18,13 @@ Esta revisión integra la versión activa `f6f0a2d163869485baad5c3960970aae9c07a
 
 La consulta de planillas permite elegir inventarios autorizados de los mismos clientes, consultar sus capturas actuales y las hojas auxiliares disponibles en el respaldo original. Las hojas originales representan el corte migrado, no una consulta en vivo a Google.
 
-El Centro refresca su consulta cada diez minutos. El conteo recibe el progreso compartido con el latido de presencia cada cinco segundos. Se mantienen las mejoras anteriores de ventana integrada, nombres de participantes, advertencia de coincidencia en una posición y atenuación del mapa.
+El Centro conserva el refresco de su revisión activa cada quince segundos mientras está visible, posponiéndolo cuando se edita un formulario de diálogo. El conteo recibe el progreso compartido con el latido de presencia cada cinco segundos. Se mantienen las mejoras anteriores de ventana integrada, nombres de participantes, advertencia de coincidencia en una posición y atenuación del mapa.
 
 ## Google y correo
 
-Con Sheets autorizado, el actor automático configurado y «Actualizar inventarios y cronograma desde Google cada 30 minutos» activado en Conexiones, se ejecuta una única cadena persistente: lectura → incorporación compatible → revisión del cronograma → incorporación del cronograma → publicación. Continúa tras reiniciar y evita solapar otra actualización pendiente. El botón Actualizar métricas usa la misma cadena. Los conflictos quedan para revisión; no se sobrescriben capturas locales.
+Con Sheets autorizado, el actor automático configurado y «Actualizar inventarios y cronograma desde Google cada 30 minutos» activado en Conexiones, se ejecuta una única cadena persistente: lectura → incorporación compatible → revisión del cronograma → incorporación del cronograma → publicación. Continúa tras reiniciar y evita solapar otra actualización pendiente. El botón Actualizar métricas usa la misma cadena. Se conserva también la consulta ligera de panel/agenda cada cinco minutos y su solicitud de revisión completa cuando detecta una entrega. Los conflictos quedan para revisión; no se sobrescriben capturas locales.
 
-Los vínculos del panel pueden venir de la columna ID, un enlace, una fórmula HYPERLINK o un chip de archivo. Se conservan las entregas confirmadas por Google incluso si falta la fecha final: esta queda pendiente y puede completarse después. Una entrega con conflictos requiere revisión manual y mantiene sus KPI sin consolidar; la incorporación automática omite grupos con conflictos. No se regresa un inventario ya entregado a un estado anterior. Las métricas anuales proceden del panel de Google sin sumar dos veces las importaciones locales. Una línea reiniciada en IMS no se repuebla desde Google.
+Los vínculos del panel pueden venir de la columna ID, un enlace, una fórmula HYPERLINK o un chip de archivo. Se conservan las entregas confirmadas por Google incluso si falta la fecha final: esta queda pendiente y puede completarse después. Una entrega con conflictos requiere revisión manual y mantiene sus KPI sin consolidar; la incorporación automática omite capturas de grupos con conflictos. Si las únicas diferencias son cantidades ya registradas, puede reconocer la entrega manteniendo esas capturas y los KPI pendientes. Las anulaciones/reinicios, identidades y stock incompatibles siguen bloqueando la aplicación automática. No se regresa un inventario ya entregado a un estado anterior. Las métricas anuales proceden del panel de Google sin sumar dos veces las importaciones locales. Una línea reiniciada en IMS no se repuebla desde Google.
 
 El ID `1QPDNLYYqLXkOjNyWoL49JepzxW32XaTskLWfSYOfCdE10Dt62FAfhlsD` es un proyecto de Apps Script. La integración usa la API de Sheets y el maestro ya configurado en el código; no usa ese ID como hoja ni instala activadores en Apps Script. Queda pendiente verificar la lectura real de `261201_DEGSO` con la cuenta del servidor.
 
@@ -34,7 +34,7 @@ Desde el historial puede enviarse un correo de inicio o entrega con enlace al co
 
 Usar `enterprise/deploy/habilitar_centro.sh REVISION --actualizar-conteo` desde una revisión descargada y comprobada. Prepara una copia aislada, reutiliza la configuración activa, agrega las tablas de orden/presencia, origen/panel Google e identidad Google si faltan y reemplaza exclusivamente el trigger anterior reconocido. El reemplazo conserva una protección temporal y puede reanudarse si se interrumpe.
 
-El instalador valida módulos, configuración y totales históricos antes de activar el servicio propio; comprueba HTTPS y puede restaurar la unidad anterior si falla la activación. La activación reinicia brevemente el servicio IMS. No reinstala las cuentas ni ejecuta la importación administrativa completa.
+El instalador comprueba primero la revisión de origen y los módulos, antes de instalar dependencias o ejecutar pruebas; vuelve a comprobarlos bajo el bloqueo de despliegue. Si falla, identifica la revisión, el modo o el módulo concreto. También valida configuración y totales históricos antes de activar el servicio propio; comprueba HTTPS y puede restaurar la unidad anterior si falla la activación. La activación reinicia brevemente el servicio IMS. No reinstala las cuentas ni ejecuta la importación administrativa completa.
 
 Las pruebas se ejecutan sobre MySQL y usuarios sintéticos. Cubren permisos, conteos inmutables, reinicio auditado, ajuste tras C3, entrega incompleta confirmada, incorporación automática, conflictos, referencias Google y correos simulados. La verificación en el servidor y las autorizaciones externas permanecen pendientes de instalación.
 
@@ -59,9 +59,13 @@ No se configuró Google Cloud ni se verificó un inicio real con la cuenta de la
 
 ## Comprobación de esta integración
 
-- 314 pruebas de Node aprobadas.
-- 180 pruebas de Python aprobadas.
-- 68 pruebas de integración Centro con MySQL y 17 de sincronización Google aprobadas, con permisos de ejecución restringidos.
-- 46 pruebas de navegador Chromium aprobadas, incluidos conteo, ajustes, entregas y botón de Google en escritorio y móvil.
+- 318 pruebas de Node aprobadas.
+- 182 pruebas de Python aprobadas.
+- 68 pruebas de integración Centro con MySQL y 19 de sincronización Google aprobadas, con permisos de ejecución restringidos.
+- 47 pruebas de navegador Chromium aprobadas, incluidos conteo, ajustes, entregas y botón de Google en escritorio y móvil.
 
 Los ensayos usaron exclusivamente datos sintéticos. No enviaron correos reales ni alteraron las hojas de producción.
+
+## Corrección del bloqueo desde ebf871a
+
+El mensaje genérico de revisión/módulos se debía a que el servidor ya ejecutaba `ebf871a`, mientras `3411d6b` solo reconocía las revisiones integradas previamente. No se cambió el estado privado ni se omitió la protección: se incorporó el commit activo, se verificó su compatibilidad y se añadió como origen admitido. Se conservan las migraciones 018/019/020, los roles, la configuración OAuth y las protecciones de captura.

@@ -22,6 +22,25 @@ if [ ! -e "$imsTrabajo" ]; then git -C "$imsCodigo" worktree add --quiet --detac
 test "$(git -C "$imsTrabajo" rev-parse HEAD)" = "$imsRevision"
 test -z "$(git -C "$imsTrabajo" status --porcelain)"
 test ! -L "$imsTrabajo/enterprise/node_modules"
+# Precomprobación de solo lectura antes de instalar dependencias o ejecutar pruebas.
+# actualizar_piloto vuelve a comprobarlo bajo el bloqueo de despliegue.
+if [[ ${2-} == --actualizar-conteo ]]; then
+  python3 -I -B - "$imsTrabajo/enterprise/deploy" "$imsDatos" "$imsRevision" <<'PYIMS'
+import json
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import preparar_centro as cm
+try:
+    estado_path = Path(sys.argv[2]) / 'piloto/estado_despliegue.json'
+    estado = json.loads(cm.p.privado(estado_path).read_text())
+    cm.validar_origen_conteo(estado, sys.argv[3])
+    print('Origen compatible: ' + estado['revision'] + ' → ' + sys.argv[3])
+except (cm.p.PilotoError, OSError, ValueError) as e:
+    print('Detenido antes de las pruebas: ' + str(e), file=sys.stderr)
+    raise SystemExit(1)
+PYIMS
+fi
 cd "$imsTrabajo/enterprise"
 npm ci --omit=dev --ignore-scripts --no-audit --no-fund --cache "$imsDatos/cache/npm"
 npm test
