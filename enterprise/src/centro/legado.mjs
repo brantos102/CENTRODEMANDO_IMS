@@ -7,11 +7,15 @@ export async function serieYaCapturada(c,id,serie){
  }return false;
 }
 export async function archivoLegado(c,p,id,hoja,desde=0){
- uuid(id);exigir(Number.isInteger(desde)&&desde>=0&&desde<=1000000);
- const [origenes]=await c.execute('SELECT DISTINCT l.origen_drive FROM ims_op_linea l JOIN ims_op_permiso a ON a.inventario_id=l.inventario_id AND a.cliente_id=l.cliente_id AND a.actor_id=? WHERE l.inventario_id=? AND l.origen_drive IS NOT NULL',[p.actorId,id]);exigir(origenes.length===1,'SOLICITUD_INVALIDA','Este inventario no tiene un archivo de origen único.');const origen=origenes[0].origen_drive;
+ uuid(id);const [[acceso]]=await c.execute('SELECT 1 autorizado FROM ims_op_permiso WHERE inventario_id=? AND actor_id=? LIMIT 1',[id,p.actorId]);exigir(acceso,'SIN_PERMISO','Inventario no autorizado.');exigir(Number.isInteger(desde)&&desde>=0&&desde<=1000000);
+ if(hoja==='CONTEOS ACTUALES'){
+  const [rows]=await c.execute('SELECT l.sku,d.posicion,l.conteo_1,l.conteo_2,l.conteo_final,l.observacion FROM ims_op_linea l JOIN ims_op_permiso pe ON pe.inventario_id=l.inventario_id AND pe.cliente_id=l.cliente_id AND pe.actor_id=? LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE l.inventario_id=? ORDER BY l.id LIMIT 51 OFFSET ?',[p.actorId,id,desde]);
+  return {hoja,filas:rows.slice(0,50).map((r,i)=>({fila:desde+i+1,celdas:Object.values(r).map((valor,j)=>({columna:j+1,valor}))})),siguiente:rows.length>50?desde+50:null};
+ }
+ const [origenes]=await c.execute('SELECT DISTINCT l.origen_drive FROM ims_op_linea l JOIN ims_op_permiso a ON a.inventario_id=l.inventario_id AND a.cliente_id=l.cliente_id AND a.actor_id=? WHERE l.inventario_id=? AND l.origen_drive IS NOT NULL',[p.actorId,id]);if(!hoja&&origenes.length!==1)return {hojas:['CONTEOS ACTUALES']};exigir(origenes.length===1,'SOLICITUD_INVALIDA','Este inventario no tiene un archivo de origen único.');const origen=origenes[0].origen_drive;
  const [[sin]]=await c.execute('SELECT COUNT(*) n FROM ims_op_linea l WHERE l.origen_drive=? AND NOT EXISTS(SELECT 1 FROM ims_op_permiso a WHERE a.actor_id=? AND a.inventario_id=l.inventario_id AND a.cliente_id=l.cliente_id)',[origen,p.actorId]);exigir(Number(sin.n)===0,'SIN_PERMISO','El historial completo del archivo requiere autorización sobre todos sus conteos.');
  const [hs]=await c.execute('SELECT DISTINCT hoja FROM ims_cm_archivo_legado WHERE archivo_drive=? ORDER BY hoja',[origen]);const permitidas=hs.filter(h=>/^(PLANILLA.*(?:SERIE|ALTERNA)|REGISTRO|HISTORIAL|LOG)/.test(h.hoja.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()));
- if(!hoja)return {hojas:permitidas.map(x=>x.hoja)};exigir(permitidas.some(x=>x.hoja===hoja),'SIN_PERMISO','Hoja no autorizada.');
+ if(!hoja)return {hojas:['CONTEOS ACTUALES',...permitidas.map(x=>x.hoja)]};exigir(permitidas.some(x=>x.hoja===hoja),'SIN_PERMISO','Hoja no autorizada.');
  const [rs]=await c.execute('SELECT fila,contenido FROM ims_cm_archivo_legado WHERE archivo_drive=? AND hoja=? AND fila>? ORDER BY fila LIMIT 51',[origen,hoja,desde]);return {hoja,alcance:'ARCHIVO_ORIGINAL_COMPLETO',filas:rs.slice(0,50).map(r=>JSON.parse(r.contenido)),siguiente:rs.length>50?rs[49].fila:null};
 }
 

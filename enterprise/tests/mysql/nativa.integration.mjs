@@ -44,7 +44,7 @@ test('flujo real: crear, carga reanudable sin fusionar SKU, asignar, C1/C2/C3, a
  for(const [etapa,cantidad]of [[1,'8'],[2,'9'],[3,'10']]){
   const r=await guardarConteo({pool,principal:{actorId:f.operador},soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:f.inv,lineaId:l.id,versionEsperada:v,etapa,cantidad}});v=r.version;
  }
- await f.mutar('ajustar',{lineaId:l.id,versionLinea:v,ajuste:'-1',motivo:'AJUSTE',justificacion:'Ensayo'});
+ await f.mutar('ajustar',{lineaId:l.id,versionLinea:v,ajuste:'-1',motivo:'DESFACE REPORTADO',justificacion:'PENDIENTE GESTION ADM'});
  const a=await f.leer(f.admin,{analisis:true});assert.equal(a.kpis.efectividadUnidades,'64.3');assert.equal(a.avance.contadas,1);
  await f.mutar('estado',{estado:'EN_VALIDACION'});
  await assert.rejects(f.mutar('estado',{estado:'ENTREGADO',fechaEntrega:'2026-11-09',confirmarIncompleto:false}),e=>e.codigo==='CONFIRMACION_REQUERIDA');

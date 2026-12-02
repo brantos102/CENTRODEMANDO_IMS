@@ -67,6 +67,40 @@ class OperacionDeployTests(unittest.TestCase):
   for s in calls:self.assertNotIn('DROP ',s);self.assertNotIn('ALTER ',s)
   def otro(sql):return [['BEFORE','UPDATE','otra_tabla','424547494e20454e44']]
   with self.assertRaises(Exception):op.triggers(repo,otro)
+ def test_actualizacion_reanudable_conserva_proteccion_ante_cortes(self):
+  import re
+  repo=Path(__file__).resolve().parents[2]
+  anterior=(repo/'enterprise/tests/fixtures/trigger-linea-anterior.sql').read_text()
+  import hashlib
+  self.assertEqual(hashlib.sha256(anterior.encode()).hexdigest(),'f40959c52da658878be5b96247c3df47e95b48406ece6e7cef5bcf56361cd872')
+  for corte in [False,True]:
+   triggers={'ims_nat_guard_linea_update':['BEFORE','UPDATE','ims_op_linea',anterior.encode().hex()]}
+   fallar=[corte]
+   def admin(sql):
+    if 'information_schema.TRIGGERS' in sql:
+     nombre=re.search("TRIGGER_NAME='([^']+)'",sql)[1]
+     return [triggers[nombre]] if nombre in triggers else []
+    if 'CREATE TRIGGER' in sql:
+     m=re.search(r'CREATE TRIGGER (\w+) (BEFORE) (INSERT|UPDATE|DELETE) ON (\w+) FOR EACH ROW\s+(BEGIN.*END)\$\$',sql,re.S)
+     self.assertIsNotNone(m)
+     if m[1]=='ims_nat_guard_linea_update' and fallar[0]:
+      fallar[0]=False;raise RuntimeError('Corte sintético')
+     self.assertNotIn(m[1],triggers)
+     triggers[m[1]]=[m[2],m[3],m[4],m[5].encode().hex()]
+    elif 'DROP TRIGGER' in sql:
+     nombre=re.search(r'DROP TRIGGER (\w+)',sql)[1]
+     # Siempre queda una guardia durante el reemplazo.
+     self.assertIn('ims_nat_guard_linea_actualizacion' if nombre=='ims_nat_guard_linea_update' else 'ims_nat_guard_linea_update',triggers)
+     del triggers[nombre]
+    return []
+   if corte:
+    with self.assertRaises(op.p.PilotoError):op.triggers(repo,admin)
+    self.assertIn('ims_nat_guard_linea_actualizacion',triggers)
+   op.triggers(repo,admin)
+   self.assertNotIn('ims_nat_guard_linea_actualizacion',triggers)
+   self.assertIn('ims_nat_guard_linea_update',triggers)
+   op.triggers(repo,admin)
+
  def transporte(self,escribe=False,erp=False,privado=False,creacion=False,centro=False):
   actor='11111111-1111-1111-1111-111111111111';inv='22222222-2222-2222-2222-222222222222';linea='33333333-3333-3333-3333-333333333333';calls=[]
   def request(method,path,body=None,headers=None):

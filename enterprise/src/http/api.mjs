@@ -83,7 +83,7 @@ function opciones(url,extras=[]){
 }
 const STATUS={NO_AUTENTICADO:401,SIN_PERMISO:403,BASE_NO_PERMITIDA:503,SOLICITUD_INVALIDA:400,CANTIDAD_INVALIDA:400,
   VERSION_DESACTUALIZADA:409,ETAPA_COMPLETA:409,ETAPA_INVALIDA:409,OPERACION_REUTILIZADA:409,
-  INVENTARIO_NO_EDITABLE:409,CONFIRMACION_REQUERIDA:409,SERIE_DUPLICADA:409,SERIE_SIMILAR:409,CONFIRMACION_PENDIENTE:503,GUARDADO_RECHAZADO:503,
+  CONTEOS_PENDIENTES:409,INVENTARIO_NO_EDITABLE:409,CONFIRMACION_REQUERIDA:409,SERIE_DUPLICADA:409,SERIE_SIMILAR:409,CONFIRMACION_PENDIENTE:503,GUARDADO_RECHAZADO:503,
   ACTUALIZACION_EN_CURSO:409,ERP_CONSULTA_UTILIZADA:409,ERP_CLIENTE_PENDIENTE:409,CODIGO_EXISTENTE:409};
 
 /** No instala esquema ni crea usuarios. Todas las rutas de datos exigen sesión. */
@@ -256,7 +256,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           return json(res,200,await contextoOperacion(pool,principal));
         }
-        const op=/^\/api\/operacion\/(crear|lineas|activar|asignar|estado|depot|ajustar|usuario|serie|hallazgo)$/.exec(url.pathname);
+        const op=/^\/api\/operacion\/(crear|lineas|activar|asignar|estado|depot|ajustar|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
         if(req.method==='POST'&&op){
           if(!tokensIguales(req.headers['x-ims-csrf'],principal.csrf))throw new ErrorAuth('CSRF_INVALIDO','Consulta tu sesión.',403);
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);

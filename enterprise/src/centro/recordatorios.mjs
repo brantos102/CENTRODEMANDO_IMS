@@ -24,19 +24,19 @@ export async function destinatariosRecordatorio(pool,p,eventoId){
  });
 }
 
-export async function contenidoRecordatorio(evento,introduccion){
+export async function contenidoRecordatorio(evento,introduccion,opciones={}){
  const {cliente,titulo,sede,fecha_inicio,responsable_nombre,estado,observacion}=evento;
  const campos=[['Cliente',cliente],['Sede',sede],['Fecha programada',fecha_inicio],['Responsable',responsable_nombre||'Sin asignar'],['Estado',estado]];
- const pie='Antes del conteo: confirma tus accesos, el equipo asignado y las posiciones a revisar.';
+ const pie=opciones.pie||'Antes del conteo: confirma tus accesos, el equipo asignado y las posiciones a revisar.';
  const marca='Centro de Mando · ITSANET IMS';
  const texto=[introduccion,'',titulo,...campos.map(([k,v])=>k+': '+v),observacion,'',pie,marca].filter(x=>x!=null).join('\n');
  const escapar=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
  const filas=campos.map(([k,v])=>'<tr><th align="left" style="padding:7px 12px;color:#0e2c6b">'+k+'</th><td style="padding:7px 12px">'+escapar(v)+'</td></tr>').join('');
  const html='<div lang="es" style="max-width:560px;margin:auto;font:16px Arial,sans-serif;color:#172e51">'+
   '<div style="border-bottom:4px solid #1c58d7;padding:18px 0"><img src="cid:marca-ims" width="140" alt="ITSANET"> <strong>IMS · Centro de Mando</strong></div>'+
-  '<p style="color:#0e2c6b">Recordatorio de inventario</p><h2>'+escapar(titulo)+'</h2><p>'+escapar(introduccion)+'</p>'+
+  '<p style="color:#0e2c6b">'+escapar(opciones.titulo||'Recordatorio de inventario')+'</p><h2>'+escapar(titulo)+'</h2><p>'+escapar(introduccion)+'</p>'+
   '<table style="width:100%;background:#edf3ff;border-collapse:collapse">'+filas+'</table>'+
-  (observacion?'<p>'+escapar(observacion)+'</p>':'')+'<p>'+pie+'</p></div>';
+  (observacion?'<p>'+escapar(observacion)+'</p>':'')+'<p>'+escapar(pie)+'</p></div>';
  const logo=await readFile(new URL('./itsa-correo.png',import.meta.url),'base64');
  return {texto,html,logo};
 }

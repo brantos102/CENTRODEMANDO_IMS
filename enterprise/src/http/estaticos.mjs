@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 const ROOT=new URL('../../public/',import.meta.url);
 const FILES={
+  '/assets/catalogo-ajustes.mjs':['catalogo-ajustes.mjs','text/javascript; charset=utf-8'],
   '/assets/itsa-marca.svg':['itsa-marca.svg','image/svg+xml'],
   '/assets/vendor/SchibstedGrotesk.ttf':['vendor/SchibstedGrotesk.ttf','font/ttf'],
   '/assets/iconos.mjs':['iconos.mjs','text/javascript; charset=utf-8'],

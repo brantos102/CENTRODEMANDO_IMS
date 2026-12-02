@@ -60,7 +60,7 @@ $('modo-lectura').hidden=!state.soloLectura;
   await Promise.all([cargarResumen(),cargarInventarios()]);
   const id=new URLSearchParams(window.location.search).get('inventario');
   if(location.pathname==='/ims'&&!id)abrirSelectorBase();
-  if(sesion.centroDisponible&&/^[a-f0-9-]{36}$/.test(id||'')){const r=await api('/api/centro/inventario?inventario='+id);await seleccionar(r.inventario);}
+  if(sesion.centroDisponible&&/^[a-f0-9-]{36}$/.test(id||'')){const q=new URLSearchParams(location.search),r=await api('/api/centro/inventario?inventario='+id);await seleccionar(r.inventario);if(q.get('sku')||q.get('posicion'))document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:id,sku:q.get('sku')||'',posicion:q.get('posicion')||''}}));}
 }
 function limpiarResumen(){
   state.resumen=null;
@@ -131,7 +131,11 @@ async function cargarBases(mas=false){
   if(mas&&cursorBase)q.set('cursor',cursorBase);
   const pagina=await api('/api/inventarios?'+q);if(!vigente())return;
   validarPagina(pagina,'inventarios');opcionesBase.push(...pagina.datos);cursorBase=pagina.siguiente;
-  sel.append(...pagina.datos.map(i=>new Option(i.codigo_operativo+' · '+i.sede+' · '+i.estado.replaceAll('_',' '),i.id)));
+  while(cursorBase){
+   q.set('cursor',cursorBase);const siguiente=await api('/api/inventarios?'+q);if(!vigente())return;
+   validarPagina(siguiente,'inventarios');opcionesBase.push(...siguiente.datos);cursorBase=siguiente.siguiente;
+  }
+  opcionesBase=opcionesBase.filter(i=>i.estado!=='CANCELADO');opcionesBase.sort((a,b)=>b.codigo_operativo.localeCompare(a.codigo_operativo,'es',{numeric:true}));sel.replaceChildren(new Option('Selecciona un inventario base',''),...opcionesBase.map(i=>new Option(i.codigo_operativo+' · '+i.sede+' · '+i.estado.replaceAll('_',' '),i.id)));
   $('base-estado').textContent=opcionesBase.length?'':'No hay inventarios autorizados para esta selección.';
  }catch(e){if(vigente()){fallo=true;$('base-estado').textContent=e.message;}}
  finally{if(vigente()){sel.disabled=!opcionesBase.length;$('base-mas').hidden=!cursorBase&&!fallo;$('base-mas').textContent=fallo?'Reintentar consulta':'Cargar más inventarios';$('base-mas').disabled=false;$('base-abrir').disabled=!sel.value;}}
@@ -318,6 +322,8 @@ $('limpiar-lineas').addEventListener('click',()=>{state.cancelarEleccion?.();$('
 function red(){ $('red').textContent=navigator.onLine?'Red disponible':'Sin red'; }
 window.addEventListener('online',red);window.addEventListener('offline',red);red();
 $('entrar').disabled=true;
+// Registrar antes de cargar la sesión para aceptar enlaces directos a SKU y posición.
+document.addEventListener('ims:contar-posicion',e=>{if(!state.inv||e.detail?.inventarioId!==state.inv.id)return;state.cancelarEleccion?.();state.posicionLineas=String(e.detail.posicion||'');filtrosTabla={sku:String(e.detail.sku||'')};$('form-lineas').reset();$('filtro-linea-sku').value=filtrosTabla.sku;$('ims-scan-coincidencias').replaceChildren();$('buscar-lineas').value='';$('ims-posicion-activa').textContent='Ubicación: '+state.posicionLineas+' · Selecciona la línea que vas a contar. Usa Limpiar para volver a todas.';$('ims-posicion-activa').hidden=!state.posicionLineas;void cargarLineas(false,'');});
 try{await entrar(await api('/api/sesion'));}catch(e){mostrarAcceso(e.status===401?'':e.message);}
 finally{verificandoSesion=false;$('entrar').disabled=false;}
 
@@ -343,8 +349,6 @@ async function buscarCodigo(){
 
 matchMedia('(max-width:700px)').addEventListener('change',e=>{if(e.matches&&state.inv)$('inventarios-desplegable').open=false;});
 
-// La ubicación proviene del mapa del inventario vigente, sin elegir una línea por SKU.
-document.addEventListener('ims:contar-posicion',e=>{if(!state.inv||e.detail?.inventarioId!==state.inv.id)return;state.cancelarEleccion?.();state.posicionLineas=String(e.detail.posicion||'');filtrosTabla={};$('form-lineas').reset();$('ims-scan-coincidencias').replaceChildren();$('buscar-lineas').value='';$('ims-posicion-activa').textContent='Ubicación: '+state.posicionLineas+' · Selecciona la línea que vas a contar. Usa Limpiar para volver a todas.';$('ims-posicion-activa').hidden=!state.posicionLineas;void cargarLineas(false,'');});
 document.addEventListener('ims:buscar-producto',e=>{if(!state.inv||e.detail?.inventarioId!==state.inv.id)return;state.posicionLineas='';$('ims-posicion-activa').hidden=true;$('buscar-lineas').value=String(e.detail.codigo||'');void buscarCodigo();});
 document.addEventListener('ims:actualizar-capturas',()=>{if(state.inv)void cargarLineas();});
 

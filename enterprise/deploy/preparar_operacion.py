@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepara un perfil operativo propio; no reinicia servicios ni modifica Apache."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -81,12 +82,37 @@ def triggers(repo, admin=p.admin_mysql, series=False):
         m = re.fullmatch(r'(BEFORE) (INSERT|UPDATE|DELETE) ON ([a-z_]+) FOR EACH ROW\s+(BEGIN.*END)', resto, re.S)
         p.exigir(m is not None, 'Trigger incompatible.')
         rows = admin(f"SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{DB}' AND TRIGGER_NAME='{nombre}';")
+        esperado = [m[1], m[2], m[3]]
+        temporal = 'ims_nat_guard_linea_actualizacion'
+        guardia = []
+        hash_anterior = 'f40959c52da658878be5b96247c3df47e95b48406ece6e7cef5bcf56361cd872'
+        if nombre == 'ims_nat_guard_linea_update':
+            guardia = admin(f"SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{DB}' AND TRIGGER_NAME='{temporal}';")
+            if guardia:
+                p.exigir(len(guardia) == 1 and guardia[0][:3] == esperado and
+                         hashlib.sha256(bytes.fromhex(guardia[0][3])).hexdigest() == hash_anterior,
+                         'La protección temporal no coincide con la actualización autorizada.')
         if rows:
-            esperado = [m[1], m[2], m[3]]
+            if nombre == 'ims_nat_guard_linea_update' and len(rows) == 1 and rows[0][:3] == esperado:
+                anterior = bytes.fromhex(rows[0][3]).decode()
+                if hashlib.sha256(anterior.encode()).hexdigest() == hash_anterior:
+                    if not guardia:
+                        admin(f'USE `{DB}`;\nDELIMITER $$\nCREATE TRIGGER {temporal} BEFORE UPDATE ON ims_op_linea FOR EACH ROW {anterior}$$\nDELIMITER ;')
+                        guardia = True
+                    try:
+                        admin(f'USE `{DB}`; DROP TRIGGER {nombre};')
+                        admin(f'USE `{DB}`;\nDELIMITER $$\nCREATE TRIGGER {nombre} {resto}$$\nDELIMITER ;')
+                    except Exception:
+                        raise p.PilotoError('Actualización del trigger pendiente. La protección temporal sigue activa; repite la preparación para reanudar.')
+                    rows = [[*esperado, m[4].encode().hex()]]
             p.exigir(len(rows) == 1 and rows[0][:3] == esperado and bytes.fromhex(rows[0][3]).decode() == m[4],
                      'Ya existe otra protección con ese nombre; no se sobrescribe.')
         else:
             admin(f'USE `{DB}`;\nDELIMITER $$\nCREATE TRIGGER {nombre} {resto}$$\nDELIMITER ;\n')
+        if guardia:
+            # Solo se retira la guardia después de confirmar o crear el trigger nuevo.
+            admin(f'USE `{DB}`; DROP TRIGGER {temporal};')
+
 
 
 def grants(admin=p.admin_mysql, series=True, extras=None, erp_extras=()):

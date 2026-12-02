@@ -153,7 +153,7 @@ INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
 def validar_origen_conteo(estado, revision):
-    p.exigir(estado and estado.get('revision') in (BASE_CONTEO, INTERFAZ_CONTEO, revision)
+    p.exigir(estado and estado.get('revision') in (BASE_CONTEO, INTERFAZ_CONTEO, '13c78f559719510371304ffb8a41299eb2a2e7b7', revision)
              and estado.get('modo') == 'operacion_nativa_ensayo'
              and all(estado.get(k) is True for k in ('centro', 'erp_consulta', 'erp_creacion')),
              'La revisión activa o sus módulos cambiaron. Revisa el despliegue antes de continuar.')

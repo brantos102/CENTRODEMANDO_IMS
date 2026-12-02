@@ -8,7 +8,7 @@ let complementos=new Map(),aceptarPendientes=false;
 const seleccionados=()=>[...new Set([$('crear-cliente').value,...[...$('crear-clientes').selectedOptions].map(x=>x.value)])].filter(Boolean);
 const principal=()=>ctx.clientes.find(x=>x.id===$('crear-cliente').value),vinculo=()=>document.querySelector('[name=vinculo]:checked').value;
 function limpiarStock(){stock=null;consulta=null;clearTimeout(temporizador);$('api-progreso').textContent='';$('stock-preview').replaceChildren();faltantes();resumen();}
-function sugerirCodigo(){const f=$('crear-fecha').value,c=principal();if(f&&c&&(!$('crear-codigo').value||$('crear-codigo').value===autocodigo)){autocodigo=f.slice(8,10)+f.slice(5,7)+f.slice(2,4)+'_'+c.nombre;$('crear-codigo').value=autocodigo;}}
+function sugerirCodigo(){const f=$('crear-fecha').value,c=principal();if(f&&c&&(!$('crear-codigo').value||$('crear-codigo').value===autocodigo)){autocodigo=f.slice(2,4)+f.slice(5,7)+f.slice(8,10)+'_'+c.nombre;$('crear-codigo').value=autocodigo;}}
 function actualizarEventos(){const es=eventos.filter(e=>e.sede===$('crear-sede').value&&e.cliente===principal()?.nombre&&e.estado!=='Entregado');opciones($('evento-id'),es.map(e=>({id:e.id,nombre:e.fecha_inicio+' · '+e.titulo+' · '+e.estado})),'Selecciona un evento');}
 function destino(){try{return rutaDestino($('crear-sede').value,$('crear-fecha').value,principal()?.nombre).join(' / ');}catch{return 'Selecciona fecha y cliente para definir la carpeta.';}}
 function pintarDestino(){$('destino-ruta').textContent=destino();$('crear-carpeta').disabled=$('destino-automatico').checked;$('crear-carpeta').required=!$('destino-automatico').checked;if(!$('destino-automatico').checked)$('crear-destino-manual').open=true;}

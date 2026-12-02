@@ -22,6 +22,10 @@ export async function solicitarTrabajo(pool,p,s){
  if(s.tipo==='CENTRO_REVISION')exigir(pf.sedes.includes('UIO')&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona el año del cronograma UIO.');if(s.tipo==='CENTRO_APLICAR'){uuid(s.planId);exigir(pf.sedes.includes('UIO')&&(s.cronograma===true||s.usuarios===true),'SIN_PERMISO','Selecciona qué datos del maestro UIO incorporar.');}
  const d=hash(s),[[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===d,'OPERACION_REUTILIZADA','La operación corresponde a otra solicitud.');return parse(prev.resultado);}
  if(['RECORDATORIO','CALENDARIO'].includes(s.tipo)){uuid(s.eventoId);const [[e]]=await c.execute('SELECT sede FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');}
+ if(s.tipo==='REPORTE'&&s.comunicacion){
+  exigir(['INICIO','ENTREGA'].includes(s.comunicacion)&&s.inventarios?.length===1);
+  if(s.referencia){const url=URL.canParse(s.referencia)?new URL(s.referencia):null;exigir(url?.protocol==='https:'&&!url.username&&!url.password&&s.referencia.length<=2048,'SOLICITUD_INVALIDA','Usa un enlace HTTPS al correo.');}
+ }
  if(['RECORDATORIO','REPORTE'].includes(s.tipo))exigir(Array.isArray(s.destinatarios)&&s.destinatarios.length>0&&s.destinatarios.length<=30&&s.destinatarios.every(c=>correoCanonico(c)===c),'SOLICITUD_INVALIDA','Revisa los correos destinatarios.');
  if(s.tipo==='RECORDATORIO'){const permitidos=new Set((await lideresRecordatorio(c,s.eventoId)).map(u=>u.correo));exigir(new Set(s.destinatarios).size===s.destinatarios.length&&s.destinatarios.every(c=>permitidos.has(c)),'SIN_PERMISO','Los recordatorios solo se envían a líderes de conteo activos asignados a la tarea.');}
  if(s.tipo==='CALENDARIO_LOTE'){exigir((!s.sede||pf.sedes.includes(s.sede))&&/^\d{4}-\d{2}-\d{2}$/.test(s.desde||'')&&/^\d{4}-\d{2}-\d{2}$/.test(s.hasta||'')&&s.hasta>=s.desde,'SOLICITUD_INVALIDA','Revisa la sede y las fechas de la agenda.');}
@@ -60,8 +64,24 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
     let confirmados=0;for(const ev of eventos){const actual=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);exigir(hash(actual)===firma,'VERSION_DESACTUALIZADA','La cuenta de calendario cambió. Repite la sincronización con la cuenta nueva.');const fresco=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.permisos.recordatorios&&pf.sedes.includes(ev.sede),'SIN_PERMISO','Permiso de calendario revocado.');const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=?',[ev.id]);return e;});await enviarAgenda(config,fresco);confirmados++;await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[confirmados,job.id]);}r={sincronizados:confirmados,cuenta:config.cuenta||config.calendario};
    }
    else if(['ZIP','REPORTE'].includes(job.tipo)){
+    if(job.tipo==='REPORTE'&&s.comunicacion==='ENTREGA'){
+     const [[inventario]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[s.inventarios[0]]);
+     exigir(inventario?.estado==='ENTREGADO','INVENTARIO_NO_EDITABLE','Registra la entrega del inventario antes de enviar su correo de entrega.');
+    }
     const partes=[];let bytes=0;for(const id of s.inventarios){const f=await reporteInventario(pool,p,id,'excel');bytes+=f.contenido.length;exigir(bytes<=30*1024*1024,'SOLICITUD_INVALIDA','La selección supera 30 MB; divide los inventarios.');partes.push([f.nombre,f.contenido]);await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[partes.length,job.id]);}const b=zip(partes);exigir(b.length<=30*1024*1024,'SOLICITUD_INVALIDA','El ZIP supera 30 MB; divide la selección.');
-    if(job.tipo==='REPORTE'){exigir(b.length<=10*1024*1024,'SOLICITUD_INVALIDA','El adjunto supera 10 MB. Usa la descarga ZIP.');await correo({id:job.id,destinatarios:s.destinatarios,asunto:'Reporte de inventarios · ITSANET IMS',texto:'Se adjunta el reporte de los '+partes.length+' inventarios seleccionados.',adjunto:{nombre:'inventarios.zip',base64:b.toString('base64')}});r={enviado:true,inventarios:partes.length};}
+    if(job.tipo==='REPORTE'){
+     exigir(b.length<=10*1024*1024,'SOLICITUD_INVALIDA','El adjunto supera 10 MB. Usa la descarga ZIP.');
+     const titulo=s.comunicacion==='INICIO'?'Inicio de inventario':s.comunicacion==='ENTREGA'?'Entrega de inventario':'Reporte de inventarios';
+     let codigo='',contenido={texto:'Se adjunta el reporte actual de los '+partes.length+' inventarios seleccionados.'};
+     if(s.comunicacion){
+      const [[datos]]=await pool.execute(`SELECT i.codigo_operativo titulo,i.sede,i.estado,n.fecha_inicio,
+       (SELECT GROUP_CONCAT(c.nombre ORDER BY c.nombre SEPARATOR ', ') FROM ims_op_inventario_cliente ic JOIN ims_op_cliente c ON c.id=ic.cliente_id WHERE ic.inventario_id=i.id) cliente,
+       (SELECT e.responsable_nombre FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id WHERE v.inventario_id=i.id ORDER BY e.id LIMIT 1) responsable_nombre
+       FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.id=?`,[s.inventarios[0]]);
+      codigo=datos?.titulo||'';if(datos)contenido=await contenidoRecordatorio({...datos,observacion:s.referencia?'Correo asociado: '+s.referencia:''},'Se adjunta el reporte actualizado en formato XLSX dentro del archivo ZIP.',{titulo,pie:s.comunicacion==='ENTREGA'?'La entrega conserva los resultados actuales y sus diferencias pendientes de revisión administrativa.':'Confirma el equipo, los accesos y las posiciones antes de iniciar el conteo.'});
+     }
+     await correo({id:job.id,destinatarios:s.destinatarios,asunto:titulo+(codigo?' · '+codigo:'')+' · ITSANET IMS',...contenido,adjunto:{nombre:'inventarios.zip',base64:b.toString('base64')}});r={enviado:true,inventarios:partes.length};
+    }
     else{const c=await pool.getConnection();try{await c.beginTransaction();for(let i=0;i<b.length;i+=262144)await c.execute('INSERT INTO ims_cm_archivo VALUES (?,?,?)',[job.id,i/262144,b.subarray(i,i+262144)]);await c.commit();}catch(e){await c.rollback();throw e;}finally{c.release();}r={descarga:'/api/centro/trabajos/'+job.id+'/archivo',bytes:b.length,inventarios:partes.length};}
    }else{
     const e=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.permisos.recordatorios,'SIN_PERMISO','Permiso revocado.');const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');return e;});
@@ -70,6 +90,7 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
     else{const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);r=job.tipo==='CALENDARIO_CAMBIO'&&!cfg.sincronizarAgenda?{omitido:true,motivo:'SINCRONIZACION_AUTOMATICA_DESACTIVADA'}:await enviarAgenda(cfg,e);}
    }
    await pool.execute("UPDATE ims_cm_trabajo SET estado='COMPLETO',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify(r),job.id]);
+   if(job.tipo==='GOOGLE_DELTA'&&s.automatico){try{await incorporarLecturasAutomaticas(pool,clave);}catch{/* El plan completo se conserva; el programador reintenta su incorporación. */}}
   }catch(e){await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify({mensaje:e.codigo?e.message:'No se pudo confirmar el trabajo. Revisa su estado antes de repetirlo.'}),job.id]);}
   await pool.execute("DELETE a FROM ims_cm_archivo a JOIN ims_cm_trabajo t ON t.id=a.trabajo_id WHERE t.creado_en<DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 7 DAY) AND (t.tipo<>'GOOGLE_DELTA' OR JSON_EXTRACT(t.parametros,'$.aplicado') IS NULL)");
  }catch{/* No registra consultas, respuestas externas ni secretos. */}finally{ocupado=false;}
@@ -79,11 +100,26 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
  return {ejecutar:tick,cerrar:()=>{cerrado=true;clearInterval(timer);return enCurso;}};
 }
 
+async function incorporarLecturasAutomaticas(pool, clave){
+ const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);if(!cfg.hojasLectura||cfg.actualizacionInventarios===false)return;
+ const [planes]=await pool.execute("SELECT id,actor_id,resultado FROM ims_cm_trabajo WHERE tipo='GOOGLE_DELTA' AND estado='COMPLETO' AND JSON_EXTRACT(parametros,'$.automatico')=true AND JSON_EXTRACT(parametros,'$.incorporacionEncolada') IS NULL AND creado_en>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 HOUR) ORDER BY creado_en LIMIT 10");
+ for(const plan of planes){
+  const r=parse(plan.resultado),hoy=diaEcuador(),desde=sumarDias(hoy,-29);
+  const grupos=(r.grupos||[]).filter(g=>g.aplicable&&!g.bloqueo&&!g.conflictos&&g.fechaInicio>=desde&&g.fechaInicio<=hoy).map(g=>g.grupoId);
+  if(grupos.length)await solicitarTrabajo(pool,{actorId:plan.actor_id},{operacionId:uuidEstable('cm-google-auto-aplicar',plan.id),tipo:'GOOGLE_APLICAR',planId:plan.id,grupos,automatico:true});
+  await pool.execute("UPDATE ims_cm_trabajo SET parametros=JSON_SET(parametros,'$.incorporacionEncolada',true) WHERE id=?",[plan.id]);
+ }
+}
 export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuador(),hora='00:00'}){
  const p={actorId};if(hora>='18:30')await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-diario',[hoy,'18:30']),tipo:'PUBLICACION'});
  let cfg=null;try{cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);}catch{}
  if(cfg?.sincronizarAgenda)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-agenda-diaria',[hoy,cfg.cuenta,cfg.calendario]),tipo:'CALENDARIO_LOTE',desde:hoy.slice(0,4)+'-01-01',hasta:(Number(hoy.slice(0,4))+1)+'-12-31'});
- if(hora>='18:45'&&cfg?.lecturaProgramada&&cfg.hojasLectura)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-revision',[hoy,cfg.cuenta]),tipo:'GOOGLE_DELTA'});
+ if(cfg?.hojasLectura&&cfg.actualizacionInventarios!==false){
+  await incorporarLecturasAutomaticas(pool,clave);
+  const franja=hora.slice(0,2)+':'+(Number(hora.slice(3,5))<30?'00':'30');
+  const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo IN ('GOOGLE_DELTA','GOOGLE_APLICAR') AND estado IN ('PENDIENTE','EJECUTANDO') LIMIT 1");
+  if(!activo)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-media-hora',[hoy,franja,cfg.cuenta]),tipo:'GOOGLE_DELTA',automatico:true});
+ }
  if(hora>='19:00'&&cfg?.reportesSheets)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-reportes-clientes',[hoy,cfg.cuenta]),tipo:'REPORTES_CLIENTES'});
  if(hora<'08:00'||hora>='17:30')return;let correo=null;try{correo=(await cuentaCorreo(pool,clave)).config;}catch{}if(!correo?.automaticos)return;
  const avisoDias=(await leerPoliticaUI(pool)).politica.correo.dias;const es=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);if(!pf.permisos.recordatorios||!pf.sedes.length)return [];const [rs]=await c.execute("SELECT id,sede FROM ims_cm_evento WHERE eliminado=0 AND estado<>'Entregado' AND fecha_inicio BETWEEN ? AND ? AND sede IN ("+pf.sedes.map(()=>'?').join(',')+") ORDER BY fecha_inicio,id LIMIT 200",[hoy,sumarDias(hoy,avisoDias),...pf.sedes]);return rs;});
