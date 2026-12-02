@@ -44,11 +44,11 @@ export function codigosDesdeFilas(filas,mesExplicito){
 }
 export function calendario(eventos,desde,hasta){fecha(desde);fecha(hasta);exigir(hasta>=desde&&hasta<=sumarDias(desde,366));return eventos.filter(e=>!e.eliminado&&e.fecha_inicio<=hasta&&finalEvento(e)>=desde).map(e=>({...e,fecha_final_calendario:finalEvento(e)}));}
 export function indicadores(eventos,panel,hoy=diaEcuador()){
- const anio=hoy.slice(0,4),mes=hoy.slice(0,7),abiertos=eventos.filter(e=>!e.eliminado&&e.estado!=='Entregado');
+ const anio=hoy.slice(0,4),mes=hoy.slice(0,7),cronograma=eventos.filter(e=>!e.eliminado&&e.fecha_inicio?.slice(0,4)===anio),abiertos=cronograma.filter(e=>e.estado!=='Entregado');
  const delAnio=panel.filter(p=>p.fecha_inicio?.slice(0,4)===anio),delMes=delAnio.filter(p=>p.fecha_inicio?.slice(0,7)===mes),entregados=delAnio.filter(p=>normal(p.estado)==='ENTREGADO');
  const decimal=x=>{const m=/^(-?)(\d+)(?:\.(\d{1,9}))?$/.exec(String(x??'0'));exigir(m,'GUARDADO_RECHAZADO','Un indicador guardado tiene un formato incompatible.');return BigInt((m[1]||'')+m[2]+(m[3]||'').padEnd(9,'0'));};
  const total=delAnio.reduce((a,p)=>a+decimal(p.unidades),0n),abs=total<0n?-total:total;
  const unidades=(total<0n?'-':'')+String(abs/1000000000n)+'.'+String(abs%1000000000n).padStart(9,'0');
  const tendencia=Array.from({length:12},(_,i)=>({mes:i+1,entregados:panel.filter(p=>normal(p.estado)==='ENTREGADO'&&p.fecha_fin?.slice(0,7)===anio+'-'+String(i+1).padStart(2,'0')).length}));
- return {vencidos:abiertos.filter(e=>e.fecha_inicio<hoy).length,hoy:abiertos.filter(e=>e.fecha_inicio===hoy).length,proximos:abiertos.filter(e=>e.fecha_inicio>hoy&&e.fecha_inicio<=sumarDias(hoy,7)).length,entregados:entregados.length,clientesActivos:new Set(delMes.map(p=>p.cliente)).size,unidades,referencias:delAnio.reduce((a,p)=>a+Number(p.referencias||0),0),posiciones:delAnio.reduce((a,p)=>a+Number(p.posiciones||0),0),avanceMes:delMes.length?delMes.filter(p=>normal(p.estado)==='ENTREGADO').length*100/delMes.length:0,cumplimientoAnio:delAnio.length?entregados.length*100/delAnio.length:0,tendencia};
+ return {vencidos:abiertos.filter(e=>e.fecha_inicio<hoy).length,hoy:abiertos.filter(e=>e.fecha_inicio===hoy).length,proximos:abiertos.filter(e=>e.fecha_inicio>hoy&&e.fecha_inicio<=sumarDias(hoy,7)).length,entregados:entregados.length,clientesActivos:new Set(delMes.map(p=>p.cliente)).size,unidades,referencias:delAnio.reduce((a,p)=>a+Number(p.referencias||0),0),posiciones:delAnio.reduce((a,p)=>a+Number(p.posiciones||0),0),avanceMes:delMes.length?delMes.filter(p=>normal(p.estado)==='ENTREGADO').length*100/delMes.length:0,cumplimientoAnio:cronograma.length?cronograma.filter(e=>e.estado==='Entregado').length*100/cronograma.length:0,tendencia};
 }

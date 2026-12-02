@@ -12,3 +12,12 @@ export function formatearCompacto(value){
  let factor=v>=1000000000000000n?1000000000000000n:1000000000000n,sufijo=factor===1000000000000n?'K':'M',r=(v*100n+factor/2n)/factor;if(sufijo==='K'&&r>=100000n){factor*=1000n;sufijo='M';r=(v*100n+factor/2n)/factor;}
  return (neg?'-':'')+formatearCantidad(String(r/100n)+'.'+String(r%100n).padStart(2,'0'))+' '+sufijo;
 }
+
+/** Decimal exportable exacto, sin redondeo ni separadores de miles. Solo columnas de cantidades. */
+export function cantidadExportable(value){
+ if(value===null||value===undefined||value==='')return '';
+ const s=String(value);
+ if(!/^-?\d+(?:\.\d+)?$/.test(s))return s;
+ const limpio=s.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+ return /^-0(?:\.0*)?$/.test(limpio)?'0':limpio;
+}

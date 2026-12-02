@@ -49,3 +49,5 @@ body.crear-inventario main{max-width:1320px}.crear-inventario #crear-form>.form-
 
 #dialog-conteo{width:min(96vw,1600px);height:94dvh;max-width:100vw;max-height:100dvh;padding:.75rem}
 #dialog-conteo[open]{display:flex;flex-direction:column}#dialog-conteo iframe{border:0;width:100%;flex:1;min-height:0}
+
+.google-ingreso{width:100%;margin-top:12px;border:1px solid #747775;border-radius:8px;padding:12px 20px;background:#fff;color:#1f1f1f;font:500 15px system-ui;cursor:pointer}.google-ingreso:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}.google-ingreso:disabled{opacity:.65}

@@ -88,7 +88,7 @@ class ActualizacionConteoTest(unittest.TestCase):
  def test_origen_cambiado_o_centro_incompleto_detiene_el_despliegue(self):
   nueva='a'*40
   estado={'revision':cm.BASE_CONTEO,'modo':'operacion_nativa_ensayo','erp_consulta':True,'erp_creacion':True,'centro':True}
-  for revision in (cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,nueva):
+  for revision in (cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba',nueva):
    cm.validar_origen_conteo({**estado,'revision':revision},nueva)
   for invalido in (None, {**estado,'revision':'b'*40}, {**estado,'erp_creacion':False}):
    with self.assertRaises(cm.p.PilotoError):cm.validar_origen_conteo(invalido,nueva)
@@ -117,9 +117,9 @@ class ActualizacionConteoTest(unittest.TestCase):
     admin.reset_mock()
     cm.preparar_mejoras_conteo(DEPLOY.parents[1],datos,anterior,nueva)
     sql=[call.args[0] for call in admin.call_args_list]
-    self.assertEqual(len(sql),3)
-    self.assertEqual(sql[0],'USE `'+op.DB+'`;\n'+(DEPLOY.parent/'sql/018_orden_inventario.sql').read_text())
-    for tabla,consulta in zip(('ims_cm_orden','ims_cm_presencia_linea'),sql[1:]):
+    self.assertEqual(len(sql),7)
+    self.assertEqual(sql[0],'USE `'+op.DB+'`;\n'+(DEPLOY.parent/'sql/018_orden_inventario.sql').read_text()+'\n'+(DEPLOY.parent/'sql/019_origen_google.sql').read_text()+'\n'+(DEPLOY.parent/'sql/020_acceso_google.sql').read_text())
+    for tabla,consulta in zip(('ims_auth_google','ims_auth_google_sesion','ims_cm_orden','ims_cm_presencia_linea','ims_cm_origen_google','ims_cm_panel_google'),sql[1:]):
      self.assertEqual(consulta,f'GRANT {cm.CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
     for nombre,contenido in perfiles.items():
      for rev in (nueva,anterior):self.assertEqual(cm.p.privado(datos/nombre/(rev+'.env')).read_text(),contenido)

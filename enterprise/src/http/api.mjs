@@ -1,3 +1,4 @@
+import {crearIngresoGoogle,RETORNO_GOOGLE} from '../auth/google.mjs';
 import {moduloRuta} from '../centro/politica-ui.mjs';
 import {destinatariosRecordatorio} from '../centro/recordatorios.mjs';
 import {guardarConteoGrupo} from '../mysql/conteos-grupo.mjs';
@@ -93,12 +94,26 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
   if(gestorERP&&!operacionNativa)throw Error('ERP requiere operación nativa.');
   if(erpCreacion&&!gestorERP)throw Error('Creación ERP requiere consulta habilitada.');
   if(revision!==undefined&&!/^[a-f0-9]{40}$/.test(revision))throw Error('Revisión inválida.');
+  const ingresoGoogle=centroHabilitado?crearIngresoGoogle({pool,clave:claveCentro,origin,fetchImpl:fetchGoogle}):null;
+  const cookieGoogle=(valor,borrar=false)=>'__Host-ims-google='+valor+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+(borrar?0:600);
   let loginsEnCurso=0;
   let minuto=0,intentosMinuto=0;
   const servidor=createServer(async(req,res)=>{
     try{
       const url=new URL(req.url,origin);
-      if(req.method==='GET'&&url.pathname==='/api/centro/google/callback'&&centroHabilitado){
+      if(req.method==='GET'&&url.pathname===RETORNO_GOOGLE&&ingresoGoogle){
+        try{
+          if(['state','code','error'].some(k=>url.searchParams.getAll(k).length>1))throw Error();
+          const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith('__Host-ims-google='));
+          if(cookies.length!==1)throw Error();
+          const sesion=await ingresoGoogle.completar({estado:url.searchParams.get('state'),codigo:url.searchParams.get('code'),error:url.searchParams.get('error'),navegador:cookies[0].slice('__Host-ims-google='.length)});
+          res.writeHead(303,{'Location':sesion.destino,'Set-Cookie':[cookie(sesion.token),cookieGoogle('',true)],'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});return res.end();
+        }catch{
+          res.writeHead(403,{'Content-Type':'text/html; charset=utf-8','Set-Cookie':cookieGoogle('',true),'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'"});
+          return res.end('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acceso con Google · ITSANET IMS</title><link rel="stylesheet" href="/assets/centro.css"><main class="panel"><h1>No se pudo confirmar el acceso</h1><p>Vuelve a iniciar con una cuenta Google registrada y activa en IMS. Si el problema continúa, consulta con administración.</p><a href="/centro">Volver a iniciar sesión</a></main></html>');
+        }
+      }
+      if(req.method==='GET'&&url.pathname==='/api/centro/google/callback' &&centroHabilitado){
         const escapar=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));let texto='Cuenta Google autorizada. Correo y calendario ya están conectados con la cuenta elegida.',detalle='',status=200;
         try{if(['state','code','error'].some(k=>url.searchParams.getAll(k).length>1))throw Error();await completarGoogleOAuth(pool,{estado:url.searchParams.get('state'),codigo:url.searchParams.get('code'),denegado:url.searchParams.has('error')},claveCentro,fetchGoogle);}catch(e){const d=diagnosticoOAuth(e);status=400;texto=d.mensaje;detalle='<p>'+escapar(d.accion)+'</p><p><strong>Etapa:</strong> '+escapar(d.etapa)+' · <strong>Código:</strong> '+escapar(d.codigo)+(d.http?' · HTTP '+d.http:'')+'</p>'+(d.codigo==='GUARDADO_NO_CONFIRMADO'?'':'<p>La conexión anterior se conserva.</p>')+'<details open><summary>Diagnóstico para compartir</summary><textarea readonly rows="12" aria-label="Diagnóstico OAuth sin secretos">'+escapar(JSON.stringify(d,null,2))+'</textarea></details>';}
         res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});return res.end('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conexión Google · ITSANET</title><link rel="stylesheet" href="/assets/centro.css"><main><section class="panel"><h1>Conexión con Google</h1><p>'+escapar(texto)+'</p>'+detalle+'<a class="boton principal" href="/centro#conexiones">Volver al Centro de Mando</a></section></main></html>');
@@ -107,7 +122,8 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
       if(req.method==='POST'&&req.headers.origin!==origin)throw new ErrorAuth('ORIGEN_INVALIDO','Origen no permitido.',403);
       if(await servirEstatico(req,res,url,{centroHabilitado}))return;
       if(req.method==='GET'&&url.pathname==='/salud')return json(res,200,{ok:true,servicio:'centro-mando-ims-candidata',...(centroHabilitado?{centroMando:true}:{}),...(revision?{revision}:{})});
-      if(req.method==='POST'&&url.pathname==='/api/sesion'){
+      if(req.method==='GET'&&url.pathname==='/api/sesion/google/configuracion'&&ingresoGoogle)return json(res,200,{disponible:await ingresoGoogle.disponible()});
+      if(req.method==='POST'&&(url.pathname==='/api/sesion'||url.pathname==='/api/sesion/google/iniciar'&&ingresoGoogle)){
         const ahora=Math.floor(Date.now()/60000);
         if(ahora!==minuto){minuto=ahora;intentosMinuto=0;}
         if(++intentosMinuto>120)throw new ErrorAuth('INTENTOS_AGOTADOS','Intenta de nuevo en un minuto.',429);
@@ -115,6 +131,10 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         loginsEnCurso++;
         try{
           const body=await leerJson(req);
+          if(url.pathname==='/api/sesion/google/iniciar'){
+            if(Object.keys(body).some(k=>k!=='destino'))throw new ErrorAuth('SOLICITUD_INVALIDA','Campos no permitidos.',400);
+            const r=await ingresoGoogle.iniciar(body.destino);res.setHeader('Set-Cookie',cookieGoogle(r.navegador));return json(res,200,{url:r.url});
+          }
           if(Object.keys(body).some(k=>!['correo','contrasena'].includes(k)))throw new ErrorAuth('SOLICITUD_INVALIDA','Campos no permitidos.',400);
           const sesion=await iniciarSesion(pool,body);
           res.setHeader('Set-Cookie',cookie(sesion.token));
@@ -122,7 +142,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         }finally{loginsEnCurso--;}
       }
       if(!url.pathname.startsWith('/api/'))return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
-      const principal=await autenticar(pool,tokenDeCookie(req.headers.cookie));principal.centroHabilitado=centroHabilitado;
+      const principal=await autenticar(pool,tokenDeCookie(req.headers.cookie),{centroHabilitado});principal.centroHabilitado=centroHabilitado;
       if(req.method==='GET'&&url.pathname==='/api/sesion')return json(res,200,{usuario:principal.usuario,csrf:principal.csrf,soloLectura,operacionNativa,erpDisponible:!!gestorERP,erpCreacionDisponible:erpCreacion,centroDisponible:centroHabilitado});
       if(centroHabilitado&&!url.pathname.startsWith('/api/centro/')&&url.pathname!=='/api/sesion/cerrar'){
         const perfil=await consultarCentro(pool,principal,'perfil');

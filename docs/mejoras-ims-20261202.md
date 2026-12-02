@@ -1,6 +1,6 @@
 # Gestión y actualización de inventarios · 2 de diciembre de 2026
 
-Esta revisión continúa el Centro publicado en `e7a733b6eee468416dda1006195e9219d14a742f` y las mejoras de interfaz de la rama `mejoras/historial-conteo-colaborativo`. La comprobación del servidor compartida por el usuario confirma servicio activo, HTTPS y cinco cuentas pendientes de cambiar clave; es una observación anterior a esta revisión. No se dispone de una sesión SSH al servidor `apps` desde el entorno de desarrollo.
+Esta revisión integra la versión activa `f6f0a2d163869485baad5c3960970aae9c07ade1` (entregas y métricas Google) con `ec7f57795da860e30603d906d4134963a3dbb9ba` (ajustes y conteo). Ambas partían de `13c78f5`; sustituir una por otra habría perdido funcionalidad. El estado registrado y `/salud` compartidos por el usuario coinciden en `f6f0a2d`. No se dispone de una sesión SSH al servidor `apps` desde el entorno de desarrollo.
 
 ## Conteos y ajustes
 
@@ -22,9 +22,9 @@ El Centro refresca su consulta cada diez minutos. El conteo recibe el progreso c
 
 ## Google y correo
 
-La lectura y la incorporación de Google eran trabajos separados. Con Sheets autorizado y el actor automático configurado, se programa una revisión cada treinta minutos y se encolan los grupos aplicables de los últimos treinta días que no tengan conflictos. Puede desactivarse en Conexiones. No solapa una lectura con una incorporación pendiente.
+Con Sheets autorizado, el actor automático configurado y «Actualizar inventarios y cronograma desde Google cada 30 minutos» activado en Conexiones, se ejecuta una única cadena persistente: lectura → incorporación compatible → revisión del cronograma → incorporación del cronograma → publicación. Continúa tras reiniciar y evita solapar otra actualización pendiente. El botón Actualizar métricas usa la misma cadena. Los conflictos quedan para revisión; no se sobrescriben capturas locales.
 
-Los vínculos del panel pueden venir de la columna ID, un enlace, una fórmula HYPERLINK o un chip de archivo. Una fuente entregada solo se marca como entregada en IMS si tiene fecha final válida, C1 completo e identidades, stock y capturas conciliados. Las diferencias locales quedan para revisión. Una línea reiniciada en IMS no se repuebla desde Google.
+Los vínculos del panel pueden venir de la columna ID, un enlace, una fórmula HYPERLINK o un chip de archivo. Se conservan las entregas confirmadas por Google incluso si falta la fecha final: esta queda pendiente y puede completarse después. Una entrega con conflictos requiere revisión manual y mantiene sus KPI sin consolidar; la incorporación automática omite grupos con conflictos. No se regresa un inventario ya entregado a un estado anterior. Las métricas anuales proceden del panel de Google sin sumar dos veces las importaciones locales. Una línea reiniciada en IMS no se repuebla desde Google.
 
 El ID `1QPDNLYYqLXkOjNyWoL49JepzxW32XaTskLWfSYOfCdE10Dt62FAfhlsD` es un proyecto de Apps Script. La integración usa la API de Sheets y el maestro ya configurado en el código; no usa ese ID como hoja ni instala activadores en Apps Script. Queda pendiente verificar la lectura real de `261201_DEGSO` con la cuenta del servidor.
 
@@ -32,10 +32,36 @@ Desde el historial puede enviarse un correo de inicio o entrega con enlace al co
 
 ## Instalación y comprobación
 
-Usar `enterprise/deploy/habilitar_centro.sh REVISION --actualizar-conteo` desde una revisión descargada y comprobada. Prepara una copia aislada, reutiliza la configuración activa, agrega las tablas de orden/presencia si faltan y reemplaza exclusivamente el trigger anterior reconocido. El reemplazo conserva una protección temporal y puede reanudarse si se interrumpe.
+Usar `enterprise/deploy/habilitar_centro.sh REVISION --actualizar-conteo` desde una revisión descargada y comprobada. Prepara una copia aislada, reutiliza la configuración activa, agrega las tablas de orden/presencia, origen/panel Google e identidad Google si faltan y reemplaza exclusivamente el trigger anterior reconocido. El reemplazo conserva una protección temporal y puede reanudarse si se interrumpe.
 
 El instalador valida módulos, configuración y totales históricos antes de activar el servicio propio; comprueba HTTPS y puede restaurar la unidad anterior si falla la activación. La activación reinicia brevemente el servicio IMS. No reinstala las cuentas ni ejecuta la importación administrativa completa.
 
 Las pruebas se ejecutan sobre MySQL y usuarios sintéticos. Cubren permisos, conteos inmutables, reinicio auditado, ajuste tras C3, entrega incompleta confirmada, incorporación automática, conflictos, referencias Google y correos simulados. La verificación en el servidor y las autorizaciones externas permanecen pendientes de instalación.
 
-Después de instalar, consultar el informe de cierre y Centro → Conexiones → Inventarios. Verificar el último trabajo de lectura e incorporación y buscar `261201_DEGSO` en el historial: si la fuente está entregada, no debe buscarse únicamente bajo el filtro de pendientes/en proceso. Para las cuentas pendientes, cada persona entra con su correo y clave temporal, cambia la clave en Centro → Mi perfil y recibe la asignación de líder/equipo correspondiente.
+Después de instalar, consultar el informe de cierre y Centro → Conexiones → Inventarios. Verificar el último trabajo de lectura e incorporación y buscar `261201_DEGSO` en el historial: si la fuente está entregada, no debe buscarse únicamente bajo el filtro de pendientes/en proceso. Los usuarios pueden usar su cuenta Google cuando administración habilite el acceso. La alternativa local conserva el cambio obligatorio de clave temporal. Ambos métodos respetan las asignaciones de líder/equipo.
+
+## Cantidades exportadas
+
+XLSX, CSV y reportes publicados en Sheets muestran las cantidades exactas sin ceros decimales sobrantes: `165.000000000` → `165`; `165.250000000` → `165.25`. No se redondean fracciones ni se convierten cantidades grandes a coma flotante. Se conservan los SKU, las series y sus ceros iniciales. Los PDF ya eliminaban esos ceros. Los datos internos y los eventos de auditoría conservan su escala original.
+
+## Acceso con Google
+
+1. En Centro → Validación y conexiones → Cuenta y agenda → Cliente OAuth, copiar la URI adicional mostrada para acceso de usuarios: el origen HTTPS público seguido de `/api/sesion/google/callback`.
+2. Añadir esa URI exacta en Google Cloud → Clientes → cliente OAuth web existente. Conservar también el callback de correo/calendario. Si la audiencia está en pruebas, añadir los usuarios autorizados; una aplicación interna de Workspace solo admite usuarios de su organización.
+3. Marcar «Permitir ingresar con Google a las cuentas ya registradas y activas en IMS» y pulsar «Guardar acceso de usuarios». No requiere volver a autorizar Gmail/Calendar.
+4. El botón «Ingresar con Google» aparece en Centro y en el módulo de conteo. El correo verificado debe coincidir exactamente con el registrado en IMS. Se admiten Gmail y Google Workspace; no se crean usuarios ni roles automáticamente.
+
+El inicio usa autorización con PKCE, nonce y estado vinculado al navegador, valida localmente firma/emisor/audiencia/expiración del ID token y vincula el identificador estable de Google. Solo solicita `openid email`, no acceso al buzón. Los tokens de Google no se conservan; se emite una sesión IMS de ocho horas con cookies Secure/HttpOnly. Los intentos de acceso duran diez minutos; si IMS se reinicia durante el ingreso, se debe iniciar otra vez.
+
+Una sesión Google no exige conocer la clave temporal local. No cambia ni habilita esa contraseña: si se usa el acceso local, continúa su cambio obligatorio. Desactivar al usuario o revocar su sesión impide continuar con ambos métodos. El informe operativo reconoce las sesiones Google vigentes para la preparación del equipo.
+
+No se configuró Google Cloud ni se verificó un inicio real con la cuenta de la empresa desde desarrollo; la validación utiliza identidades firmadas y servicios simulados.
+
+## Comprobación de esta integración
+
+- 314 pruebas de Node aprobadas.
+- 180 pruebas de Python aprobadas.
+- 68 pruebas de integración Centro con MySQL y 17 de sincronización Google aprobadas, con permisos de ejecución restringidos.
+- 46 pruebas de navegador Chromium aprobadas, incluidos conteo, ajustes, entregas y botón de Google en escritorio y móvil.
+
+Los ensayos usaron exclusivamente datos sintéticos. No enviaron correos reales ni alteraron las hojas de producción.

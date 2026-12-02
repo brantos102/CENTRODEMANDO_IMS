@@ -1,3 +1,4 @@
+import './ingreso-google.mjs';
 import {etiquetaEstado,resumenConteo} from './presentacion-conteo.mjs';
 import {abrirEvidencias,cerrarEvidencias} from './evidencias-ui.mjs';
 import {guardarBorrador,leerBorradores,retirarBorrador,sumarLectura,crearColaLecturas} from './borradores-wms.mjs';
