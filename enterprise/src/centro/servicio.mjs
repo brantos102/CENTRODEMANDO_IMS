@@ -1,3 +1,4 @@
+import {conciliarAgenda,tareasIndicador} from './agenda-viva.mjs';
 import {leerPoliticaUI,modulosEfectivos,validarPoliticaUI} from './politica-ui.mjs';
 import {leerEstadoGoogle} from './estado-google.mjs';
 import {cuentasOperacion,consultarCierreOperativo} from './cierre-operativo.mjs';
@@ -70,10 +71,13 @@ export async function consultarCentro(pool,p,recurso,query={}){
  if(recurso==='perfil')return {usuario:p.usuario,perfil:pf};
  if(recurso==='usuarios'){exigir(pf.permisos.usuarios,'SIN_PERMISO','Tu rol no administra usuarios.');const ps=await personas(c,pf);return {usuarios:ps,roles:['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'].filter(x=>puedeCrearRol(pf.rol,x))};}
  if(['dashboard','eventos','analitica'].includes(recurso)){
-  const es=await cargarEventos(c,pf);
+  let es=await cargarEventos(c,pf);
   const [eq]=pf.sedes.length?await c.execute(`SELECT q.*,u.nombre FROM ims_cm_equipo q JOIN ims_cm_evento e ON e.id=q.evento_id JOIN ims_auth_usuario u ON u.actor_id=q.actor_id WHERE e.eliminado=0 AND e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
-  const [vs]=pf.sedes.length?await c.execute(`SELECT v.*,i.codigo_operativo,i.estado,n.borrador,n.version FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id JOIN ims_op_inventario i ON i.id=v.inventario_id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const [vs]=pf.sedes.length?await c.execute(`SELECT v.*,i.codigo_operativo,i.estado,n.borrador,n.version,(SELECT MIN(l.origen_drive) FROM ims_op_linea l WHERE l.inventario_id=i.id) origen_drive FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id JOIN ims_op_inventario i ON i.id=v.inventario_id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   for(const e of es){e.equipo=eq.filter(x=>x.evento_id===e.id);e.inventarios=vs.filter(x=>x.evento_id===e.id).map(x=>({...x,version:String(x.version??'0')}));e.cerradoSinConsolidar=e.inventarios.length>0&&e.inventarios.every(i=>i.estado==='CERRADO_SIN_CONSOLIDAR');}
+  const [[lecturaAgenda]]=await c.execute("SELECT resultado,actualizado_en FROM ims_cm_trabajo WHERE tipo='GOOGLE_ESTADOS' AND estado='COMPLETO' AND JSON_CONTAINS(resultado, '\"UIO\"', '$.sedesConsultadas') ORDER BY creado_en DESC LIMIT 1");
+  const agendaGoogle=(parse(lecturaAgenda?.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede));
+  es=conciliarAgenda(es,agendaGoogle);
   if(recurso==='eventos')return {eventos:query.desde?calendario(es,query.desde,query.hasta):es};
   if(recurso==='analitica'){
    exigir(pf.permisos.analitica,'SIN_PERMISO','Tu rol no consulta la analítica del equipo.');
@@ -121,7 +125,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
   const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
   const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),trabajos:trabajos.map(x=>({...x,resultado:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');
