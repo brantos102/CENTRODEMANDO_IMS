@@ -1,0 +1,18 @@
+import {normal} from './dominio.mjs';
+const codigo=x=>normal(x).replace(/\s/g,'');
+const unicos=(xs,k)=>[...new Map(xs.map(x=>[x[k],x])).values()];
+// Proyección reversible. Conserva en SQL todos los eventos y sus auditorías.
+export function conciliarAgenda(eventos,fuentes=[]){
+ const es=eventos.map(e=>({...e,equipo:[...(e.equipo||[])],inventarios:[...(e.inventarios||[])],referenciasConservadas:[]}));
+ for(const e of es){const fs=fuentes.filter(f=>f.sede===e.sede&&normal(f.cliente)===normal(e.cliente)&&normal(f.titulo)===normal(e.titulo)&&(Number(f.origen_fila)===Number(e.origen_fila)||f.fecha_inicio===e.fecha_inicio));if(fs.length===1){e.referenciaArchivo=fs[0].referenciaArchivo||'';if(e.origen!=='NATIVO'&&Number(e.version)===0){e.estado=fs[0].estado;e.avance=fs[0].avance;}}}
+ const ocultos=new Set();
+ function unir(destino,origen,motivo){if(destino===origen||ocultos.has(origen.id))return;destino.inventarios=unicos([...destino.inventarios,...origen.inventarios],'inventario_id');destino.equipo=unicos([...destino.equipo,...origen.equipo],'actor_id');destino.referenciasConservadas.push({id:origen.id,titulo:origen.titulo,fecha:origen.fecha_inicio,motivo});ocultos.add(origen.id);}
+ for(const e of es){if(e.origen!=='NATIVO'||!/^Importado desde Google/.test(e.observacion||''))continue;const destinos=es.filter(d=>d.origen!=='NATIVO'&&d.sede===e.sede&&e.inventarios.some(i=>d.referenciaArchivo&&codigo(d.referenciaArchivo)===codigo(i.codigo_operativo)||d.archivo_drive&&d.archivo_drive===i.origen_drive));if(destinos.length===1)unir(destinos[0],e,'Mismo inventario de origen');}
+ // Conciliación aprobada por el administrador el 02/12/2026 en esta revisión.
+ const ciclo=es.filter(e=>!ocultos.has(e.id)&&e.sede==='UIO'&&normal(e.cliente)==='DEGSO'&&/NOVIEMBRE\s*-?\s*2026/.test(normal(e.titulo)));
+ const resuelto=ciclo.filter(e=>codigo(e.referenciaArchivo)==='261201_DEGSO'||e.inventarios.some(i=>codigo(i.codigo_operativo)==='261201_DEGSO'));
+ if(resuelto.length===1)for(const e of ciclo)unir(resuelto[0],e,'Ciclo noviembre 2026 resuelto con 261201_DEGSO');
+ for(const e of es){const is=e.inventarios;e.cerradoSinConsolidar=is.length>0&&is.every(i=>i.estado==='CERRADO_SIN_CONSOLIDAR');if(is.length){if(is.every(i=>i.estado==='ENTREGADO')){e.estado='Entregado';e.avance=100;}else if(is.every(i=>i.estado==='CANCELADO'))e.estado='Cancelado';else if(e.estado!=='Pausado'&&is.some(i=>['EN_PROCESO','EN_VALIDACION'].includes(i.estado))){e.estado='En curso';}}}
+ return es.filter(e=>!ocultos.has(e.id));
+}
+export function tareasIndicador(es,tipo,hoy){const actuales=es.filter(e=>!e.eliminado&&!e.cerradoSinConsolidar&&e.fecha_inicio?.slice(0,4)===hoy.slice(0,4));const abiertos=actuales.filter(e=>!['Entregado','Cancelado','Cerrado sin consolidar'].includes(e.estado));const fin=new Date(Date.parse(hoy+'T12:00Z')+7*86400000).toISOString().slice(0,10);return tipo==='vencidos'?abiertos.filter(e=>e.fecha_inicio<hoy):tipo==='hoy'?abiertos.filter(e=>e.fecha_inicio===hoy):tipo==='proximos'?abiertos.filter(e=>e.fecha_inicio>hoy&&e.fecha_inicio<=fin):actuales;}
