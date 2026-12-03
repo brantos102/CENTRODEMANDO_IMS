@@ -1,3 +1,4 @@
+import {evidenciaEntrega} from '../centro/dominio.mjs';
 import {MOTIVOS,JUSTIFICACIONES,categoriaAjuste} from '../../public/catalogo-ajustes.mjs';
 import {encolarCambioCalendario} from '../centro/agenda-automatica.mjs';
 import {politicaConteo} from './politica-conteo.mjs';
@@ -79,7 +80,7 @@ const CAMPOS={
  crear:['sede','codigo','clientes','fechaInicio','fechaProgramada','responsable'],
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
- estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo'],
+ estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
  depot:['inventarioId','versionEsperada','visible'],
  ajustar:['inventarioId','versionEsperada','lineaId','versionLinea','ajuste','motivo','justificacion'],
  usuario:['sede','correo','nombre','contrasena'],
@@ -242,13 +243,13 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    const incompleto=Number(av.contadas)<Number(av.total)||Number(av.total)===0;
    if(s.estado==='ENTREGADO'){
     exigir(typeof s.confirmarIncompleto==='boolean');fecha(s.fechaEntrega);
-    exigir(!incompleto||s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','El conteo está incompleto. Revisa el avance y confirma expresamente para entregarlo.');
+    exigir(!incompleto||s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','El conteo está incompleto. Revisa el avance y confirma expresamente para entregarlo.');evidenciaEntrega(s);
    }else exigir(s.confirmarIncompleto===undefined&&s.fechaEntrega===undefined);
    await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?',[s.estado,n.id]);
    if(s.estado==='ENTREGADO')await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=? WHERE inventario_id=?',[s.fechaEntrega,n.id]);
    if(legadoCentro&&cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
    if(legadoCentro&&s.estado==='ENTREGADO')await entregarCronograma(c,{inventarioId:n.id,actorId:p.actorId,operacionId:s.operacionId});
-   result={inventarioId:n.id,estado:s.estado,...(cierre?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
+   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?evidenciaEntrega(s):{}),...(cierre?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
   }
   const salida={ok:true,operacionId:s.operacionId,...result};
   await c.execute('INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,?,?,?,?,?,?)',
@@ -268,8 +269,8 @@ export async function contextoOperacion(pool,p){
  const [clientes]=ambitos.length?await pool.query('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre,id'): [[]];
  return {ambitos,inventarios,clientes};
 }
-export async function consultarOperacion(pool,p,id,{analisis=false,cursor=''}={}){
- if(cursor)uuid(cursor);
+export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q=''}={}){
+ if(cursor)uuid(cursor);q=texto(q,120);
  return transaccion(pool,p,async c=>{
   const n=await acceso(c,p,id);
   const politica=await politicaConteo(c,p,n),ciego=politica.conteoCiego;
@@ -286,9 +287,9 @@ export async function consultarOperacion(pool,p,id,{analisis=false,cursor=''}={}
    }while(ultimo);
    return {...a.terminar(),inventarioId:id,estado:n.estado,publicacionKpi:false,categorias:Object.fromEntries(Object.entries(categorias).map(([tipo,map])=>{const total=[...map.values()].reduce((a,b)=>a+b,0);return [tipo,[...map].map(([nombre,lineas])=>({nombre,lineas,porcentaje:total?Math.round(lineas*10000/total)/100:0}))];})),resultados,discrepancias,discrepanciasTotal,referenciasConDiferencia:referenciasError.size,faltantes,sobrantes,topCriticos:[...criticos].sort((a,b)=>a[1]===b[1]?a[0].localeCompare(b[0]):a[1]>b[1]?-1:1).slice(0,5).map(([sku,cantidad])=>({sku,unidades:textoDecimal(cantidad)}))};
   }
-  const select=ciego?'':',x.depot,x.ajuste,x.motivo,x.justificacion';
+  const select=ciego?'':',x.depot,x.ajuste,x.motivo,x.justificacion';const busqueda=q?' AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.descripcion)>0)':'';
   const [lineas]=await c.execute(`SELECT l.id,l.cliente_id,l.sku,l.version,l.conteo_1,l.conteo_2,l.conteo_final,l.observacion,l.nueva_posicion,
-   d.posicion,d.descripcion,d.serie,d.lote,d.unidad,x.numero,x.categoria,cli.nombre AS cliente,p.rol ${select} ${base} AND l.id>? ORDER BY l.id LIMIT 51`,[...parametros,cursor]);
+   d.posicion,d.descripcion,d.serie,d.lote,d.unidad,x.numero,x.categoria,cli.nombre AS cliente,p.rol ${select} ${base}${busqueda} AND l.id>? ORDER BY l.id LIMIT 51`,[...parametros,...(q?[q,q,q]:[]),cursor]);
   const siguiente=lineas.length===51?lineas[49].id:null;
   const [[adm]]=await c.execute('SELECT rol FROM ims_nat_ambito WHERE actor_id=? AND sede=?',[p.actorId,n.sede]);
   return {inventario:{puedeCerrarSinConsolidar:adm?.rol==='ADMIN',id,estado:n.estado,sede:n.sede,codigo:n.codigo_operativo,version:n.version,borrador:!!n.borrador,

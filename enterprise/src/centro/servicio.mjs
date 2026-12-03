@@ -9,7 +9,7 @@ import {archivoLegado} from './legado.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
-import {exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores,diaEcuador} from './dominio.mjs';
+import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores,diaEcuador} from './dominio.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 const date=x=>x instanceof Date?x.toISOString().slice(0,10):x;
 export async function perfilCentro(c,p,bloquear=false){
@@ -101,7 +101,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [nombresClientes]=await c.execute('SELECT ic.inventario_id,c.nombre FROM ims_op_inventario_cliente ic JOIN ims_op_cliente c ON c.id=ic.cliente_id ORDER BY c.nombre');
   const grupos=new Map();for(const n of nativos){const key=n.archivo_drive||n.id;if(!grupos.has(key))grupos.set(key,[]);grupos.get(key).push(n);}
   for(const [key,ns] of grupos){const row=panel.find(r=>r.archivo_drive===key),m=ns[0];const total=ns.reduce((a,n)=>{const [v,f='']=String(n.unidades||'0').split('.');return a+BigInt(v+f.padEnd(9,'0'));},0n),unidades=String(total/1000000000n)+'.'+String(total%1000000000n).padStart(9,'0');
-   const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':'En proceso',responsable:m.responsable||row?.responsable,unidades:actualesGoogle.get(key)?.unidades??unidades,referencias:actualesGoogle.get(key)?.referencias??Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:actualesGoogle.get(key)?.posiciones??Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
+   const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true,estado:n.estado})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':ns.every(n=>n.estado==='EN_VALIDACION')?'Pendiente de validación':'En proceso',responsable:m.responsable||row?.responsable,unidades:actualesGoogle.get(key)?.unidades??unidades,referencias:actualesGoogle.get(key)?.referencias??Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:actualesGoogle.get(key)?.posiciones??Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
    if(row)Object.assign(row,vista);else panel.push(vista);
   }
   const [ordenes]=pf.sedes.length?await c.execute(`SELECT o.inventario_id,o.asunto,o.remitente,o.enlace,u.nombre titular,u.correo cuenta FROM ims_cm_orden o JOIN ims_auth_usuario u ON u.actor_id=o.cuenta_id
@@ -200,7 +200,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    const cambios=transicion(e,s.accion,pf,p.actorId);if(cambios.responsable_id&&!e.responsable_id){const [[u]]=await c.execute('SELECT nombre FROM ims_auth_usuario WHERE actor_id=?',[cambios.responsable_id]);cambios.responsable_nombre=u?.nombre||e.responsable_nombre;}antes=e;
    if(s.accion==='apoyar')await asignarEquipo(c,e.id,p.actorId,'APOYO');
    if(s.accion==='finalizar'){
-    const fin=fecha(s.fechaFin);exigir(fin>=date(e.fecha_inicio),'SOLICITUD_INVALIDA','La entrega no puede ser anterior al inicio.');cambios.fecha_fin=fin;
+    evidenciaEntrega(s);const fin=fecha(s.fechaFin);exigir(fin>=date(e.fecha_inicio),'SOLICITUD_INVALIDA','La entrega no puede ser anterior al inicio.');cambios.fecha_fin=fin;
     const [[n]]=await c.execute(`SELECT COUNT(*) n FROM ims_cm_vinculo v JOIN ims_nat_inventario n ON n.inventario_id=v.inventario_id JOIN ims_op_inventario i ON i.id=n.inventario_id WHERE v.evento_id=? AND i.estado<>'ENTREGADO'`,[e.id]);
     exigir(Number(n.n)===0,'INVENTARIO_NO_EDITABLE','Entrega primero los inventarios vinculados desde Operación, después de revisar el análisis y las líneas pendientes.');
     await c.execute("UPDATE ims_cm_equipo SET estado='FINALIZADO' WHERE evento_id=? AND estado='ACTIVO'",[e.id]);
@@ -209,7 +209,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    if(Object.keys(cambios).length)await c.execute(`UPDATE ims_cm_evento SET ${Object.keys(cambios).map(k=>'`'+k+'`=?').join(',')},version=version+1 WHERE id=?`,[...Object.values(cambios),e.id]);
    else await c.execute('UPDATE ims_cm_evento SET version=version+1 WHERE id=?',[e.id]);
    if(cambios.responsable_id)await asignarEquipo(c,e.id,cambios.responsable_id,'RESPONSABLE');await permisosEquipo(c,e.id);
-   despues=cambios;resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),accion:s.accion};
+   despues={...cambios,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),accion:s.accion,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};
   }else if(tipo==='vincular'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no vincula inventarios.');
    const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[uuid(s.eventoId)]);

@@ -1,3 +1,4 @@
+import './tablas.mjs';
 import './ingreso-google.mjs';
 export const $=id=>document.getElementById(id);
 export const estado={sesion:null,contexto:null};

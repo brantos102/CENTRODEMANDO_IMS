@@ -1,3 +1,4 @@
+import './tablas.mjs';
 import './ingreso-google.mjs';
 import {etiquetaEstado,resumenConteo} from './presentacion-conteo.mjs';
 import {abrirEvidencias,cerrarEvidencias} from './evidencias-ui.mjs';

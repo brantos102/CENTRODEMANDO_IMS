@@ -47,8 +47,8 @@ test('flujo real: crear, carga reanudable sin fusionar SKU, asignar, C1/C2/C3, a
  await f.mutar('ajustar',{lineaId:l.id,versionLinea:v,ajuste:'-1',motivo:'DESFACE REPORTADO',justificacion:'PENDIENTE GESTION ADM'});
  const a=await f.leer(f.admin,{analisis:true});assert.equal(a.kpis.efectividadUnidades,'64.3');assert.equal(a.avance.contadas,1);
  await f.mutar('estado',{estado:'EN_VALIDACION'});
- await assert.rejects(f.mutar('estado',{estado:'ENTREGADO',fechaEntrega:'2026-11-09',confirmarIncompleto:false}),e=>e.codigo==='CONFIRMACION_REQUERIDA');
- const fin=await f.mutar('estado',{estado:'ENTREGADO',fechaEntrega:'2026-11-09',confirmarIncompleto:true});assert.equal(fin.incompleto,true);assert.equal(fin.publicacionKpi,false);
+ await assert.rejects(f.mutar('estado',{estado:'ENTREGADO',asuntoEntrega:'Entrega sintética autorizada',fechaEntrega:'2026-11-09',confirmarIncompleto:false}),e=>e.codigo==='CONFIRMACION_REQUERIDA');
+ const fin=await f.mutar('estado',{estado:'ENTREGADO',asuntoEntrega:'Entrega sintética autorizada',fechaEntrega:'2026-11-09',confirmarIncompleto:true});assert.equal(fin.incompleto,true);assert.equal(fin.publicacionKpi,false);
  await assert.rejects(f.mutar('estado',{estado:'EN_PROCESO'}),e=>e.codigo==='INVENTARIO_NO_EDITABLE');
 });
 test('operador ciego no recibe depot, diferencia ni análisis; auditor no cuenta y otro cliente no accede',async()=>{

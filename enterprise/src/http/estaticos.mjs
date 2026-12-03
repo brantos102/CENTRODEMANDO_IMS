@@ -42,6 +42,7 @@ const FILES={
   '/assets/centro.css':['centro.css','text/css; charset=utf-8'],
   '/assets/centro.mjs':['centro.mjs','text/javascript; charset=utf-8'],
   '/assets/crear.mjs':['crear.mjs','text/javascript; charset=utf-8'],
+  '/assets/tablas.mjs':['tablas.mjs','text/javascript; charset=utf-8'],
   '/assets/comun-centro.mjs':['comun-centro.mjs','text/javascript; charset=utf-8'],
   '/assets/cantidades.mjs':['cantidades.mjs','text/javascript; charset=utf-8'],
   '/erp':['erp.html','text/html; charset=utf-8'],

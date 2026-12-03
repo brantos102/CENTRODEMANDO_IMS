@@ -52,3 +52,9 @@ export function indicadores(eventos,panel,hoy=diaEcuador()){
  const tendencia=Array.from({length:12},(_,i)=>({mes:i+1,entregados:panel.filter(p=>normal(p.estado)==='ENTREGADO'&&p.fecha_fin?.slice(0,7)===anio+'-'+String(i+1).padStart(2,'0')).length}));
  return {vencidos:abiertos.filter(e=>e.fecha_inicio<hoy).length,hoy:abiertos.filter(e=>e.fecha_inicio===hoy).length,proximos:abiertos.filter(e=>e.fecha_inicio>hoy&&e.fecha_inicio<=sumarDias(hoy,7)).length,entregados:entregados.length,clientesActivos:new Set(delMes.map(p=>p.cliente)).size,unidades,referencias:delAnio.reduce((a,p)=>a+Number(p.referencias||0),0),posiciones:delAnio.reduce((a,p)=>a+Number(p.posiciones||0),0),avanceMes:delMes.length?delMes.filter(p=>normal(p.estado)==='ENTREGADO').length*100/delMes.length:0,cumplimientoAnio:cronograma.length?cronograma.filter(e=>e.estado==='Entregado').length*100/cronograma.length:0,tendencia};
 }
+
+export function evidenciaEntrega(s){
+ const asunto=texto(s.asuntoEntrega??'',500),justificacion=texto(s.justificacionEntrega??'',2000);
+ exigir(asunto.length>=3||justificacion.length>=10,'SOLICITUD_INVALIDA','Indica el asunto del correo de entrega o una justificación de al menos diez caracteres si no existe correo.');
+ return {asuntoEntrega:asunto,justificacionEntrega:justificacion};
+}

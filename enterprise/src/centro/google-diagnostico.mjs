@@ -19,7 +19,7 @@ const C={
  RESPUESTA_NO_VALIDA:['No se recibió una respuesta válida de Google.','Comprueba la salida HTTPS y el proxy del servidor; vuelve a iniciar la autorización.'],
  ACCESO_OFFLINE_AUSENTE:['Google no entregó un permiso renovable para trabajar en segundo plano.','Autoriza de nuevo con consentimiento. Si persiste, revisa el acceso de esta aplicación en tu cuenta Google.'],
  PERMISOS_INCOMPLETOS:['El token no contiene todos los permisos solicitados.','Autoriza los permisos faltantes indicados; la conexión anterior permanece activa.'],
- CUENTA_DISTINTA:['La cuenta confirmada por Google no coincide con la configurada.','Revisa la dirección principal de la cuenta, los alias y el correo del formulario; vuelve a autorizar con esa cuenta.'],
+ CUENTA_DISTINTA:['La cuenta confirmada por Google no coincide con la configurada.','Esta autorización conecta Sheets y Calendar de la organización. Elige la dirección principal configurada en Conexiones. Para ingresar con tu propia cuenta, vuelve al inicio y usa Ingresar con Google; no necesitas reemplazar la conexión compartida.'],
  IDENTIDAD_NO_CONFIRMADA:['Google no confirmó una dirección de correo verificada.','Comprueba la cuenta elegida y vuelve a autorizar el acceso a su identidad.'],
  CONFIGURACION_CAMBIO:['La configuración cambió mientras se autorizaba Google.','Inicia otra autorización con la configuración actual.'],
  CONFIGURACION_PENDIENTE:['Falta preparar la configuración privada del cliente OAuth.','Completa ID y secreto desde Conexiones y vuelve a autorizar.'],

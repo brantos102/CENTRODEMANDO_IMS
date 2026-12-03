@@ -295,8 +295,8 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         const avance=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)\/avance$/.exec(url.pathname);if(req.method==='GET'&&avance)return json(res,200,await avanceOperacion(pool,principal,avance[1]));
         const inv=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)(\/analisis)?$/.exec(url.pathname);
         if(req.method==='GET'&&inv){
-          if([...url.searchParams.keys()].some(k=>k!=='cursor')||url.searchParams.getAll('cursor').length>1)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
-          return json(res,200,await consultarOperacion(pool,principal,inv[1],{analisis:!!inv[2],cursor:url.searchParams.get('cursor')||''}));
+          if([...url.searchParams.keys()].some(k=>!['cursor','q'].includes(k))||['cursor','q'].some(k=>url.searchParams.getAll(k).length>1))throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
+          return json(res,200,await consultarOperacion(pool,principal,inv[1],{analisis:!!inv[2],cursor:url.searchParams.get('cursor')||'',q:url.searchParams.get('q')||''}));
         }
       }
       if(req.method==='GET'&&url.pathname==='/api/resumen'){
