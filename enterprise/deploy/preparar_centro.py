@@ -18,22 +18,23 @@ _validacion=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(_val
 validar_zip,normal=_validacion.validar_zip,_validacion.normal
 
 CM_TABLES={
+ 'ims_auth_google':'SELECT, INSERT','ims_auth_google_sesion':'SELECT, INSERT',
  'ims_cm_evidencia':'SELECT, INSERT','ims_cm_drive_objeto':'SELECT, INSERT, UPDATE',
  'ims_cm_codigo_origen':'SELECT, INSERT',
  'ims_cm_layout':'SELECT, INSERT','ims_cm_layout_actual':'SELECT, INSERT, UPDATE',
  'ims_cm_ocupacion_corte':'SELECT, INSERT','ims_cm_ocupacion_fila':'SELECT, INSERT','ims_cm_ocupacion_actual':'SELECT, INSERT, UPDATE',
- 'ims_cm_presencia':'SELECT, INSERT, UPDATE, DELETE',
+ 'ims_cm_presencia':'SELECT, INSERT, UPDATE, DELETE','ims_cm_presencia_linea':'SELECT, INSERT, UPDATE, DELETE',
  'ims_cm_catalogo_archivo':'SELECT, INSERT',
  'ims_cm_catalogo':'SELECT, INSERT','ims_cm_catalogo_fila':'SELECT, INSERT','ims_cm_catalogo_actual':'SELECT, INSERT, UPDATE',
  'ims_cm_politica_ui':'SELECT, UPDATE','ims_cm_conector':'SELECT, INSERT, UPDATE','ims_cm_archivo':'SELECT, INSERT, DELETE',
  'ims_cm_perfil':'SELECT, INSERT, UPDATE','ims_cm_acceso':'SELECT, INSERT, DELETE',
  'ims_cm_evento':'SELECT, INSERT, UPDATE','ims_cm_equipo':'SELECT, INSERT, UPDATE',
  'ims_cm_vinculo':'SELECT, INSERT','ims_cm_carpeta':'SELECT, INSERT','ims_cm_documento':'SELECT, INSERT, UPDATE',
- 'ims_cm_panel':'SELECT','ims_cm_codigo':'SELECT, INSERT, UPDATE','ims_cm_fuente':'SELECT','ims_cm_legado':'SELECT',
+ 'ims_cm_panel_google':'SELECT, INSERT, UPDATE','ims_cm_origen_google':'SELECT, INSERT, UPDATE','ims_cm_orden':'SELECT, INSERT','ims_cm_panel':'SELECT','ims_cm_codigo':'SELECT, INSERT, UPDATE','ims_cm_fuente':'SELECT','ims_cm_legado':'SELECT',
  'ims_cm_auditoria':'SELECT, INSERT','ims_cm_trabajo':'SELECT, INSERT, UPDATE','ims_cm_publicacion':'SELECT, INSERT, UPDATE',
  'ims_cm_linea_historica':'SELECT','ims_cm_archivo_legado':'SELECT'}
 CM_COLUMNS={'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
-CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE'}
+CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE','ims_op_cliente':'SELECT, INSERT'}
 
 def validar_privilegios(admin=p.admin_mysql,completo=False):
     grantee="CONCAT(CHAR(39),'ims_cm_operacion',CHAR(39),'@',CHAR(39),'127.0.0.1',CHAR(39))"
@@ -96,8 +97,8 @@ def preparar(repo,datos,revision):
     preparar_estado_sin_consolidar()
     cfg=configuracion(datos);sol=json.loads(p.privado(datos/'piloto/solicitud.json').read_text());actor=sol['lector']['actorId']
     # DDL aditivo en la base propia; no cambia tablas operativas existentes.
-    sql=(repo/'enterprise/sql/013_centro_mando.sql').read_text()+'\n'+(repo/'enterprise/sql/015_layout_ocupacion.sql').read_text()+'\n'+(repo/'enterprise/sql/016_evidencias_drive.sql').read_text()+'\n'+(repo/'enterprise/sql/017_administracion_ui.sql').read_text()
-    p.exigir(all(t.startswith('ims_cm_') for t in re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)',sql)),'Esquema incompatible.')
+    sql=(repo/'enterprise/sql/013_centro_mando.sql').read_text()+'\n'+(repo/'enterprise/sql/015_layout_ocupacion.sql').read_text()+'\n'+(repo/'enterprise/sql/016_evidencias_drive.sql').read_text()+'\n'+(repo/'enterprise/sql/017_administracion_ui.sql').read_text()+'\n'+(repo/'enterprise/sql/018_orden_inventario.sql').read_text()+'\n'+(repo/'enterprise/sql/019_origen_google.sql').read_text()+'\n'+(repo/'enterprise/sql/020_acceso_google.sql').read_text()
+    p.exigir(all(t.startswith('ims_cm_') or t in ('ims_auth_google','ims_auth_google_sesion') for t in re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)',sql)),'Esquema incompatible.')
     p.admin_mysql('USE `'+op.DB+'`;\n'+sql)
     archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
     validar_zip(archivo,datos/'entrada')
@@ -146,6 +147,64 @@ def validar_entorno(datos,revision):
     p.exigir(len(lineas)==3 and lineas[0]=='IMS_CENTRO_HABILITADO=1' and bool(re.fullmatch('IMS_CENTRO_CLAVE=[a-f0-9]{64}',lineas[1])) and bool(re.fullmatch('IMS_CENTRO_ADMIN_ID=[a-f0-9-]{36}',lineas[2])),'Entorno del Centro incompatible.')
     p.exigir(lineas[1].split('=',1)[1]==p.privado(datos/'centro/clave_propia').read_text().strip(),'Clave privada distinta; no se activa.')
     return True
+
+# Revisiones que contienen el Centro de origen y la interfaz con la migración 018.
+BASE_CONTEO = 'e7a733b6eee468416dda1006195e9219d14a742f'
+INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
+
+
+ORIGENES_CONTEO = (
+    BASE_CONTEO, INTERFAZ_CONTEO,
+    '13c78f559719510371304ffb8a41299eb2a2e7b7',
+    'f6f0a2d163869485baad5c3960970aae9c07ade1',
+    'ec7f57795da860e30603d906d4134963a3dbb9ba',
+    '3411d6bed6171598b83a0f7a2e0746a23b2e4a81',
+    'ebf871a87b45c4eaac86ba9ba1fa9426508d05be',
+    '68ce6a12e38be89c626d62c9e2d8df5747e92b47',
+    '7b837871c45f9b4563d7277117284bff23eddd5a',
+)
+
+
+def validar_origen_conteo(estado, revision):
+    p.exigir(isinstance(estado, dict), 'No existe un estado de despliegue válido.')
+    p.exigir(estado.get('revision') in (*ORIGENES_CONTEO, revision),
+             f"Revisión activa no integrada: {estado.get('revision')}. Destino: {revision}. Conservar el servicio y comparar esa revisión.")
+    p.exigir(estado.get('modo') == 'operacion_nativa_ensayo',
+             f"Modo activo incompatible: {estado.get('modo')}.")
+    for modulo in ('centro', 'erp_consulta', 'erp_creacion'):
+        p.exigir(estado.get(modulo) is True,
+                 f"Módulo activo incompatible: {modulo}={estado.get(modulo)!r}; se requiere true.")
+
+
+def preparar_mejoras_conteo(release, datos, anterior, revision):
+    import preparar_erp as erp
+
+    validar_entorno(datos, anterior)
+    erp.validar_entorno(release, datos, anterior, creacion=True)
+    validar_privilegios()
+    carpeta_erp = p.privado(datos / 'erp', True)
+    carpeta_centro = p.privado(datos / 'centro', True)
+    entorno_erp = p.privado(carpeta_erp / (anterior + '.env')).read_text()
+    manifiesto = {'revision': revision, 'sha256_env': hashlib.sha256(entorno_erp.encode()).hexdigest()}
+    configuraciones = {
+        carpeta_erp / (revision + '.env'): entorno_erp,
+        carpeta_erp / (revision + '.json'): json.dumps(manifiesto) + '\n',
+        carpeta_centro / (revision + '.env'): p.privado(carpeta_centro / (anterior + '.env')).read_text(),
+    }
+    for destino, contenido in configuraciones.items():
+        if os.path.lexists(destino):
+            p.exigir(p.privado(destino).read_text() == contenido,
+                     'La configuración preparada difiere de la activa y se conserva para revisión.')
+        else:
+            p.escribir(destino, contenido)
+    validar_entorno(datos, revision)
+    erp.validar_entorno(release, datos, revision, creacion=True)
+    ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text()
+    p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
+    p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
+    for tabla in ('ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google'):
+        p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
+
 
 def main():
     os.umask(0o077);p.exigir(socket.gethostname()=='apps' and __import__('pwd').getpwuid(os.geteuid()).pw_name=='enicolalde','Ejecuta en apps como enicolalde.')

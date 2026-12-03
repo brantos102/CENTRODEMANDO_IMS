@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es">
-<head>
+<head><link rel="icon" type="image/svg+xml" href="/assets/itsa-icono.svg">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ITSANET IMS · Conteo</title>
   <link rel="stylesheet" href="/assets/estilos.css"><script type="module" src="/assets/app.mjs"></script>
@@ -21,6 +21,16 @@
       </form>
     </section>
     <section id="operacion" hidden>
+      <section id="selector-base" class="tarjeta" aria-labelledby="titulo-selector" hidden>
+        <img src="/assets/itsa-marca.svg" width="144" alt="ITSANET">
+        <h1 id="titulo-selector">Abrir inventario de conteo</h1>
+        <label for="base-cliente">1. Filtrar por cliente</label><select id="base-cliente"><option value="">Todos los clientes autorizados</option></select>
+        <label for="base-inventario">2. Seleccionar inventario base</label><select id="base-inventario"></select>
+        <p id="base-estado" role="status"></p>
+        <button id="base-mas" type="button" hidden>Cargar más inventarios</button>
+        <button id="base-abrir" class="primario" type="button" disabled>Abrir inventario</button>
+        <button id="base-volver" type="button" hidden>Volver al conteo actual</button>
+      </section>
       <p id="modo-lectura" class="aviso" hidden>Piloto de solo lectura · Consulta del histórico trasladado. La operación actual continúa en el sistema vigente.</p>
       <div class="barra-usuario"><div><span class="sobrelinea">ESPACIO DE TRABAJO</span><h1>Terminal de conteo</h1><p id="usuario"></p></div><button id="salir" type="button" class="secundario">Cerrar sesión</button></div>
       <p id="modo-nativo" class="aviso" hidden>Puedes continuar los conteos habilitados para tu cuenta. El histórico trasladado permanece protegido.</p>
@@ -53,7 +63,7 @@
           <section id="detalle" class="tarjeta detalle" hidden>
             <div class="titulo-panel"><div><span id="sede" class="sobrelinea"></span><h2 id="codigo"></h2><p id="estado-inventario" class="nota"></p></div><button id="actualizar-lineas" class="secundario" type="button">Actualizar líneas</button></div>
             <div id="ims-header-operativo" class="ims-header-operativo" hidden><a class="ims-logo" href="/centro"><svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true"><path d="M32 3 60 18 32 34 4 18Z" fill="#2689ef"/><path d="M4 18 32 34V61L4 45Z" fill="#164179"/><path d="M32 34 60 18V45L32 61Z" fill="#0e2d58"/><path d="M32 11 49 20 32 30 15 20Z" fill="white"/></svg><strong>ITSANET<span> IMS</span></strong></a><div class="ims-avance-chip"><strong id="ims-persona"></strong><small id="ims-archivo"></small></div><div class="ims-avance-chip"><small>PROGRESO DE AUDITORÍA</small><strong id="ims-porcentaje">—</strong></div><div class="ims-avance-chip"><small>REFERENCIAS CON CAPTURA</small><strong id="ims-referencias">—</strong></div><div class="ims-header-acciones"><span id="ims-presencia" class="ims-avance-chip">— activos</span><span id="ims-reloj"></span><button id="ims-tema" type="button" aria-label="Cambiar tema">☾</button><button id="ims-admin" type="button">GESTIONAR</button><a class="boton" href="/centro">CENTRO DE MANDO</a><button id="ims-salir" type="button">SALIR</button><button id="ims-entregar" class="primario" type="button">ENTREGAR</button></div></div><div id="ims-ubicacion-chip" class="ims-ubicacion-chip" hidden>UBICACIÓN · <strong id="ims-ubicacion-nombre">SELECCIONE UBICACIÓN</strong></div>
-<nav id="ims-tabs" class="ims-tabs" aria-label="Secciones del inventario" hidden>
+<p id="ims-equipo-posicion" role="status" hidden></p><nav id="ims-tabs" class="ims-tabs" aria-label="Secciones del inventario" hidden>
 <button type="button" data-vista="inicio">▦ Inicio</button><button type="button" data-vista="conteo">Conteo físico</button><button type="button" data-vista="tabla">Tabla del inventario</button><button type="button" data-vista="series">Series</button><button type="button" data-vista="analisis">Análisis</button><button type="button" data-vista="adicionales">Adicionales</button><button type="button" data-vista="mapa">Mapa bodega</button><button type="button" data-vista="supervision">Administración</button><button type="button" id="ims-cambiar">Cambiar inventario</button>
 </nav>
 <section id="ims-home" hidden><details class="ims-ocupacion-info"><summary>Estado de ocupación del documento</summary><section id="ims-ocupacion-resumen" aria-live="polite"></section></details><div class="ims-home-grid"><aside class="ims-home-lateral">
@@ -71,7 +81,7 @@
       </div>
     </section>
   </main>
-  <dialog id="modal-conteo" aria-labelledby="conteo-titulo"><form id="form-conteo"><div class="titulo-panel"><div><span class="sobrelinea">CAPTURA DE INVENTARIO</span><h2 id="conteo-titulo">Registrar conteo</h2></div><button id="cerrar-conteo" type="button" class="texto-boton">Cerrar</button></div><p id="producto-conteo" class="nota"></p>
+  <dialog id="modal-conteo" aria-labelledby="conteo-titulo"><form id="form-conteo"><div class="titulo-panel"><div><span class="sobrelinea">CAPTURA DE INVENTARIO</span><h2 id="conteo-titulo">Registrar conteo</h2></div><button id="cerrar-conteo" type="button" class="texto-boton">Cerrar</button></div><p id="ims-aviso-compartido" class="coincidencia" role="status" hidden></p><p id="producto-conteo" class="nota"></p>
     <label for="cantidad">Cantidad</label><input id="cantidad" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 12 o 0,25" maxlength="40" required>
     <label for="observacion">Observación</label><textarea id="observacion" rows="3" maxlength="4000"></textarea>
     <label for="nueva-posicion">Nueva posición</label><input id="nueva-posicion" maxlength="255" autocomplete="off">

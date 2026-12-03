@@ -90,7 +90,7 @@ test('planilla alterna conserva cero y multiplicidad; entrega protege nuevas esc
  const f=await fixture();const body={operacionId:randomUUID(),inventarioId:f.inv,clienteId:f.cliente,datos:{sku:'0000',cantidad:'0',observacion:'Solo revisión'}};
  await f.enviar('hallazgo',body,f.otroActor);await f.enviar('hallazgo',{...body,operacionId:randomUUID()},f.otroActor);
  assert.equal((await f.hist('hallazgos')).datos.length,2);assert.ok((await f.hist('hallazgos')).datos.every(r=>r.cantidad==='0.000000000'));
- await f.mutar('estado',{estado:'EN_VALIDACION'});await f.mutar('estado',{estado:'ENTREGADO',confirmarIncompleto:true,fechaEntrega:'2026-11-09'});
+ await f.mutar('estado',{estado:'EN_VALIDACION'});await f.mutar('estado',{estado:'ENTREGADO',asuntoEntrega:'Entrega sintética autorizada',confirmarIncompleto:true,fechaEntrega:'2026-11-09'});
  assert.equal((await f.enviar('hallazgo',body,f.otroActor)).repetida,true);
  await assert.rejects(f.enviar('hallazgo',{...body,operacionId:randomUUID()},f.otroActor),e=>e.codigo==='INVENTARIO_NO_EDITABLE');
 });

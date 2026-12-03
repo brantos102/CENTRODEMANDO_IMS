@@ -20,3 +20,21 @@ test('calendario actualiza exclusivamente eventos propios y reutiliza el token d
 test('asuntos largos de correo conservan Unicode y límites MIME sin crear cabeceras nuevas',()=>{
  const asunto='Inventario áéí · 📦 '.repeat(30),mime=Buffer.from(mimeGoogle({cuenta:'oficial@sintetico.invalid'},{id:randomUUID(),destinatarios:['equipo@sintetico.invalid'],asunto,texto:'Reporte'}),'base64url').toString(),codigos=[...mime.matchAll(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g)].map(x=>Buffer.from(x[1],'base64').toString());assert.equal(codigos.join(''),asunto);assert.ok(mime.split('\r\n').every(l=>Buffer.byteLength(l)<=998));assert.ok(!codigos.join('').includes('\uFFFD'));
 });
+
+test('recordatorio de marca conserva el texto e incluye el logo PNG en el mismo mensaje',async()=>{
+ const {contenidoRecordatorio}=await import('../src/centro/recordatorios.mjs');
+ const mensaje=await contenidoRecordatorio({titulo:'Conteo <demo>',cliente:'A & B',sede:'UIO',fecha_inicio:'2026-12-01',estado:'Pendiente'},'Revisa tu agenda.');
+ assert.match(mensaje.texto,/Cliente: A & B/);assert.match(mensaje.html,/A &amp; B/);
+ assert.ok(!mensaje.html.includes('<demo>'));assert.match(mensaje.html,/cid:marca-ims/);
+ const mime=Buffer.from(mimeGoogle({cuenta:'ims@example.test'},{...mensaje,id:randomUUID(),destinatarios:['lider@example.test'],asunto:'Próximo inventario'}),'base64url').toString();
+ for(const marca of ['multipart/alternative','text/plain','text/html','multipart/related','Content-ID: <marca-ims>','image/png'])assert.ok(mime.includes(marca));
+ assert.equal(Buffer.from(mensaje.logo,'base64').readUInt32BE(0),0x89504e47);
+});
+
+test('correo de entrega conserva HTML, logo y reporte adjunto dentro del mismo MIME',async()=>{
+ const {contenidoRecordatorio}=await import('../src/centro/recordatorios.mjs'),mensaje=await contenidoRecordatorio({titulo:'261201_DEGSO',sede:'UIO',cliente:'DEGSO',estado:'ENTREGADO',fecha_inicio:'2026-12-01'},'Reporte actualizado',{titulo:'Entrega de inventario',pie:'Diferencias para revisión administrativa.'});
+ const mime=Buffer.from(mimeGoogle({cuenta:'ims@example.test'},{...mensaje,id:randomUUID(),destinatarios:['cliente@example.test'],asunto:'Entrega',adjunto:{nombre:'inventarios.zip',base64:Buffer.from('ZIP_SINTETICO').toString('base64')}}),'base64url').toString();
+ assert.match(mensaje.html,/Entrega de inventario/);assert.ok(!mensaje.html.includes('Recordatorio de inventario'));
+ for(const parte of ['multipart/mixed','multipart/alternative','multipart/related','text/html','image/png','application/zip','Content-ID: <marca-ims>'])assert.ok(mime.includes(parte),parte);
+ assert.ok(mime.includes('WklQX1NJTlRFVElDTw=='));
+});

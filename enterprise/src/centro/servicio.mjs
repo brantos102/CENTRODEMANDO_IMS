@@ -1,3 +1,4 @@
+import {conciliarAgenda,tareasIndicador} from './agenda-viva.mjs';
 import {leerPoliticaUI,modulosEfectivos,validarPoliticaUI} from './politica-ui.mjs';
 import {leerEstadoGoogle} from './estado-google.mjs';
 import {cuentasOperacion,consultarCierreOperativo} from './cierre-operativo.mjs';
@@ -8,12 +9,13 @@ import {archivoLegado} from './legado.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
-import {exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores,diaEcuador} from './dominio.mjs';
+import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores,diaEcuador} from './dominio.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 const date=x=>x instanceof Date?x.toISOString().slice(0,10):x;
 export async function perfilCentro(c,p,bloquear=false){
  const [[r]]=await c.execute(`SELECT p.rol,p.rol_wms,p.telefono,p.cambiar_clave,p.version FROM ims_cm_perfil p WHERE p.actor_id=? ${bloquear?'FOR UPDATE':'FOR SHARE'}`,[p.actorId]);
  exigir(r,'SIN_PERMISO','Tu cuenta aún no tiene un perfil del Centro de Mando.');
+ if(p.autenticacion==='GOOGLE')r.cambiar_clave=0;
  const [as]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=?',[p.actorId]);
  const {politica,version}=await leerPoliticaUI(c),modulos=modulosEfectivos(politica,r.rol,p.actorId),per=permisos(r.rol);for(const [k,m]of Object.entries({crear:'crear',usuarios:'usuarios',analitica:'analitica',exportar:'reportes',recordatorios:'notificaciones'}))per[k]=per[k]&&modulos[m];return {...r,sedes:as.map(x=>x.sede),permisos:per,modulos,politicaVersion:version};
 }
@@ -33,7 +35,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
  return transaccionOperativa(pool,p,async c=>{
  let pf=await perfilCentro(c,p);if(['dashboard','eventos','analitica'].includes(recurso)&&query.sede){exigir(pf.sedes.includes(query.sede),'SIN_PERMISO','Sede no autorizada.');pf={...pf,sedes:[query.sede]};}
  if(recurso==='documentos-inventario'){
-  const {datosReporteAutorizado}=await import('./reportes.mjs'),d=await datosReporteAutorizado(c,p,uuid(query.inventario)),[clientes]=await c.execute('SELECT cl.nombre FROM ims_op_inventario_cliente ic JOIN ims_op_cliente cl ON cl.id=ic.cliente_id WHERE ic.inventario_id=?',[d.inventario.id]);const [[j]]=await c.execute("SELECT resultado,actualizado_en FROM ims_cm_trabajo WHERE tipo='REPORTES_CLIENTES' AND estado='COMPLETO' ORDER BY actualizado_en DESC LIMIT 1");const rs=j?parse(j.resultado).reportes||[]:[];return {inventarioId:d.inventario.id,codigo:d.inventario.codigo_operativo,estado:d.inventario.estado,lineas:d.filas.length,conteoCiego:d.ciego,clientes:clientes.map(x=>x.nombre),enlacesSheets:d.ciego||d.inventario.sede!=='UIO'?[]:rs.filter(r=>clientes.some(c=>c.nombre===r.cliente)&&/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{20,120}\/edit#gid=\d+$/.test(r.url)).map(r=>({cliente:r.cliente,url:r.url,filas:r.filas,confirmadoEn:j.actualizado_en})),notaSheets:'Los enlaces corresponden al último consolidado confirmado de inventarios entregados. La consulta no publica ni comparte archivos.'};
+  const {datosReporteAutorizado}=await import('./reportes.mjs'),d=await datosReporteAutorizado(c,p,uuid(query.inventario)),[clientes]=await c.execute('SELECT cl.nombre FROM ims_op_inventario_cliente ic JOIN ims_op_cliente cl ON cl.id=ic.cliente_id WHERE ic.inventario_id=?',[d.inventario.id]);const [[j]]=await c.execute("SELECT resultado,actualizado_en FROM ims_cm_trabajo WHERE tipo='REPORTES_CLIENTES' AND estado='COMPLETO' ORDER BY actualizado_en DESC LIMIT 1");const rs=j?parse(j.resultado).reportes||[]:[];const [[origen]]=await c.execute('SELECT origen_drive archivo FROM ims_op_linea WHERE inventario_id=? AND origen_drive IS NOT NULL LIMIT 1',[d.inventario.id]);const [[copia]]=await c.execute("SELECT resultado FROM ims_cm_trabajo WHERE tipo='PLANILLA_GOOGLE' AND estado='COMPLETO' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.inventarioId'))=? ORDER BY actualizado_en DESC LIMIT 1",[d.inventario.id]);const url=copia?parse(copia.resultado).url:null;return {origenSheets:d.ciego?null:/^[A-Za-z0-9_-]{20,120}$/.test(origen?.archivo||'')?'https://docs.google.com/spreadsheets/d/'+origen.archivo+'/edit':/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{20,120}\/edit$/.test(url||'')?url:null,inventarioId:d.inventario.id,codigo:d.inventario.codigo_operativo,estado:d.inventario.estado,lineas:d.filas.length,conteoCiego:d.ciego,clientes:clientes.map(x=>x.nombre),enlacesSheets:d.ciego||d.inventario.sede!=='UIO'?[]:rs.filter(r=>clientes.some(c=>c.nombre===r.cliente)&&/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{20,120}\/edit#gid=\d+$/.test(r.url)).map(r=>({cliente:r.cliente,url:r.url,filas:r.filas,confirmadoEn:j.actualizado_en})),notaSheets:'Los enlaces corresponden al último consolidado confirmado de inventarios entregados. La consulta no publica ni comparte archivos.'};
  }
  if(recurso==='politica-ui'){exigir(pf.rol==='ADMIN'&&['UIO','GYE'].every(s=>pf.sedes.includes(s)),'SIN_PERMISO','La política global requiere administración de UIO y GYE.');return {...await leerPoliticaUI(c),usuarios:await personas(c,pf)};}
  if(recurso==='sincronizacion'){
@@ -52,7 +54,9 @@ export async function consultarCentro(pool,p,recurso,query={}){
   if(!Array.isArray(r?.grupos)||!r.grupos.every(g=>pf.sedes.includes(g.sede)))return {lectura:null};
   const [apps]=await c.execute("SELECT resultado FROM ims_cm_auditoria WHERE actor_id=? AND tipo='google-delta-aplicar' AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.planId'))=? LIMIT 1001",[j.actor_id,j.id]);
   exigir(apps.length<=1000,'SOLICITUD_INVALIDA','Prepara una nueva lectura para actualizar esta revisión.');
-  const aplicados=[...new Set(apps.flatMap(a=>parse(a.resultado).gruposAplicados||[]).filter(g=>pf.sedes.includes(g.sede)).map(g=>g.grupoId))];
+  const confirmados=apps.flatMap(a=>parse(a.resultado).gruposAplicados||[]).filter(g=>pf.sedes.includes(g.sede));
+  const aplicados=[...new Set(confirmados.map(g=>g.grupoId))];
+  r.grupos=r.grupos.map(g=>{const confirmado=confirmados.find(x=>x.grupoId===g.grupoId);return confirmado?{...g,inventarioId:confirmado.inventarioId,estadoActual:confirmado.estadoDestino||g.estadoActual}:g;});
   const campos=['planId','creadoEn','grupos','incidencias','lecturaCompleta','gruposConConflictos','totalConflictos','gruposAplicables','archivosIntentados','archivosConfirmados','archivosLeidos','cerradosConservados','lineas','datosOperativosModificados','fuentesGoogleModificadas'];
   return {lectura:Object.fromEntries(campos.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]])),aplicados,soloConsulta:!Number(j.vigente),motivo:!Number(j.vigente)?'LECTURA_ANTERIOR':null};
  }
@@ -68,10 +72,13 @@ export async function consultarCentro(pool,p,recurso,query={}){
  if(recurso==='perfil')return {usuario:p.usuario,perfil:pf};
  if(recurso==='usuarios'){exigir(pf.permisos.usuarios,'SIN_PERMISO','Tu rol no administra usuarios.');const ps=await personas(c,pf);return {usuarios:ps,roles:['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'].filter(x=>puedeCrearRol(pf.rol,x))};}
  if(['dashboard','eventos','analitica'].includes(recurso)){
-  const es=await cargarEventos(c,pf);
+  let es=await cargarEventos(c,pf);
   const [eq]=pf.sedes.length?await c.execute(`SELECT q.*,u.nombre FROM ims_cm_equipo q JOIN ims_cm_evento e ON e.id=q.evento_id JOIN ims_auth_usuario u ON u.actor_id=q.actor_id WHERE e.eliminado=0 AND e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
-  const [vs]=pf.sedes.length?await c.execute(`SELECT v.*,i.codigo_operativo,i.estado,n.borrador,n.version FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id JOIN ims_op_inventario i ON i.id=v.inventario_id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const [vs]=pf.sedes.length?await c.execute(`SELECT v.*,i.codigo_operativo,i.estado,n.borrador,n.version,(SELECT MIN(l.origen_drive) FROM ims_op_linea l WHERE l.inventario_id=i.id) origen_drive FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id JOIN ims_op_inventario i ON i.id=v.inventario_id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   for(const e of es){e.equipo=eq.filter(x=>x.evento_id===e.id);e.inventarios=vs.filter(x=>x.evento_id===e.id).map(x=>({...x,version:String(x.version??'0')}));e.cerradoSinConsolidar=e.inventarios.length>0&&e.inventarios.every(i=>i.estado==='CERRADO_SIN_CONSOLIDAR');}
+  const [[lecturaAgenda]]=await c.execute("SELECT resultado,actualizado_en FROM ims_cm_trabajo WHERE tipo='GOOGLE_ESTADOS' AND estado='COMPLETO' AND JSON_CONTAINS(resultado, '\"UIO\"', '$.sedesConsultadas') ORDER BY creado_en DESC LIMIT 1");
+  const agendaGoogle=(parse(lecturaAgenda?.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede));
+  es=conciliarAgenda(es,agendaGoogle);
   if(recurso==='eventos')return {eventos:query.desde?calendario(es,query.desde,query.hasta):es};
   if(recurso==='analitica'){
    exigir(pf.permisos.analitica,'SIN_PERMISO','Tu rol no consulta la analítica del equipo.');
@@ -79,6 +86,13 @@ export async function consultarCentro(pool,p,recurso,query={}){
    return {usuarios:cargas};
   }
   const [panel]=pf.sedes.length?await c.execute(`SELECT * FROM ims_cm_panel WHERE sede IN (${marcador(pf.sedes)}) ORDER BY origen_fila`,pf.sedes):[[]];for(const r of panel){r.fecha_inicio=date(r.fecha_inicio);r.fecha_fin=date(r.fecha_fin);}
+  const [panelGoogle]=pf.sedes.length?await c.execute(`SELECT archivo,datos,actualizado_en FROM ims_cm_panel_google WHERE vigente=1 AND sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const actualesGoogle=new Map(panelGoogle.map(f=>[f.archivo,parse(f.datos)]));
+  for(const f of actualesGoogle.values()){
+   const row=panel.find(r=>r.archivo_drive===f.archivo);
+   const valores={archivo_drive:f.archivo,cliente:f.cliente,estado:f.estadoOrigen,sede:f.sede,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,responsable:f.responsable,ordenGoogle:f.ordenAsunto,efectividadGoogle:f.efectividades,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones};
+   if(row)Object.assign(row,valores);else panel.push({id:f.archivo,...valores});
+  }
   const [hist]=pf.sedes.length?await c.execute(`SELECT DISTINCT i.id,i.codigo_operativo,l.origen_drive FROM ims_op_inventario i JOIN ims_op_linea l ON l.inventario_id=i.id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE n.inventario_id IS NULL AND i.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   for(const row of panel)row.inventarios=hist.filter(h=>h.origen_drive===row.archivo_drive).map(h=>({id:h.id,codigo:h.codigo_operativo,nativo:false}));
   // El panel capturado se conserva. Para archivos operativos, la vista usa el estado actual de MySQL.
@@ -87,12 +101,32 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [nombresClientes]=await c.execute('SELECT ic.inventario_id,c.nombre FROM ims_op_inventario_cliente ic JOIN ims_op_cliente c ON c.id=ic.cliente_id ORDER BY c.nombre');
   const grupos=new Map();for(const n of nativos){const key=n.archivo_drive||n.id;if(!grupos.has(key))grupos.set(key,[]);grupos.get(key).push(n);}
   for(const [key,ns] of grupos){const row=panel.find(r=>r.archivo_drive===key),m=ns[0];const total=ns.reduce((a,n)=>{const [v,f='']=String(n.unidades||'0').split('.');return a+BigInt(v+f.padEnd(9,'0'));},0n),unidades=String(total/1000000000n)+'.'+String(total%1000000000n).padStart(9,'0');
-   const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':'En proceso',responsable:m.responsable,unidades,referencias:Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
+   const vista={...(row||{id:m.id,archivo_drive:'',cliente:[...new Set(ns.flatMap(n=>nombresClientes.filter(c=>c.inventario_id===n.id).map(c=>c.nombre)))].join(' · '),sede:m.sede}),inventarios:ns.map(n=>({id:n.id,codigo:n.codigo_operativo,nativo:true,estado:n.estado})),fecha_inicio:row?.fecha_inicio||ns.map(n=>date(n.fecha_inicio)).sort()[0],fecha_fin:ns.every(n=>n.estado==='ENTREGADO')?ns.map(n=>date(n.fecha_entrega)).sort().at(-1):null,estado:ns.every(n=>n.estado==='ENTREGADO')?'Entregado':ns.every(n=>n.estado==='CERRADO_SIN_CONSOLIDAR')?'Cerrado sin consolidar':ns.every(n=>n.estado==='CANCELADO')?'Cancelado':ns.every(n=>n.estado==='EN_VALIDACION')?'Pendiente de validación':'En proceso',responsable:m.responsable||row?.responsable,unidades:actualesGoogle.get(key)?.unidades??unidades,referencias:actualesGoogle.get(key)?.referencias??Number(unicos.find(u=>u.grupo===key)?.referencias??0),posiciones:actualesGoogle.get(key)?.posiciones??Number(unicos.find(u=>u.grupo===key)?.posiciones??0)};
    if(row)Object.assign(row,vista);else panel.push(vista);
+  }
+  const [ordenes]=pf.sedes.length?await c.execute(`SELECT o.inventario_id,o.asunto,o.remitente,o.enlace,u.nombre titular,u.correo cuenta FROM ims_cm_orden o JOIN ims_auth_usuario u ON u.actor_id=o.cuenta_id
+   JOIN ims_op_inventario i ON i.id=o.inventario_id WHERE i.sede IN (${marcador(pf.sedes)})
+   AND (? OR o.registrado_por=? OR o.cuenta_id=? OR EXISTS(SELECT 1 FROM ims_op_permiso pe WHERE pe.actor_id=? AND pe.inventario_id=i.id))`,[...pf.sedes,pf.permisos.administrar,p.actorId,p.actorId,p.actorId]):[[]];
+  const porId=new Map(ordenes.map(o=>[o.inventario_id,o]));
+  const [publicadas]=pf.sedes.length&&pf.permisos.exportar?await c.execute(`SELECT k.inventario_id,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id WHERE i.estado='ENTREGADO' AND i.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
+  const kpis=new Map(publicadas.map(k=>[k.inventario_id,parse(k.resultado)?.kpis]));
+  for(const row of panel){
+   const celdas=parse(row.datos)?.celdas||[], celda=n=>celdas.find(c=>c.columna===n);
+   row.ordenOriginal=row.ordenGoogle||String(celda(8)?.visible||celda(8)?.valor||'');
+   for(const i of row.inventarios||[]){i.orden=porId.get(i.id);i.kpis=kpis.get(i.id);}
+   if(pf.permisos.exportar)row.efectividadPanel=[13,14,15].map(n=>{
+    if(actualesGoogle.has(row.archivo_drive))return row.efectividadGoogle?.[n-13]||null;
+    const c=celda(n),v=String(c?.visible||c?.valor||'').trim();
+    if(/^-?[\d.,]+\s*%$/.test(v))return v;
+    if(c?.tipo==='n'&&c.valor!==''&&c.valor!=null&&String(c.formato||'').includes('%')&&Number.isFinite(Number(c.valor)))return (Number(c.valor)*100).toLocaleString('es-EC',{maximumFractionDigits:2})+' %';
+    return null;
+   });
   }
   const [trabajos]=await c.execute('SELECT id,tipo,estado,progreso,resultado,actualizado_en FROM ims_cm_trabajo WHERE actor_id=? ORDER BY creado_en DESC LIMIT 10',[p.actorId]);
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panel),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),trabajos:trabajos.map(x=>({...x,resultado:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:'PANEL_DEL_CORTE_ELEGIDO'};
+  const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
+  const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');
@@ -150,6 +184,12 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
   let resultado={},antes=null,despues=null;
   if(tipo==='politica-ui'){
    exigir(pf.rol==='ADMIN'&&['UIO','GYE'].every(s=>pf.sedes.includes(s)),'SIN_PERMISO','La política global requiere administración de UIO y GYE.');const politica=validarPoliticaUI(s.politica),[[old]]=await c.execute('SELECT version,datos FROM ims_cm_politica_ui WHERE id=1 FOR UPDATE');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','La política cambió. Vuelve a abrir Administración antes de guardar.');const ids=[...Object.keys(politica.usuarios),...politica.grupos.flatMap(g=>g.miembros)];const disponibles=new Set((await personas(c,pf)).map(u=>u.actor_id));exigir(ids.every(id=>disponibles.has(id)),'SIN_PERMISO','Hay cuentas fuera de las sedes administradas.');antes=parse(old.datos);despues=politica;await c.execute('UPDATE ims_cm_politica_ui SET datos=?,version=version+1,actualizado_por=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=1',[JSON.stringify(politica),p.actorId]);resultado={guardado:true,version:String(BigInt(old.version)+1n)};
+  }else if(tipo==='responsable'){
+   exigir(pf.permisos.crear&&['ADMIN','COORDINADOR','LIDER'].includes(pf.rol),'SIN_PERMISO','Solo líderes y administración asignan responsables.');
+   const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[uuid(s.eventoId)]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Tarea fuera de tu sede.');exigir(String(e.version)===String(s.version),'VERSION_DESACTUALIZADA','Actualiza el inventario antes de asignar.');
+   const [[u]]=await c.execute('SELECT u.nombre FROM ims_auth_usuario u JOIN ims_op_actor a ON a.id=u.actor_id JOIN ims_cm_acceso ac ON ac.actor_id=u.actor_id WHERE u.actor_id=? AND a.activo=1 AND ac.sede=?',[uuid(s.responsableId),e.sede]);exigir(u,'SIN_PERMISO','El responsable debe estar activo y autorizado para la sede.');
+   antes={responsableId:e.responsable_id,responsableNombre:e.responsable_nombre};await c.execute('UPDATE ims_cm_evento SET responsable_id=?,responsable_nombre=?,version=version+1 WHERE id=?',[s.responsableId,u.nombre,e.id]);
+   await c.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND papel='RESPONSABLE' AND actor_id<>?",[e.id,s.responsableId]);await asignarEquipo(c,e.id,s.responsableId,'RESPONSABLE');await permisosEquipo(c,e.id);despues={responsableId:s.responsableId,responsableNombre:u.nombre};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),...despues};
   }else if(tipo==='evento'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no crea eventos.');const e=evento(s);exigir(pf.sedes.includes(e.sede),'SIN_PERMISO','Sede no autorizada.');
    if(s.eventoId){uuid(s.eventoId);const [[old]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[s.eventoId]);exigir(old&&pf.sedes.includes(old.sede),'SIN_PERMISO','Evento no autorizado.');exigir(['ADMIN','COORDINADOR'].includes(pf.rol)||old.responsable_id===p.actorId||!old.responsable_id&&pf.permisos.crear,'SIN_PERMISO','Solo la coordinación o el responsable puede modificar esta tarea y sus colaboradores.');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de guardar.');exigir(old.estado!=='Entregado','INVENTARIO_NO_EDITABLE','La entrega ya está registrada.');
@@ -166,7 +206,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    const cambios=transicion(e,s.accion,pf,p.actorId);if(cambios.responsable_id&&!e.responsable_id){const [[u]]=await c.execute('SELECT nombre FROM ims_auth_usuario WHERE actor_id=?',[cambios.responsable_id]);cambios.responsable_nombre=u?.nombre||e.responsable_nombre;}antes=e;
    if(s.accion==='apoyar')await asignarEquipo(c,e.id,p.actorId,'APOYO');
    if(s.accion==='finalizar'){
-    const fin=fecha(s.fechaFin);exigir(fin>=date(e.fecha_inicio),'SOLICITUD_INVALIDA','La entrega no puede ser anterior al inicio.');cambios.fecha_fin=fin;
+    evidenciaEntrega(s);const fin=fecha(s.fechaFin);exigir(fin>=date(e.fecha_inicio),'SOLICITUD_INVALIDA','La entrega no puede ser anterior al inicio.');cambios.fecha_fin=fin;
     const [[n]]=await c.execute(`SELECT COUNT(*) n FROM ims_cm_vinculo v JOIN ims_nat_inventario n ON n.inventario_id=v.inventario_id JOIN ims_op_inventario i ON i.id=n.inventario_id WHERE v.evento_id=? AND i.estado<>'ENTREGADO'`,[e.id]);
     exigir(Number(n.n)===0,'INVENTARIO_NO_EDITABLE','Entrega primero los inventarios vinculados desde Operación, después de revisar el análisis y las líneas pendientes.');
     await c.execute("UPDATE ims_cm_equipo SET estado='FINALIZADO' WHERE evento_id=? AND estado='ACTIVO'",[e.id]);
@@ -175,7 +215,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    if(Object.keys(cambios).length)await c.execute(`UPDATE ims_cm_evento SET ${Object.keys(cambios).map(k=>'`'+k+'`=?').join(',')},version=version+1 WHERE id=?`,[...Object.values(cambios),e.id]);
    else await c.execute('UPDATE ims_cm_evento SET version=version+1 WHERE id=?',[e.id]);
    if(cambios.responsable_id)await asignarEquipo(c,e.id,cambios.responsable_id,'RESPONSABLE');await permisosEquipo(c,e.id);
-   despues=cambios;resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),accion:s.accion};
+   despues={...cambios,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),accion:s.accion,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};
   }else if(tipo==='vincular'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no vincula inventarios.');
    const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[uuid(s.eventoId)]);

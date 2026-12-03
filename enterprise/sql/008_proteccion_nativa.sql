@@ -29,7 +29,18 @@ BEGIN
   IF (OLD.conteo_1 IS NOT NULL AND NOT(OLD.conteo_1 <=> NEW.conteo_1)) OR
      (OLD.conteo_2 IS NOT NULL AND NOT(OLD.conteo_2 <=> NEW.conteo_2)) OR
      (OLD.conteo_final IS NOT NULL AND NOT(OLD.conteo_final <=> NEW.conteo_final)) THEN
-   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Conteo registrado protegido';
+   IF NOT (
+    NEW.conteo_1 IS NULL AND NEW.conteo_2 IS NULL AND NEW.conteo_final IS NULL AND NEW.version=OLD.version+1
+    AND EXISTS(SELECT 1 FROM ims_nat_evento e
+     JOIN ims_cm_perfil cm ON cm.actor_id=e.actor_id
+     JOIN ims_nat_perfil pe ON pe.actor_id=e.actor_id AND pe.inventario_id=OLD.inventario_id AND pe.cliente_id=OLD.cliente_id
+     WHERE e.tipo='reiniciar' AND e.inventario_id=OLD.inventario_id AND cm.rol IN ('ADMIN','LIDER') AND pe.rol='SUPERVISOR'
+     AND JSON_UNQUOTE(JSON_EXTRACT(e.resultado,'$.lineaId'))=OLD.id
+     AND JSON_UNQUOTE(JSON_EXTRACT(e.antes,'$.versionLinea'))=CAST(OLD.version AS CHAR)
+     AND JSON_UNQUOTE(JSON_EXTRACT(e.resultado,'$.versionLinea'))=CAST(NEW.version AS CHAR))
+   ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Conteo registrado protegido';
+   END IF;
   END IF;
   IF NOT(OLD.conteo_1 <=> NEW.conteo_1) OR NOT(OLD.conteo_2 <=> NEW.conteo_2) OR NOT(OLD.conteo_final <=> NEW.conteo_final) THEN
    IF NOT EXISTS(SELECT 1 FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.id=OLD.inventario_id AND i.estado='EN_PROCESO' AND n.borrador=0) THEN

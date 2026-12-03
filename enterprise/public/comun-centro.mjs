@@ -1,3 +1,5 @@
+import './tablas.mjs';
+import './ingreso-google.mjs';
 export const $=id=>document.getElementById(id);
 export const estado={sesion:null,contexto:null};
 export function nodo(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}

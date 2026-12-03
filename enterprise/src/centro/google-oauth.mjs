@@ -69,11 +69,25 @@ export function mimeGoogle(config,m){
  const palabras=[];let palabra='';for(const ch of m.asunto.replace(/[\r\n]/g,' ')){if(Buffer.byteLength(palabra+ch)>42){palabras.push(palabra);palabra='';}palabra+=ch;}palabras.push(palabra);
  const asunto=palabras.map(p=>'=?UTF-8?B?'+Buffer.from(p).toString('base64')+'?=').join('\r\n ');
  const boundary='ims_'+m.id.replaceAll('-',''),b64=s=>Buffer.from(s).toString('base64').match(/.{1,76}/g)?.join('\r\n')||'',headers=['From: '+remitente,'To: '+destinatarios.join(',\r\n '),'Subject: '+asunto,'Message-ID: <'+m.id+'@centromando.itsanet>','MIME-Version: 1.0'];
- let contenido='';if(m.adjunto){exigir(m.adjunto.nombre==='inventarios.zip'&&typeof m.adjunto.base64==='string'&&m.adjunto.base64.length<=14*1024*1024);const adjunto=Buffer.from(m.adjunto.base64,'base64');exigir(adjunto.length<=10*1024*1024);headers.push('Content-Type: multipart/mixed; boundary="'+boundary+'"');contenido=['--'+boundary,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(m.texto),'--'+boundary,'Content-Type: application/zip','Content-Disposition: attachment; filename="inventarios.zip"','Content-Transfer-Encoding: base64','',b64(adjunto),'--'+boundary+'--',''].join('\r\n');}
- else{headers.push('Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64');contenido=b64(m.texto);}return Buffer.from(headers.join('\r\n')+'\r\n\r\n'+contenido).toString('base64url');
+ let contenido,tipo;
+ if(m.html){
+  exigir(typeof m.html==='string'&&m.html.length<=100000&&typeof m.logo==='string'&&m.logo.length<=2*1024*1024);
+  const alt=boundary+'_alt',related=boundary+'_related';tipo='Content-Type: multipart/alternative; boundary="'+alt+'"';
+  contenido=['--'+alt,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(m.texto),
+   '--'+alt,'Content-Type: multipart/related; boundary="'+related+'"','','--'+related,'Content-Type: text/html; charset=UTF-8','Content-Transfer-Encoding: base64','',b64(m.html),
+   '--'+related,'Content-Type: image/png','Content-ID: <marca-ims>','Content-Disposition: inline; filename="itsanet.png"','Content-Transfer-Encoding: base64','',b64(Buffer.from(m.logo,'base64')),
+   '--'+related+'--','--'+alt+'--',''].join('\r\n');
+ }else{tipo='Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64';contenido=b64(m.texto);}
+ if(m.adjunto){
+  exigir(m.adjunto.nombre==='inventarios.zip'&&typeof m.adjunto.base64==='string'&&m.adjunto.base64.length<=14*1024*1024);
+  const adjunto=Buffer.from(m.adjunto.base64,'base64');exigir(adjunto.length<=10*1024*1024);
+  contenido=['--'+boundary,tipo,'',contenido,'--'+boundary,'Content-Type: application/zip','Content-Disposition: attachment; filename="inventarios.zip"','Content-Transfer-Encoding: base64','',b64(adjunto),'--'+boundary+'--',''].join('\r\n');
+  tipo='Content-Type: multipart/mixed; boundary="'+boundary+'"';
+ }
+ headers.push(tipo);return Buffer.from(headers.join('\r\n')+'\r\n\r\n'+contenido).toString('base64url');
 }
 export async function enviarGoogle(config,mensaje,fetchImpl=fetch){
  exigir(config.correo===true,'NO_CONFIGURADO','La cuenta Google todavía no tiene autorización de envío.');const t=await jsonGoogle(fetchImpl,'https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:config.clienteId,client_secret:config.clienteSecreto,refresh_token:config.refreshToken})});exigir(typeof t.access_token==='string','CONEXION_RECHAZADA','Google no confirmó la autorización de correo.');await jsonGoogle(fetchImpl,'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:'Bearer '+t.access_token,'Content-Type':'application/json'},body:JSON.stringify({raw:mimeGoogle(config,mensaje)})});return {enviado:true,remitente:config.cuenta};
 }
-export async function cuentaCorreo(pool,k){const [[g]]=await pool.execute("SELECT cifrado FROM ims_cm_conector WHERE tipo='GOOGLE_CALENDAR'");if(g){const config=descifrar(g.cifrado,k);if(config.correo===true)return {tipo:'GOOGLE',config};}return {tipo:'SMTP',config:await obtenerConector(pool,'SMTP',k)};}
+export async function cuentaCorreo(pool,k){const [[smtp]]=await pool.execute("SELECT cifrado FROM ims_cm_conector WHERE tipo='SMTP'");if(smtp)return {tipo:'SMTP',config:descifrar(smtp.cifrado,k)};const [[g]]=await pool.execute("SELECT cifrado FROM ims_cm_conector WHERE tipo='GOOGLE_CALENDAR'");if(g){const config=descifrar(g.cifrado,k);if(config.correo===true)return {tipo:'GOOGLE',config};}return {tipo:'SMTP',config:await obtenerConector(pool,'SMTP',k)};}
 export async function enviarCorreoConfigurado(pool,k,mensaje){const c=await cuentaCorreo(pool,k);return c.tipo==='GOOGLE'?enviarGoogle(c.config,mensaje):enviarSMTP(c.config,mensaje);}

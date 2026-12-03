@@ -1,6 +1,9 @@
 import {readFile} from 'node:fs/promises';
 const ROOT=new URL('../../public/',import.meta.url);
 const FILES={
+  '/assets/ingreso-google.mjs':['ingreso-google.mjs','text/javascript; charset=utf-8'],
+  '/assets/catalogo-ajustes.mjs':['catalogo-ajustes.mjs','text/javascript; charset=utf-8'],
+  '/assets/itsa-icono.svg':['itsa-icono.svg','image/svg+xml'],
   '/assets/itsa-marca.svg':['itsa-marca.svg','image/svg+xml'],
   '/assets/vendor/SchibstedGrotesk.ttf':['vendor/SchibstedGrotesk.ttf','font/ttf'],
   '/assets/iconos.mjs':['iconos.mjs','text/javascript; charset=utf-8'],
@@ -39,6 +42,7 @@ const FILES={
   '/assets/centro.css':['centro.css','text/css; charset=utf-8'],
   '/assets/centro.mjs':['centro.mjs','text/javascript; charset=utf-8'],
   '/assets/crear.mjs':['crear.mjs','text/javascript; charset=utf-8'],
+  '/assets/tablas.mjs':['tablas.mjs','text/javascript; charset=utf-8'],
   '/assets/comun-centro.mjs':['comun-centro.mjs','text/javascript; charset=utf-8'],
   '/assets/cantidades.mjs':['cantidades.mjs','text/javascript; charset=utf-8'],
   '/erp':['erp.html','text/html; charset=utf-8'],
@@ -59,6 +63,6 @@ export async function servirEstatico(req,res,url,{centroHabilitado=false}={}){
   const [file,type]=centroHabilitado&&url.pathname==='/'?FILES['/centro']:FILES[url.pathname],body=await readFile(new URL(file,ROOT));
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
     'Referrer-Policy':'no-referrer','Content-Length':body.length,
-    'Content-Security-Policy':"frame-src 'self'; default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors "+(file==='crear.html'?"'self'":"'none'")+"; form-action 'self'"});
+    'Content-Security-Policy':"frame-src 'self'; default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors "+(file==='crear.html'||url.pathname==='/ims'?"'self'":"'none'")+"; form-action 'self'"});
   res.end(req.method==='HEAD'?undefined:body);return true;
 }

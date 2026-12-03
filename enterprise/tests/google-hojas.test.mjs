@@ -39,3 +39,12 @@ test('una fuente que cambia entre lecturas se deja para revisión y no se presen
 test('miles formateados de Google se leen por su valor numérico, mientras los textos ambiguos se revisan',()=>{
  const r=filas();r[1][16]={effectiveValue:{numberValue:2000},formattedValue:'2.000'};assert.equal(interpretarPlanillaGoogle(r,{archivo}).grupos[0].lineas[0].depot,'2000.000000000');r[1][16]=celda('2.000');assert.throws(()=>interpretarPlanillaGoogle(r,{archivo}),e=>e.codigo==='GOOGLE_CANTIDAD_AMBIGUA');
 });
+
+test('el panel reconoce chips de archivo y fórmulas HYPERLINK aunque la columna ID esté vacía',()=>{
+ const url='https://docs.google.com/spreadsheets/d/'+archivo;
+ for(const link of [{formattedValue:'261201_DEGSO',chipRuns:[{chip:{richLinkProperties:{uri:url}}}]},{formattedValue:'261201_DEGSO',userEnteredValue:{formulaValue:'=HYPERLINK("'+url+'";"DEGSO")'}}]){
+  const rows=[[],[celda('DEGSO'),link,{},celda('01/12/2026'),celda('02/12/2026'),celda('UIO'),celda('ENTREGADO')]];
+  const p=interpretarPanelGoogle(rows)[0];assert.equal(p.archivo,archivo);assert.equal(p.fechaFin,'2026-12-02');
+  const g=interpretarPlanillaGoogle(filas(),p).grupos[0];assert.equal(g.fechaFin,p.fechaFin);assert.equal(g.estadoOrigen,'ENTREGADO');
+ }
+});

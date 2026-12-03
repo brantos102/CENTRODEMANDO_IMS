@@ -6,6 +6,8 @@ import {insertarFilas} from '../mysql/lineas-legado.mjs';
 import {filaStock} from '../dominio/operacion.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {perfilCentro,mutarCentro,accesoWmsNuevo} from './servicio.mjs';
+import {correoCanonico} from '../auth/credenciales.mjs';
+import {texto} from './dominio.mjs';
 import {uuidEstable} from '../migracion/modelo.mjs';
 import {exigir,hash,uuid} from './dominio.mjs';
 /** Una sola transacción incluye stock, carpeta, evento, equipo y permisos.
@@ -74,6 +76,21 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
   if(s.vinculacion==='NUEVO'){const r=await mutarCentro({pool,principal:p,conexion:c,claveCentro,tipo:'evento',solicitud:{...s.evento,operacionId:op('evento')}});eventoId=r.eventoId;}
   if(s.vinculacion==='EXISTENTE')eventoId=uuid(s.eventoId);
   if(eventoId)await mutarCentro({pool,principal:p,conexion:c,claveCentro,tipo:'vincular',solicitud:{operacionId:op('vinculo'),eventoId,inventarioId:resultado.inventarioId}});
+  if(s.orden){
+   const asunto=texto(s.orden.asunto??'',500), remitente=texto(s.orden.remitente??'',254), enlace=texto(s.orden.enlace??'',2048);
+   if(asunto||remitente||enlace){
+    exigir(asunto,'SOLICITUD_INVALIDA','Indica el asunto de la orden por correo.');
+    if(enlace){
+     const url=URL.canParse(enlace)?new URL(enlace):null;
+     exigir(url?.protocol==='https:'&&!url.username&&!url.password,'SOLICITUD_INVALIDA','Usa un enlace HTTPS al mensaje.');
+    }
+    const cuentaId=uuid(s.orden.cuentaId??p.actorId);
+    const [[cuenta]]=await c.execute('SELECT a.id FROM ims_op_actor a JOIN ims_cm_acceso ac ON ac.actor_id=a.id WHERE a.activo=1 AND a.id=? AND ac.sede=? FOR SHARE',[cuentaId,s.sede]);
+    exigir(cuenta,'SOLICITUD_INVALIDA','Selecciona una cuenta activa de la sede para asociar la orden.');
+    await c.execute('INSERT INTO ims_cm_orden(inventario_id,cuenta_id,registrado_por,asunto,remitente,enlace) VALUES (?,?,?,?,?,?)',
+     [resultado.inventarioId,cuentaId,p.actorId,asunto,remitente?correoCanonico(remitente):'',enlace]);
+   }
+  }
   await accesoWmsNuevo(c,resultado.inventarioId);
   resultado={...resultado,operacionId:s.operacionId,eventoId:eventoId??null,carpetaId:destino.carpetaId,rutaDestino:destino.ruta??null};
   await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',?)',[p.actorId,s.operacionId,'crear-inventario',digest,JSON.stringify(resultado),JSON.stringify({fuente:s.fuente,eventoId:eventoId??null})]);return resultado;
