@@ -17,10 +17,13 @@ async function autorizar(c,p){const pf=await perfilCentro(c,p);exigir(pf.rol==='
 async function revisarGrupo(c,p,g,{bloquear=false}={}){
  const pf=await autorizar(c,p);exigir(pf.sedes.includes(g.sede),'SIN_PERMISO','Sede no autorizada para este grupo.');
  const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente ORDER BY id'),porNombre=new Map();for(const cli of clientes){const k=normalizar(cli.nombre);porNombre.set(k,porNombre.has(k)?null:cli.id);}
- const lineas=g.lineas.map(l=>({...l,cliente_id:porNombre.get(normalizar(l.cliente))}));if(lineas.some(l=>!l.cliente_id))return {bloqueo:'CLIENTE_NO_IDENTIFICADO',changes:[]};
+ const nuevosClientes=new Map();
+ for(const l of g.lineas){const nombre=String(l.cliente||'').trim(),clave=normalizar(nombre);if(!clave||nombre.length>255||porNombre.has(clave)&&!porNombre.get(clave))return {bloqueo:'CLIENTE_NO_IDENTIFICADO',changes:[]};if(!porNombre.has(clave)){const id=uuidEstable('google-cliente',clave);porNombre.set(clave,id);nuevosClientes.set(id,{id,nombre});}}
+ const lineas=g.lineas.map(l=>({...l,cliente_id:porNombre.get(normalizar(l.cliente))}));
  const [is]=await c.execute('SELECT DISTINCT i.id,i.sede,i.estado,n.borrador,n.fecha_inicio,n.version FROM ims_op_inventario i JOIN ims_op_linea l ON l.inventario_id=i.id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE l.origen_drive=? AND i.codigo_operativo=? AND n.fecha_inicio=?',[g.archivo,g.codigo,g.fechaInicio]);
  if(is.length>1)return {bloqueo:'ORIGEN_CON_VARIOS_DESTINOS',changes:[]};
- if(!is.length){const [[old]]=await c.execute('SELECT i.id FROM ims_op_inventario i WHERE i.sede=? AND UPPER(TRIM(i.codigo_operativo))=UPPER(TRIM(?)) LIMIT 1',[g.sede,g.codigo]);if(old)return {bloqueo:'CODIGO_EXISTENTE_SIN_VINCULO_UNIVOCO',changes:[]};return {nuevo:true,lineas,changes:[],firma:hash(null),clientes:[...new Set(lineas.map(l=>l.cliente_id))]};}
+ if(!is.length){const [[old]]=await c.execute('SELECT i.id FROM ims_op_inventario i WHERE i.sede=? AND UPPER(TRIM(i.codigo_operativo))=UPPER(TRIM(?)) LIMIT 1',[g.sede,g.codigo]);if(old)return {bloqueo:'CODIGO_EXISTENTE_SIN_VINCULO_UNIVOCO',changes:[]};return {nuevo:true,nuevosClientes:[...nuevosClientes.values()],lineas,changes:[],firma:hash(lineas.map(l=>[l.cliente_id,normalizar(l.cliente)])),clientes:[...new Set(lineas.map(l=>l.cliente_id))]};}
+ if(nuevosClientes.size)return {bloqueo:'CLIENTE_NO_IDENTIFICADO',changes:[]};
  let inv=is[0];
  if(bloquear){const [[actual]]=await c.execute('SELECT i.id,i.sede,i.estado,n.borrador,n.fecha_inicio,n.version FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.id=? FOR UPDATE',[inv.id]);inv=actual;}
  if(inv.sede!==g.sede||!['EN_PROCESO','EN_VALIDACION','ENTREGADO'].includes(inv.estado)||Number(inv.borrador)!==0)return {bloqueo:'INVENTARIO_CERRADO_O_PENDIENTE',changes:[]};
@@ -35,14 +38,15 @@ async function revisarGrupo(c,p,g,{bloquear=false}={}){
   changes.push({lineaId:a.id,version:String(a.version),fila:l.fila,sku:l.sku,posicion:l.posicion,antes:Object.fromEntries(campos.map(f=>[f,a[f]])),valores:Object.fromEntries(nuevas.map(f=>[f,l[f]]))});
  }
  const ausentes=actuales.length-encontrados.size;if(ausentes)conflictos.push({motivo:'LINEAS_MYSQL_NO_CONCILIADAS',lineas:ausentes});
+ const [[decision]]=await c.execute("SELECT operacion_id FROM ims_nat_evento WHERE inventario_id=? AND tipo='estado' LIMIT 1",[inv.id]);
  const [[origen]]=await c.execute('SELECT archivo,estado,fecha_fin,asunto,conflictos FROM ims_cm_origen_google WHERE inventario_id=?',[inv.id]);
  const metadatos={archivo:g.archivo,estado:g.estadoOrigen||'',fecha_fin:g.fechaFin||null,asunto:g.ordenAsunto||'',conflictos:conflictos.length};
  const metadatosCambiaron=!!(g.ordenAsunto||g.fechaFin||normalizar(g.estadoOrigen)==='ENTREGADO')&&hash(origen?{...origen,fecha_fin:origen.fecha_fin instanceof Date?origen.fecha_fin.toISOString().slice(0,10):origen.fecha_fin}:null)!==hash(metadatos);
  if(inv.estado==='ENTREGADO'&&(changes.length||conflictos.length))return {bloqueo:'INVENTARIO_CERRADO_O_PENDIENTE',inventarioId:inv.id,estadoActual:inv.estado,conflictos,changes:[]};
- return {inventarioId:inv.id,estadoActual:inv.estado,metadatosCambiaron,changes,conflictos,iguales,firma:hash([inv.estado,String(inv.version),origen,actuales.map(l=>[l.id,String(l.version),identidad(l),detalleIdentidad(l),...campos.map(f=>l[f])])])};
+ return {decisionOperativa:!!decision,inventarioId:inv.id,estadoActual:inv.estado,metadatosCambiaron,changes,conflictos,iguales,firma:hash([inv.estado,String(inv.version),origen,actuales.map(l=>[l.id,String(l.version),identidad(l),detalleIdentidad(l),...campos.map(f=>l[f])])])};
 }
 function publico(g,r){
- const estado=evaluarEstadoGoogle(g,r.estadoActual,r.conflictos?.length||0);
+ const estado=r.decisionOperativa?{estadoDestino:r.estadoActual,cambioEstado:false,entregaPendiente:null,decisionOperativaConservada:true}:evaluarEstadoGoogle(g,r.estadoActual,r.conflictos?.length||0);
  return {sede:g.sede,grupoId:g.id,archivo:g.archivo,codigo:g.codigo,fechaInicio:g.fechaInicio,
   estadoOrigen:g.estadoOrigen,estadoActual:r.estadoActual||null,fechaFin:g.fechaFin||null,ordenAsunto:g.ordenAsunto||'',
   filas:g.lineas.length,accion:r.nuevo?'CREAR':estado.cambioEstado?'ACTUALIZAR_ESTADO':'COMPLETAR_CAPTURAS',
@@ -67,6 +71,7 @@ async function importarCaptura(c,p,planId,id,l){let row={...l.antes,version:l.ve
  }return cantidad;
 }
 async function crearGrupo(c,p,g,r,planId,pool,k){
+ for(const cli of r.nuevosClientes||[])await c.execute('INSERT INTO ims_op_cliente(id,nombre) VALUES (?,?)',[cli.id,cli.nombre]);
  const res=await ejecutarOperacion({pool,principal:p,conexion:c,tipo:'crear',solicitud:{operacionId:uuidEstable('google-nuevo',[planId,g.id]),sede:g.sede,codigo:g.codigo,clientes:r.clientes,fechaInicio:g.fechaInicio,fechaProgramada:'',responsable:''}}),id=res.inventarioId;
  const lineas=r.lineas.map((l,i)=>({...l,linea_id:uuidEstable('google-linea',[id,l.fila]),inventario_id:id,numero:i+1,origen:{origen_drive:g.archivo,fila:l.fila}}));await insertarLineasLegado(c,id,lineas);await c.execute('UPDATE ims_nat_inventario SET borrador=0,version=1 WHERE inventario_id=?',[id]);const d=await asegurarDestino(c,{sede:g.sede,fechaInicio:g.fechaInicio,clienteId:r.clientes[0]});await c.execute('INSERT INTO ims_cm_documento VALUES (?,?)',[id,d.carpetaId]);
  const [existentes]=await c.execute('SELECT id FROM ims_cm_evento WHERE archivo_drive=? AND sede=? AND eliminado=0 LIMIT 2',[g.archivo,g.sede]);

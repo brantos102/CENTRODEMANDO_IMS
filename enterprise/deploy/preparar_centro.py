@@ -34,7 +34,7 @@ CM_TABLES={
  'ims_cm_auditoria':'SELECT, INSERT','ims_cm_trabajo':'SELECT, INSERT, UPDATE','ims_cm_publicacion':'SELECT, INSERT, UPDATE',
  'ims_cm_linea_historica':'SELECT','ims_cm_archivo_legado':'SELECT'}
 CM_COLUMNS={'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
-CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE'}
+CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE','ims_op_cliente':'SELECT, INSERT'}
 
 def validar_privilegios(admin=p.admin_mysql,completo=False):
     grantee="CONCAT(CHAR(39),'ims_cm_operacion',CHAR(39),'@',CHAR(39),'127.0.0.1',CHAR(39))"
@@ -161,6 +161,7 @@ ORIGENES_CONTEO = (
     '3411d6bed6171598b83a0f7a2e0746a23b2e4a81',
     'ebf871a87b45c4eaac86ba9ba1fa9426508d05be',
     '68ce6a12e38be89c626d62c9e2d8df5747e92b47',
+    '7b837871c45f9b4563d7277117284bff23eddd5a',
 )
 
 
@@ -200,6 +201,7 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
     erp.validar_entorno(release, datos, revision, creacion=True)
     ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text()
     p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
+    p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
     for tabla in ('ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google'):
         p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
 

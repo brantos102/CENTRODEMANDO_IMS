@@ -1,3 +1,4 @@
+import {formatearCantidad,cantidadExportable} from './cantidades.mjs';
 const $=id=>document.getElementById(id);
 let version=0, inventario='', hoja='', desde=0;
 const selector=document.createElement('select');
@@ -14,7 +15,7 @@ async function mostrar(mas=false){
   if(v!==version)return;
   if(r.hojas){$('legado-hoja').replaceChildren(...r.hojas.map(h=>new Option(h,h)));hoja=$('legado-hoja').value;if(hoja)return mostrar();return;}
   const tabla=document.createElement('table');if(hoja==='CONTEOS ACTUALES'){const tr=document.createElement('tr');for(const texto of ['Fila','SKU','Posición','C1','C2','C3','Observación']){const th=document.createElement('th');th.textContent=texto;tr.append(th);}tabla.append(tr);}
-  for(const fila of r.filas){const tr=document.createElement('tr');for(const valor of [fila.fila,...fila.celdas.map(c=>c.valor)]){const td=document.createElement('td');td.textContent=valor??'';tr.append(td);}tabla.append(tr);}
+  for(const fila of r.filas){const tr=document.createElement('tr');for(const valor of [fila.fila,...fila.celdas.map(c=>hoja==='CONTEOS ACTUALES'&&[3,4,5].includes(c.columna)?formatearCantidad(c.valor):['n','number'].includes(c.tipo)?cantidadExportable(c.valor):c.valor)]){const td=document.createElement('td');td.textContent=valor??'';tr.append(td);}tabla.append(tr);}
   $('legado-filas').replaceChildren(tabla);desde=r.siguiente;$('legado-mas').hidden=desde===null;
   $('legado-aviso').textContent=hoja==='CONTEOS ACTUALES'?'Capturas actuales del inventario seleccionado.':'Planilla del respaldo original del archivo seleccionado.';
  }catch(e){if(v===version)$('legado-aviso').textContent=e.message;}

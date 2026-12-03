@@ -227,7 +227,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         }
         if(req.method==='POST'&&ruta==='consolidar')return json(res,200,await consolidarCentro(pool,principal,await leerJson(req)));
         if(req.method==='POST'&&ruta==='codigos/previsualizar')return json(res,200,await previsualizarCodigos(pool,principal,await leerJson(req,4*1024*1024)));
-        if(req.method==='POST'&&['evento','accion','vincular','carpeta','archivar','perfil','clave','usuario','usuario-estado','usuario-clave','usuario-rol','codigos'].includes(ruta))return json(res,200,await mutarCentro({pool,principal,claveCentro,tipo:ruta,solicitud:await leerJson(req,ruta==='codigos'?4*1024*1024:undefined)}));
+        if(req.method==='POST'&&['responsable','evento','accion','vincular','carpeta','archivar','perfil','clave','usuario','usuario-estado','usuario-clave','usuario-rol','codigos'].includes(ruta))return json(res,200,await mutarCentro({pool,principal,claveCentro,tipo:ruta,solicitud:await leerJson(req,ruta==='codigos'?4*1024*1024:undefined)}));
         return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
       }
       if(url.pathname.startsWith('/api/erp/')){
@@ -296,7 +296,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         const inv=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)(\/analisis)?$/.exec(url.pathname);
         if(req.method==='GET'&&inv){
           if([...url.searchParams.keys()].some(k=>!['cursor','q'].includes(k))||['cursor','q'].some(k=>url.searchParams.getAll(k).length>1))throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
-          return json(res,200,await consultarOperacion(pool,principal,inv[1],{analisis:!!inv[2],cursor:url.searchParams.get('cursor')||'',q:url.searchParams.get('q')||''}));
+          return json(res,200,await consultarOperacion(pool,principal,inv[1],{analisis:!!inv[2],cursor:url.searchParams.get('cursor')||'',q:url.searchParams.get('q')||'',resultado:url.searchParams.get('resultado')||''}));
         }
       }
       if(req.method==='GET'&&url.pathname==='/api/resumen'){

@@ -19,7 +19,7 @@ export function moduloRuta(path,method){
  if(path.startsWith('/api/conteos'))return 'conteo';
  if(/^\/api\/erp\//.test(path))return 'stock';
  if(/^\/api\/operacion(?:\/|$)/.test(path)){if(/\/(serie(?:\/consultar)?|series)$/.test(path))return 'series';if(/\/(hallazgo|hallazgos)$/.test(path))return 'adicionales';if(path.endsWith('/analisis'))return 'analitica';if(path.endsWith('/avance'))return null;if(path==='/api/operacion'||/^\/api\/operacion\/inventarios\/[a-f0-9-]+$/.test(path))return null;return 'gestion';}
- const r=path.replace('/api/centro/','');if(r==='perfil'||r==='clave'||r==='contexto'||r==='politica-ui')return null;
+ const r=path.replace('/api/centro/','');if(r==='responsable')return 'gestion';if(r==='perfil'||r==='clave'||r==='contexto'||r==='politica-ui')return null;
  if(r==='documentos-inventario')return 'reportes';if(/^inventarios\/[^/]+\/(excel|csv|pdf)$/.test(r)||r.startsWith('clientes/'))return 'reportes';
  if(r==='inventarios'||r==='carpeta')return 'crear';if(r.startsWith('usuario'))return 'usuarios';if(r==='analitica')return 'analitica';if(r.startsWith('catalogos')||r==='layout')return 'ubicaciones';if(r==='mapa-inventario')return 'mapa';if(r==='recordatorio-destinatarios')return 'notificaciones';if(['dashboard','eventos'].includes(r))return 'centro';return null;
 }

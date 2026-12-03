@@ -105,6 +105,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
   if(['crear','usuario'].includes(tipo))await ambito(c,p,s.sede,tipo==='usuario');
   else n=await acceso(c,p,s.inventarioId,['serie','hallazgo'].includes(tipo)?null:SUPER,!['serie','hallazgo'].includes(tipo),true);
   if(['serie','hallazgo'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
+  if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
   if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO','Solo los coordinadores de inventarios autorizados pueden habilitar cantidades o registrar ajustes.');}
@@ -236,7 +237,8 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    exigir(!n.borrador,'INVENTARIO_NO_EDITABLE','Activa primero el stock.');
    exigir(['EN_PROCESO','EN_VALIDACION','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'].includes(s.estado));
    const cierre=s.estado==='CERRADO_SIN_CONSOLIDAR'||n.estado==='CERRADO_SIN_CONSOLIDAR';if(cierre){await ambito(c,p,n.sede,true);texto(s.motivo,2000,true);exigir(s.motivo.trim().length>=10,'SOLICITUD_INVALIDA','Indica un motivo de al menos diez caracteres para cerrar sin consolidar o reabrir.');}
-   const permitidos={EN_PROCESO:['EN_VALIDACION','CANCELADO','CERRADO_SIN_CONSOLIDAR'],EN_VALIDACION:['EN_PROCESO','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'],CERRADO_SIN_CONSOLIDAR:['EN_PROCESO'],ENTREGADO:[],CANCELADO:[]};
+   const reapertura=n.estado==='ENTREGADO';if(reapertura){texto(s.motivo,2000,true);exigir(s.motivo.trim().length>=10,'SOLICITUD_INVALIDA','Justifica la reapertura del inventario entregado. Se conservan todas las capturas.');}
+   const permitidos={EN_PROCESO:['EN_VALIDACION','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'],EN_VALIDACION:['EN_PROCESO','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'],CERRADO_SIN_CONSOLIDAR:['EN_PROCESO'],ENTREGADO:['EN_PROCESO','EN_VALIDACION'],CANCELADO:[]};
    exigir(permitidos[n.estado].includes(s.estado),'INVENTARIO_NO_EDITABLE','Transición no permitida. Los inventarios entregados quedan protegidos.');
    const [[av]]=await c.execute(`SELECT COUNT(*) AS total,SUM(l.conteo_1 IS NOT NULL OR l.conteo_2 IS NOT NULL OR l.conteo_final IS NOT NULL) AS contadas
     FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id WHERE l.inventario_id=? AND TRIM(UPPER(x.categoria))<>'DIF_INV' AND TRIM(l.sku)<>''`,[n.id]);
@@ -247,9 +249,10 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    }else exigir(s.confirmarIncompleto===undefined&&s.fechaEntrega===undefined);
    await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?',[s.estado,n.id]);
    if(s.estado==='ENTREGADO')await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=? WHERE inventario_id=?',[s.fechaEntrega,n.id]);
+   if(reapertura){await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=NULL WHERE inventario_id=?',[n.id]);if(legadoCentro){await c.execute("UPDATE ims_cm_evento e JOIN ims_cm_vinculo v ON v.evento_id=e.id SET e.estado='En curso',e.fecha_fin=NULL,e.version=e.version+1 WHERE v.inventario_id=?",[n.id]);await c.execute("UPDATE ims_cm_equipo q JOIN ims_cm_vinculo v ON v.evento_id=q.evento_id SET q.estado='ACTIVO' WHERE v.inventario_id=? AND q.estado='FINALIZADO'",[n.id]);}}
    if(legadoCentro&&cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
    if(legadoCentro&&s.estado==='ENTREGADO')await entregarCronograma(c,{inventarioId:n.id,actorId:p.actorId,operacionId:s.operacionId});
-   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?evidenciaEntrega(s):{}),...(cierre?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
+   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?evidenciaEntrega(s):{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
   }
   const salida={ok:true,operacionId:s.operacionId,...result};
   await c.execute('INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,?,?,?,?,?,?)',
@@ -269,8 +272,8 @@ export async function contextoOperacion(pool,p){
  const [clientes]=ambitos.length?await pool.query('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre,id'): [[]];
  return {ambitos,inventarios,clientes};
 }
-export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q=''}={}){
- if(cursor)uuid(cursor);q=texto(q,120);
+export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='',resultado=''}={}){
+ if(cursor)uuid(cursor);q=texto(q,120);exigir(['','FALTANTE','SOBRANTE','CORRECTO','PENDIENTE'].includes(resultado));
  return transaccion(pool,p,async c=>{
   const n=await acceso(c,p,id);
   const politica=await politicaConteo(c,p,n),ciego=politica.conteoCiego;
@@ -280,12 +283,12 @@ export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='
    JOIN ims_op_cliente cli ON cli.id=l.cliente_id WHERE l.inventario_id=?`;
   if(analisis){
    exigir(!ciego,'SIN_PERMISO','El conteo ciego no revela existencias teóricas ni indicadores.');
-   const a=acumuladorWms(),resultados=[],discrepancias=[],categorias={motivos:new Map(),justificaciones:new Map()},criticos=new Map(),referenciasError=new Set();let discrepanciasTotal=0,faltantes=0,sobrantes=0,ultimo='';
+   const a=acumuladorWms(),resultados=[],discrepancias=[],categorias={motivos:new Map(),justificaciones:new Map()},criticos=new Map(),referenciasError=new Set();let coincidencias=0,restantes=0,discrepanciasTotal=0,faltantes=0,sobrantes=0,ultimo='';
    do{
     const [rows]=await c.execute(`SELECT l.id,l.version,l.cliente_id,l.sku,l.conteo_1,l.conteo_2,l.conteo_final,l.observacion,l.nueva_posicion,d.posicion,d.descripcion,x.depot,x.ajuste,x.categoria,x.motivo,x.justificacion,cli.nombre cliente ${base} AND l.id>? ORDER BY l.id LIMIT 500`,[...parametros,ultimo]);
-    for(const r of rows){a.agregar(r);for(const [campo,tipo,catalogo]of [['motivo','motivos',MOTIVOS],['justificacion','justificaciones',JUSTIFICACIONES]])if(r[campo]?.trim()){const nombre=categoriaAjuste(r[campo],catalogo)||'POR REVISAR';categorias[tipo].set(nombre,(categorias[tipo].get(nombre)||0)+1);}const out=resultadoWms(r);if(resultados.length<1000)resultados.push({...r,version:String(r.version),...out});if(String(r.categoria||'').toUpperCase()==='DIF_INV'||!['FALTANTE','SOBRANTE'].includes(out.resultado))continue;discrepanciasTotal++;referenciasError.add(r.sku);out.resultado==='FALTANTE'?faltantes++:sobrantes++;const d=decimal(out.desfase);criticos.set(r.sku,(criticos.get(r.sku)||0n)+(d<0n?-d:d));if(discrepancias.length<1000)discrepancias.push({...r,version:String(r.version),...out});}ultimo=rows.length===500?rows.at(-1).id:'';
+    for(const r of rows){a.agregar(r);for(const [campo,tipo,catalogo]of [['motivo','motivos',MOTIVOS],['justificacion','justificaciones',JUSTIFICACIONES]])if(r[campo]?.trim()){const nombre=categoriaAjuste(r[campo],catalogo)||'POR REVISAR';categorias[tipo].set(nombre,(categorias[tipo].get(nombre)||0)+1);}const out=resultadoWms(r);if((!resultado||out.resultado===resultado)&&(!q||[r.sku,r.posicion,r.descripcion].some(v=>String(v||'').toLocaleUpperCase('es').includes(q.toLocaleUpperCase('es'))))){coincidencias++;if(r.id>cursor){restantes++;if(resultados.length<1000)resultados.push({...r,version:String(r.version),...out});}}if(String(r.categoria||'').toUpperCase()==='DIF_INV'||!['FALTANTE','SOBRANTE'].includes(out.resultado))continue;discrepanciasTotal++;referenciasError.add(r.sku);out.resultado==='FALTANTE'?faltantes++:sobrantes++;const d=decimal(out.desfase);criticos.set(r.sku,(criticos.get(r.sku)||0n)+(d<0n?-d:d));if(discrepancias.length<1000)discrepancias.push({...r,version:String(r.version),...out});}ultimo=rows.length===500?rows.at(-1).id:'';
    }while(ultimo);
-   return {...a.terminar(),inventarioId:id,estado:n.estado,publicacionKpi:false,categorias:Object.fromEntries(Object.entries(categorias).map(([tipo,map])=>{const total=[...map.values()].reduce((a,b)=>a+b,0);return [tipo,[...map].map(([nombre,lineas])=>({nombre,lineas,porcentaje:total?Math.round(lineas*10000/total)/100:0}))];})),resultados,discrepancias,discrepanciasTotal,referenciasConDiferencia:referenciasError.size,faltantes,sobrantes,topCriticos:[...criticos].sort((a,b)=>a[1]===b[1]?a[0].localeCompare(b[0]):a[1]>b[1]?-1:1).slice(0,5).map(([sku,cantidad])=>({sku,unidades:textoDecimal(cantidad)}))};
+   return {...a.terminar(),inventarioId:id,estado:n.estado,publicacionKpi:false,categorias:Object.fromEntries(Object.entries(categorias).map(([tipo,map])=>{const total=[...map.values()].reduce((a,b)=>a+b,0);return [tipo,[...map].map(([nombre,lineas])=>({nombre,lineas,porcentaje:total?Math.round(lineas*10000/total)/100:0}))];})),coincidencias,siguienteResultados:restantes>1000?resultados.at(-1).id:null,resultados,discrepancias,discrepanciasTotal,referenciasConDiferencia:referenciasError.size,faltantes,sobrantes,topCriticos:[...criticos].sort((a,b)=>a[1]===b[1]?a[0].localeCompare(b[0]):a[1]>b[1]?-1:1).slice(0,5).map(([sku,cantidad])=>({sku,unidades:textoDecimal(cantidad)}))};
   }
   const select=ciego?'':',x.depot,x.ajuste,x.motivo,x.justificacion';const busqueda=q?' AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.descripcion)>0)':'';
   const [lineas]=await c.execute(`SELECT l.id,l.cliente_id,l.sku,l.version,l.conteo_1,l.conteo_2,l.conteo_final,l.observacion,l.nueva_posicion,

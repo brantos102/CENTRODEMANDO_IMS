@@ -23,6 +23,8 @@ export async function guardarEstadoGoogle(c, p, grupo, revision, inventarioId, o
   const [eventos]=await c.execute('SELECT id FROM ims_cm_evento WHERE archivo_drive=? AND sede=? AND eliminado=0 LIMIT 2',[grupo.archivo,grupo.sede]);
   if(eventos.length===1)await c.execute('INSERT INTO ims_cm_vinculo(evento_id,inventario_id) VALUES (?,?)',[eventos[0].id,inventarioId]);
  }
+ const [[decision]]=await c.execute("SELECT operacion_id FROM ims_nat_evento WHERE inventario_id=? AND tipo='estado' LIMIT 1",[inventarioId]);
+ if(decision)return {estadoDestino:revision.estadoActual||'EN_PROCESO',cambioEstado:false,entregaPendiente:null,decisionOperativaConservada:true};
  const cambio = evaluarEstadoGoogle(grupo, revision.estadoActual || 'EN_PROCESO', revision.conflictos?.length || 0);
  if (cambio.cambioEstado || (revision.estadoActual === 'ENTREGADO' && grupo.fechaFin && grupo.fechaFin >= grupo.fechaInicio)) {
   await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?', [cambio.estadoDestino, inventarioId]);
