@@ -387,3 +387,16 @@ test('reportes explica respuesta HTML sin exponerla y mantiene enlaces y filtros
  await p.locator('[data-vista=reportes]').click();await p.locator('#reporte-cliente-estado').getByText(/HTTP 504/).waitFor();assert.ok(!(await p.locator('#reporte-cliente-estado').textContent()).includes('DETALLE_INTERNO'));
  await p.locator('#reportes-directorio-tabla').getByRole('link',{name:'Abrir DEGSO en Sheets',exact:true}).waitFor();assert.equal(await p.locator('#reporte-posicion').isVisible(),true);
 });
+test('eventos muestran planificación, motivos y filtros sin cambiar inventarios',async t=>{
+ const f=await fixture(t),p=f.page,fecha=diaEcuador(),fin=sumarDias(fecha,1);f.solicitud.evento.titulo='Planificación '+f.actor;
+ const r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:{...f.solicitud,fechaInicio:fecha,evento:{...f.solicitud.evento,fechaInicio:fecha}}});
+ await pool.execute("UPDATE ims_cm_evento SET origen='google',origen_fila=9,version=0 WHERE id=?",[r.eventoId]);
+ const agenda=[{sede:'UIO',cliente:f.cli.nombre,titulo:f.solicitud.evento.titulo,origen_fila:9,fecha_inicio:fecha,fecha_fin:fin,duracion:10,mes:'NOVIEMBRE',categoria:'Inventario No Programado',frecuencia:'EMERGENTE',prioridad:'Alta',observacion:'Solicitud extraordinaria del cliente: revisar diferencias.',responsable_nombre:'Líder de planificación',estado:'Pendiente',avance:0}];
+ await pool.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,estado,parametros,resultado) VALUES (?,?,'GOOGLE_ESTADOS','COMPLETO','{}',?)",[crypto.randomUUID(),f.actor,JSON.stringify({sedesConsultadas:['UIO'],agenda})]);
+ await p.reload();await p.locator('#calendario .agenda-meta').first().waitFor();assert.match(await p.locator('#calendario').textContent(),/EMERGENTE/);
+ await p.locator('#agenda-prioridad').selectOption('Baja');assert.equal(await p.locator('#calendario .agenda-identidad').count(),0);await p.locator('#agenda-prioridad').selectOption('Alta');await p.locator('#agenda-mes').selectOption('NOVIEMBRE');await p.locator('#agenda-frecuencia').selectOption('EMERGENTE');assert.equal(await p.locator('#calendario .agenda-identidad').count(),1);
+ await p.locator('#agenda-buscar').fill('extraordinaria');if(process.env.IMS_ARTEFACTOS)await p.locator('#agenda-panel').screenshot({path:process.env.IMS_ARTEFACTOS+'/eventos-agenda.png'});await p.locator('#calendario .agenda-identidad button').first().click();
+ const d=p.locator('#dialog-detalle');await d.waitFor({state:'visible'});const texto=await d.textContent();for(const esperado of ['NOVIEMBRE · Sheets','EMERGENTE','Alta',fecha,fin,'Solicitud extraordinaria','¿Por qué aparece este estado?','inventarios vinculados en proceso','Responsable planificado en Sheets: Líder de planificación'])assert.ok(texto.includes(esperado),esperado);
+ if(process.env.IMS_ARTEFACTOS)await d.screenshot({path:process.env.IMS_ARTEFACTOS+'/eventos-detalle-desktop.png'});await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth));if(process.env.IMS_ARTEFACTOS)await d.screenshot({path:process.env.IMS_ARTEFACTOS+'/eventos-detalle-movil.png'});
+ const [[inv]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[r.inventarioId]);assert.equal(inv.estado,'EN_PROCESO');
+});

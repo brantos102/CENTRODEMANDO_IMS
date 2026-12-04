@@ -23,3 +23,14 @@ test('un cambio local de estado se conserva y un inventario vinculado entregado 
  assert.equal(conciliarAgenda([{...e,inventarios:[{inventario_id:'i',estado:'EN_PROCESO'}]}])[0].estado,'Pausado');
  assert.equal(conciliarAgenda([{...e,inventarios:[{inventario_id:'i',estado:'ENTREGADO'}]}])[0].estado,'Entregado');
 });
+test('planificación conserva mes de Sheets y cambios locales; fechas de fin explícitas gobiernan el calendario',async()=>{
+ const {interpretarCentroGoogle}=await import('../src/centro/migracion-centro.mjs');
+ const {maestroCentroGoogle,celda}=await import('./fixtures/maestro-centro-google.mjs');
+ const {finalEvento}=await import('../src/centro/dominio.mjs');
+ const raw=maestroCentroGoogle({fecha:'02/01/2027'});raw.cronograma[8][6]=celda('DICIEMBRE');raw.cronograma[8][7]=celda('EMERGENTE');raw.cronograma[8][13]=celda('03/01/2027');raw.cronograma[8][14]=celda(10);
+ const f=interpretarCentroGoogle(raw,2026).eventos[0];assert.equal(f.mes,'DICIEMBRE');assert.equal(finalEvento(f),'2027-01-03');
+ const e={...f,id:'local',origen:'google',version:'0',prioridad:'Baja',frecuencia:'ANUAL'};
+ let r=conciliarAgenda([e],[f])[0];assert.equal(r.prioridad,'Alta');assert.equal(r.frecuencia,'EMERGENTE');assert.equal(r.planificacionGoogle.mes,'DICIEMBRE');assert.match(r.explicacionEstado,/Google Sheets/);
+ r=conciliarAgenda([{...e,version:'1',observacion:'Decisión local'}],[f])[0];assert.equal(r.prioridad,'Baja');assert.equal(r.observacion,'Decisión local');assert.equal(r.planificacionGoogle.prioridad,'Alta');assert.match(r.explicacionEstado,/no reemplaza cambios locales/);
+ r=conciliarAgenda([{...e,inventarios:[{inventario_id:'i',estado:'ENTREGADO'}]}],[f])[0];assert.equal(r.estado,'Entregado');assert.match(r.explicacionEstado,/no implica/);
+});

@@ -88,7 +88,7 @@ class ActualizacionConteoTest(unittest.TestCase):
  def test_origen_cambiado_o_centro_incompleto_detiene_el_despliegue(self):
   nueva='a'*40
   estado={'revision':cm.BASE_CONTEO,'modo':'operacion_nativa_ensayo','erp_consulta':True,'erp_creacion':True,'centro':True}
-  for revision in ('5ccfa11ad3ad7bc483780c7cf5cb614f306c304d',cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba','3411d6bed6171598b83a0f7a2e0746a23b2e4a81','ebf871a87b45c4eaac86ba9ba1fa9426508d05be',nueva):
+  for revision in ('dc09cd77a5d4ffa22194beca7b5f8b91af45fa29','5ccfa11ad3ad7bc483780c7cf5cb614f306c304d',cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba','3411d6bed6171598b83a0f7a2e0746a23b2e4a81','ebf871a87b45c4eaac86ba9ba1fa9426508d05be',nueva):
    cm.validar_origen_conteo({**estado,'revision':revision},nueva)
   for invalido in (None, {**estado,'revision':'b'*40}, {**estado,'erp_creacion':False}):
    with self.assertRaises(cm.p.PilotoError):cm.validar_origen_conteo(invalido,nueva)
