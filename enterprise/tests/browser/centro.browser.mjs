@@ -370,3 +370,13 @@ test('inventario cambia estado directamente desde documentos, conserva incidenci
  await d.getByLabel('Justificación si no existe correo de entrega',{exact:true}).fill('Entrega presencial autorizada para revisión posterior.');await d.getByRole('button',{name:'Guardar estado',exact:true}).click();await d.waitFor({state:'hidden'});assert.equal((await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[r.inventarioId]))[0][0].estado,'ENTREGADO');
  await p.locator('#panel-estado').selectOption('Entregado');await p.getByRole('button',{name:'Asignar responsable ▾',exact:true}).click();await d.getByLabel('Responsable del inventario',{exact:true}).selectOption(f.actor);await d.getByRole('button',{name:'Guardar responsable',exact:true}).click();await d.waitFor({state:'hidden'});await p.locator('#dialog-inventarios').screenshot({path:'/workspace/work/inventarios-operativos.png'});
 });
+
+test('análisis filtra resultados y encabezados; conserva selección y abre detalle completo',async t=>{
+ const f=await fixture(t),r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud}),p=f.page;
+ await p.goto(ERP_ORIGIN+'/operacion?inventario='+r.inventarioId+'#analisis');await p.getByLabel('Filtrar resultado',{exact:true}).waitFor();
+ await p.getByLabel('Filtrar resultado',{exact:true}).selectOption('SOBRANTE');await p.waitForFunction(()=>document.querySelector('.ims-resultados tbody')?.rows.length===0);
+ await p.getByLabel('Filtrar resultado',{exact:true}).selectOption('PENDIENTE');await p.waitForFunction(()=>document.querySelector('.ims-resultados tbody')?.rows.length===1);
+ await p.getByRole('button',{name:'Ver detalle',exact:true}).click();await p.getByRole('dialog',{name:'Detalle de la línea'}).waitFor();assert.match(await p.getByRole('dialog',{name:'Detalle de la línea'}).textContent(),/000123|Stock teórico/);await p.getByRole('dialog',{name:'Detalle de la línea'}).getByRole('button',{name:'Cerrar',exact:true}).click();
+ await p.getByLabel('Filtrar SKU',{exact:true}).fill('no-existe');assert.equal(await p.locator('.ims-resultados tbody tr:visible').count(),0);await p.getByLabel('Filtrar SKU',{exact:true}).fill('000123');assert.equal(await p.locator('.ims-resultados tbody tr:visible').count(),1);
+ await p.locator('#op-analisis').click();await p.waitForFunction(()=>document.querySelector('[aria-label="Filtrar resultado"]')?.value==='PENDIENTE');assert.equal(await p.locator('.ims-resultados tbody tr:visible').count(),1);
+});

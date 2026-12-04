@@ -17,10 +17,14 @@ async function autorizar(c,p){const pf=await perfilCentro(c,p);exigir(pf.rol==='
 async function revisarGrupo(c,p,g,{bloquear=false}={}){
  const pf=await autorizar(c,p);exigir(pf.sedes.includes(g.sede),'SIN_PERMISO','Sede no autorizada para este grupo.');
  const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente ORDER BY id'),porNombre=new Map();for(const cli of clientes){const k=normalizar(cli.nombre);porNombre.set(k,porNombre.has(k)?null:cli.id);}
+ // Respetar IDs existentes; solo las nuevas fuentes usan el nombre comercial.
+ const [vinculados]=await c.execute('SELECT DISTINCT cl.id,cl.nombre FROM ims_op_linea l JOIN ims_op_inventario i ON i.id=l.inventario_id JOIN ims_op_cliente cl ON cl.id=l.cliente_id LEFT JOIN ims_cm_origen_google og ON og.inventario_id=i.id WHERE (l.origen_drive=? OR og.archivo=?) AND i.codigo_operativo=?',[g.archivo,g.archivo,g.codigo]);
+ if(vinculados.length===1&&['HYCITE','HYCITE2'].includes(normalizar(vinculados[0].nombre))){porNombre.set('HYCITE',vinculados[0].id);porNombre.set('HYCITE2',vinculados[0].id);}
+ if(!vinculados.length){const hycite=clientes.filter(c=>normalizar(c.nombre)==='HYCITE');if(hycite.length===1)porNombre.set('HYCITE2',hycite[0].id);}
  const nuevosClientes=new Map();
  for(const l of g.lineas){const nombre=String(l.cliente||'').trim(),clave=normalizar(nombre);if(!clave||nombre.length>255||porNombre.has(clave)&&!porNombre.get(clave))return {bloqueo:'CLIENTE_NO_IDENTIFICADO',changes:[]};if(!porNombre.has(clave)){const id=uuidEstable('google-cliente',clave);porNombre.set(clave,id);nuevosClientes.set(id,{id,nombre});}}
  const lineas=g.lineas.map(l=>({...l,cliente_id:porNombre.get(normalizar(l.cliente))}));
- const [is]=await c.execute('SELECT DISTINCT i.id,i.sede,i.estado,n.borrador,n.fecha_inicio,n.version FROM ims_op_inventario i JOIN ims_op_linea l ON l.inventario_id=i.id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE l.origen_drive=? AND i.codigo_operativo=? AND n.fecha_inicio=?',[g.archivo,g.codigo,g.fechaInicio]);
+ const [is]=await c.execute('SELECT DISTINCT i.id,i.sede,i.estado,n.borrador,n.fecha_inicio,n.version FROM ims_op_inventario i JOIN ims_op_linea l ON l.inventario_id=i.id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id LEFT JOIN ims_cm_origen_google og ON og.inventario_id=i.id WHERE (l.origen_drive=? OR og.archivo=?) AND i.codigo_operativo=? AND n.fecha_inicio=?',[g.archivo,g.archivo,g.codigo,g.fechaInicio]);
  if(is.length>1)return {bloqueo:'ORIGEN_CON_VARIOS_DESTINOS',changes:[]};
  if(!is.length){const [[old]]=await c.execute('SELECT i.id FROM ims_op_inventario i WHERE i.sede=? AND UPPER(TRIM(i.codigo_operativo))=UPPER(TRIM(?)) LIMIT 1',[g.sede,g.codigo]);if(old)return {bloqueo:'CODIGO_EXISTENTE_SIN_VINCULO_UNIVOCO',changes:[]};return {nuevo:true,nuevosClientes:[...nuevosClientes.values()],lineas,changes:[],firma:hash(lineas.map(l=>[l.cliente_id,normalizar(l.cliente)])),clientes:[...new Set(lineas.map(l=>l.cliente_id))]};}
  if(nuevosClientes.size)return {bloqueo:'CLIENTE_NO_IDENTIFICADO',changes:[]};

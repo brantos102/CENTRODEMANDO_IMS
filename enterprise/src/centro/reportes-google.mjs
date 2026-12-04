@@ -1,3 +1,4 @@
+import {mismosClientes} from './clientes-identidad.mjs';
 import {DESTINOS_REPORTES,destinoReporte} from './destinos-reportes.mjs';
 import {interpretarReporteOriginal,combinarReporte,anioFila} from './combinar-reportes.mjs';
 import {csv} from './reportes.mjs';
@@ -86,14 +87,14 @@ export async function publicarReportesClientes(pool,p,clave,trabajoId,{fetchImpl
  const datos=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.permisos.exportar&&pf.sedes.includes('UIO'),'SIN_PERMISO','Los reportes pertenecen a UIO.');const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente');return clientes;});
  const config=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),cliente=await clienteReportesGoogle(config,{fetchImpl}),rs=await cliente.historial(),salida=[],incidencias=[...rs.incidencias];
  for(const r of rs){try{
-  const candidatos=datos.filter(c=>normal(c.nombre)===normal(r.cliente));exigir(candidatos.length===1,'GOOGLE_REPORTE_NO_IDENTIFICADO','El cliente no tiene una correspondencia única en IMS.');
+  const candidatos=datos.filter(c=>mismosClientes(c.nombre,r.cliente)).sort((a,b)=>Number(normal(b.nombre)===normal(r.cliente))-Number(normal(a.nombre)===normal(r.cliente))).slice(0,1);exigir(candidatos.length===1,'GOOGLE_REPORTE_NO_IDENTIFICADO','El cliente no tiene una correspondencia única en IMS.');
   const c=candidatos[0],original=await cliente.original(r),entregados=await datosReporteCliente(pool,p,c.id,{sede:'UIO',anio:'TODOS'}),proceso=await datosReporteCliente(pool,p,c.id,{sede:'UIO',anio:'TODOS',estado:'EN_CURSO'});
   const filas=combinarReporte(original.filas,entregados.filas,entregados.estados||[]).filas;
   const actual=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);exigir(hash(actual)===hash(config),'VERSION_DESACTUALIZADA','La conexión cambió; vuelve a solicitar la publicación.');
   // Una segunda lectura detecta cambios del consolidado de producción antes de publicar.
   exigir(hash(original.filas)===hash((await cliente.original(r)).filas),'GOOGLE_FUENTE_CAMBIO','El reporte original cambió durante la preparación. Se conserva el consolidado anterior.');
-  salida.push(await cliente.publicar(r,c.id,[entregados.cabecera,...filas],trabajoId));
-  salida.push(await cliente.publicar(r,c.id,[proceso.cabecera,...proceso.filas],trabajoId,{hoja:'IMS_EN_PROCESO'}));
+  salida.push({...await cliente.publicar(r,c.id,[entregados.cabecera,...filas],trabajoId),inventarios:entregados.inventarios});
+  salida.push({...await cliente.publicar(r,c.id,[proceso.cabecera,...proceso.filas],trabajoId,{hoja:'IMS_EN_PROCESO'}),inventarios:proceso.inventarios});
  }catch(e){incidencias.push({cliente:r.cliente,codigo:typeof e.codigo==='string'&&/^[A-Z_]{1,60}$/.test(e.codigo)?e.codigo:'GOOGLE_REPORTE_NO_CONFIRMADO'});}}
  cacheOriginal.clear();
  return {reportes:salida,incidencias,hoja:'IMS_CONSOLIDADO',hojaEnProceso:'IMS_EN_PROCESO',programacion:'18:00 America/Guayaquil',hojasOriginalesConservadas:true};

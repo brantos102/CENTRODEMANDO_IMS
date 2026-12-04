@@ -562,3 +562,13 @@ test('asignación responsable conserva estado entregado y conteos, y rechaza ope
 test('PDF imprime la planilla con conteos y XLSX conserva cuatro hojas con fórmulas y formatos de cantidad',async t=>{
  const {pdfInventarioCompleto}=await import('../../src/centro/pdf.mjs'),{writeFile}=await import('node:fs/promises'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});const pdf=await pdfInventarioCompleto(runtime,p,r.inventarioId);assert.equal(pdf.subarray(0,4).toString(),'%PDF');assert.ok(pdf.length>2000);const excel=await reporteInventario(runtime,p,r.inventarioId,'excel');if(process.env.IMS_ARTEFACTOS){await writeFile(process.env.IMS_ARTEFACTOS+'/planilla-operativa-sintetica.pdf',pdf);await writeFile(process.env.IMS_ARTEFACTOS+'/planilla-operativa-sintetica.xlsx',excel.contenido);}
 });
+
+test('seguimiento con versión, auditoría por estado y filtros del análisis conservan capturas',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),id=r.inventarioId;
+ const a=await mutarCentro({pool:runtime,principal:p,tipo:'observacion-inventario',solicitud:{operacionId:randomUUID(),inventarioId:id,version:'',observacion:'Pendiente revisar ingreso administrativo',responsable:'Equipo administrativo'}});
+ await assert.rejects(mutarCentro({pool:runtime,principal:p,tipo:'observacion-inventario',solicitud:{operacionId:randomUUID(),inventarioId:id,version:'',observacion:'Otro cambio concurrente pendiente',responsable:'Otro líder'}}),e=>e.codigo==='VERSION_DESACTUALIZADA');
+ const audit=await consultarCentro(runtime,p,'auditoria-inventarios');assert.equal(audit.inventarios.find(i=>i.id===id).consolidacion,'FUERA_POR_ESTADO');assert.equal(audit.inventarios.find(i=>i.id===id).observacion.version,a.version);
+ const login=await f.login();for(const [resultado,cantidad]of [['PENDIENTE',1],['SOBRANTE',0],['CORRECTO',0]]){const d=await f.req('/api/operacion/inventarios/'+id+'/analisis?resultado='+resultado,{cookie:login.cookie});assert.equal(d.response.status,200);assert.equal(d.data.resultados.length,cantidad);assert.equal(d.data.coincidencias,cantidad);}
+ const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE inventario_id=?',[id]);assert.equal(l.conteo_1,null);
+ const k=await consultarCentro(runtime,p,'analitica');assert.ok(k.clientes.some(c=>c.cliente==='BELIA'&&c.estado==='EN_PROCESO'&&c.resultados.PENDIENTE>0));
+});
