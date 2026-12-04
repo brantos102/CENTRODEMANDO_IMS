@@ -413,3 +413,40 @@ test('cronograma compacto distingue tipos y Hoy centra la columna actual sin cam
  await p.locator('#anio').click();await p.locator('#calendario').evaluate(e=>{e.scrollTop=150;e.scrollLeft=0;});await p.locator('#hoy').click();const visible=await p.locator('#calendario').evaluate(e=>{const r=e.querySelector('[aria-current=date]').getBoundingClientRect(),b=e.getBoundingClientRect(),f=e.querySelector('.matriz-fila>strong').getBoundingClientRect().width;return r.left>=b.left+f-1&&r.right<=b.right+1&&e.scrollTop===0;});assert.equal(visible,true);
  await p.locator('#agenda-cerrar').click();await p.locator('#semana').click();await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.ok(await p.locator('#calendario').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
 });
+
+test('carga por operario abre sus tareas por sede, vuelve desde el detalle y no modifica registros',async t=>{
+ const f=await fixture(t),p=f.page,{mutarCentro}=await import('../../src/centro/servicio.mjs'),principal={actorId:f.actor};
+ const [[usuario]]=await pool.execute('SELECT nombre FROM ims_auth_usuario WHERE actor_id=?',[f.actor]);
+ const otra=await mutarCentro({pool,principal,tipo:'usuario',solicitud:{operacionId:crypto.randomUUID(),correo:crypto.randomUUID()+'@sintetico.invalid',contrasena:'Prueba_carga_2026!',nombre:usuario.nombre,rol:'OPERARIO',sedes:['UIO']}});
+ f.solicitud.evento.titulo='Carga vinculada '+f.actor;
+ const inv=await crearDesdeCentro({pool,principal,solicitud:f.solicitud});
+ const crear=(titulo,sede='UIO',responsableId=f.actor)=>mutarCentro({pool,principal,tipo:'evento',solicitud:{operacionId:crypto.randomUUID(),sede,cliente:'DEMO CARGA',titulo:titulo+' '+f.actor,fechaInicio:diaEcuador(),responsableId}});
+ const pendiente=await crear('Carga pendiente');await crear('Carga GYE','GYE');await crear('Carga homónima','UIO',otra.actorId);
+ const entregada=await crear('Carga entregada');await pool.execute("UPDATE ims_cm_evento SET estado='Entregado' WHERE id=?",[entregada.eventoId]);
+ const [[antes]]=await pool.execute('SELECT COUNT(*) n FROM ims_cm_auditoria WHERE actor_id=?',[f.actor]);
+ await p.reload();const persona=p.locator('[data-carga-actor="'+f.actor+'"]');await persona.waitFor();assert.match(await persona.textContent(),/3 tareas/);
+ await p.locator('#sede').selectOption('UIO');await p.waitForFunction(id=>document.querySelector('[data-carga-actor="'+id+'"]')?.textContent.includes('2 tareas'),f.actor);
+ assert.equal(await p.locator('[data-carga-actor="'+otra.actorId+'"]').count(),1);await persona.click();
+ const d=p.locator('#dialog-detalle');await d.waitFor({state:'visible'});assert.equal(await d.locator('tbody tr').count(),2);assert.ok(!(await d.textContent()).includes('Carga entregada'));assert.ok(!(await d.textContent()).includes('Carga GYE'));assert.ok(!(await d.textContent()).includes('Carga homónima'));
+ assert.equal(await d.locator('a[href="/ims?inventario='+inv.inventarioId+'"]').count(),1);
+ await d.locator('[data-evento-id="'+pendiente.eventoId+'"]').click();await d.getByText('Sin observaciones registradas.',{exact:false}).waitFor();await d.getByRole('button',{name:'← Volver a tareas asignadas',exact:true}).click();assert.equal(await d.locator('tbody tr').count(),2);
+ await d.getByLabel('Filtrar Cliente / tarea',{exact:true}).fill('Carga pendiente');assert.equal(await d.locator('tbody tr:visible').count(),1);
+ if(process.env.IMS_ARTEFACTOS)await d.screenshot({path:process.env.IMS_ARTEFACTOS+'/carga-operario-desktop.png'});
+ await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth));assert.ok(await d.locator('.carga-tabla').evaluate(e=>e.scrollWidth>e.clientWidth));
+ if(process.env.IMS_ARTEFACTOS)await d.screenshot({path:process.env.IMS_ARTEFACTOS+'/carga-operario-movil.png'});
+ await d.getByRole('button',{name:'Cerrar',exact:true}).click();const [[despues]]=await pool.execute('SELECT COUNT(*) n FROM ims_cm_auditoria WHERE actor_id=?',[f.actor]);assert.equal(despues.n,antes.n);
+ const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[inv.inventarioId]);assert.equal(i.estado,'EN_PROCESO');
+});
+
+test('manual HTML abre desde Ayuda, descarga y conserva estilos, logo e índice en móvil',async t=>{
+ const f=await fixture(t),p=f.page;
+ await p.getByRole('button',{name:'Ayuda de esta pantalla',exact:true}).first().click();const ayuda=p.locator('#dialog-ayuda-ims');
+ const [download]=await Promise.all([p.waitForEvent('download'),ayuda.getByRole('link',{name:'Descargar manual HTML',exact:true}).click()]);assert.equal(download.suggestedFilename(),'manual-usuario.html');
+ const [manual]=await Promise.all([p.waitForEvent('popup'),ayuda.getByRole('link',{name:'Abrir manual de usuario',exact:true}).click()]);await manual.waitForLoadState('load');
+ assert.equal(new URL(manual.url()).pathname,'/manual-usuario.html');assert.equal(await manual.title(),'Manual de usuario · ITSANET IMS');
+ assert.ok(await manual.locator('.brand').evaluate(e=>e.complete&&e.naturalWidth>0));assert.equal(await manual.locator('.hero').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(16, 40, 76)');
+ await manual.getByRole('link',{name:'05 · Carga por operario',exact:true}).click();assert.equal(new URL(manual.url()).hash,'#carga');
+ if(process.env.IMS_ARTEFACTOS){await manual.evaluate(()=>scrollTo(0,0));await manual.screenshot({path:process.env.IMS_ARTEFACTOS+'/manual-desktop.png'});}
+ await manual.setViewportSize({width:390,height:844});assert.ok(await manual.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));if(process.env.IMS_ARTEFACTOS)await manual.screenshot({path:process.env.IMS_ARTEFACTOS+'/manual-movil.png'});
+ await manual.emulateMedia({media:'print'});assert.equal(await manual.locator('.toc').evaluate(e=>getComputedStyle(e).position),'static');assert.equal(await manual.locator('.hero').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)');
+});

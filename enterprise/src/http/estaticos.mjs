@@ -1,6 +1,9 @@
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 const ROOT=new URL('../../public/',import.meta.url);
 const FILES={
+  '/manual-usuario.html':['manual-usuario.html','text/html; charset=utf-8'],
+  '/assets/carga-operarios.mjs':['carga-operarios.mjs','text/javascript; charset=utf-8'],
   '/assets/ingreso-google.mjs':['ingreso-google.mjs','text/javascript; charset=utf-8'],
   '/assets/catalogo-ajustes.mjs':['catalogo-ajustes.mjs','text/javascript; charset=utf-8'],
   '/assets/itsa-icono.svg':['itsa-icono.svg','image/svg+xml'],
@@ -62,8 +65,11 @@ const FILES={
 export async function servirEstatico(req,res,url,{centroHabilitado=false}={}){
   if(!['GET','HEAD'].includes(req.method)||!Object.hasOwn(FILES,url.pathname))return false;
   const [file,type]=centroHabilitado&&url.pathname==='/'?FILES['/centro']:FILES[url.pathname],body=await readFile(new URL(file,ROOT));
+  // Solo la guía autónoma admite su bloque de estilo exacto; no se relaja la política del aplicativo.
+  const estiloManual=file==='manual-usuario.html'?body.toString('utf8').match(/<style>([\s\S]*?)<\/style>/)?.[1]:null;
+  const estiloPermitido=estiloManual?" 'sha256-"+createHash('sha256').update(estiloManual).digest('base64')+"'":'';
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
     'Referrer-Policy':'no-referrer','Content-Length':body.length,
-    'Content-Security-Policy':"frame-src 'self'; default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors "+(file==='crear.html'||url.pathname==='/ims'?"'self'":"'none'")+"; form-action 'self'"});
+    'Content-Security-Policy':"frame-src 'self'; default-src 'none'; script-src 'self'; style-src 'self'"+estiloPermitido+"; font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; frame-ancestors "+(file==='crear.html'||url.pathname==='/ims'?"'self'":"'none'")+"; form-action 'self'"});
   res.end(req.method==='HEAD'?undefined:body);return true;
 }
