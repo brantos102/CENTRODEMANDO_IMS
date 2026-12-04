@@ -209,7 +209,7 @@ def comprobar_interfaz(transporte, release):
                 ('/assets/app.mjs','app.mjs'),('/assets/borradores-wms.mjs','borradores-wms.mjs'),('/assets/modelo.mjs','modelo.mjs'),('/assets/interfaz.mjs','interfaz.mjs'),
                 ('/assets/evidencias-ui.mjs','evidencias-ui.mjs'),('/assets/ruta-destino.mjs','ruta-destino.mjs'),
                 ('/catalogos','catalogos.html'),('/assets/catalogos.mjs','catalogos.mjs'),
-                ('/centro','centro.html'),('/assets/centro.mjs','centro.mjs'),('/assets/reportes-clientes.mjs','reportes-clientes.mjs'),
+                ('/centro','centro.html'),('/manual-usuario.html','manual-usuario.html'),('/assets/carga-operarios.mjs','carga-operarios.mjs'),('/assets/centro.mjs','centro.mjs'),('/assets/reportes-clientes.mjs','reportes-clientes.mjs'),
                 ('/assets/centro.css','centro.css'),('/assets/cantidades.mjs','cantidades.mjs'),
                 ('/assets/comun-centro.mjs','comun-centro.mjs'),('/assets/tablas.mjs','tablas.mjs'),('/assets/ayuda-ims.mjs','ayuda-ims.mjs'),('/assets/interfaz.css','interfaz.css'),('/operacion','operacion.html'),('/assets/operacion.mjs','operacion.mjs'),('/crear','crear.html'),('/assets/crear.mjs','crear.mjs'),('/assets/monitor-filtros.mjs','monitor-filtros.mjs'),('/assets/revision-google.mjs','revision-google.mjs'),('/assets/navegacion-ui.mjs','navegacion-ui.mjs'),('/assets/iconos.mjs','iconos.mjs'),('/assets/administracion-ui.mjs','administracion-ui.mjs'),('/assets/itsa-marca.svg','itsa-marca.svg'),('/assets/vendor/SchibstedGrotesk.ttf','vendor/SchibstedGrotesk.ttf')]
     for ruta, nombre in archivos:

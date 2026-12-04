@@ -93,3 +93,14 @@ body.centro-mando #agenda-filtros-extra select{width:100%;max-width:none}
 body.centro-mando #calendario .matriz-mensual>.matriz-fila:first-child{position:sticky;top:0;z-index:4;background:var(--panel)}
 body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position:static;z-index:auto}
 @media(max-width:600px){body.centro-mando #calendario .matriz-anual.matriz-mensual{min-width:calc(var(--identidad-agenda) + var(--dias)*14px)}}
+
+/* Carga: controles compactos; el detalle conserva la tabla común y sus filtros. */
+#carga-operarios .carga-persona{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:9px 2px;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:inherit;text-align:left;font-size:11px}
+#carga-operarios .carga-persona:hover{background:var(--field,#eef4ff)}
+#carga-operarios .carga-persona:focus-visible{outline:2px solid #2865eb;outline-offset:2px}
+.carga-cifra{white-space:nowrap;border-radius:12px;padding:3px 7px;background:#e8efff;color:#17478e;font-weight:700}
+.carga-tabla{max-width:100%;overflow:auto}.carga-tabla table{min-width:740px}.carga-tabla td:first-child{min-width:190px}.carga-tabla td p{margin:4px 0}.carga-resumen{font-weight:700}.carga-volver{margin-bottom:12px}
+.carga-detalle .estado-pill[data-estado="En curso"]{background:#fff1bd;color:#754c00}.carga-detalle .estado-pill[data-estado="Pendiente"]{background:#e9efff;color:#17478e}.carga-detalle .estado-pill[data-estado="Pausado"]{background:#f3e8ff;color:#63358a}
+
+#dialog-detalle.detalle-carga{width:min(1120px,94vw)}
+.carga-tabla td:last-child button{white-space:nowrap}.carga-tabla td:nth-child(4){min-width:120px}
