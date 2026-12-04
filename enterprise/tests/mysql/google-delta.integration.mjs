@@ -184,15 +184,23 @@ test('actualización completa se recupera tras reiniciar y sincroniza entrega, c
  assert.equal(actual,null);assert.deepEqual(pasosManual,['GOOGLE_APLICAR','PUBLICACION']);
 });
 
-test('consulta ligera actualiza panel y agenda y solicita conciliar entrega sin cerrar antes de incorporar capturas',async t=>{
+test('consulta ligera refleja la entrega del panel sin exigir incorporación de capturas',async t=>{
  const {refrescarGoogle}=await import('../../src/centro/refresco-google.mjs');
  const {consultarCentro}=await import('../../src/centro/servicio.mjs');
  const f=await base(t,[{c1:'10'}]);const cab=Array(20).fill({});for(const [i,v]of [[4,'CLIENTE'],[11,'FECHA'],[12,'ESTADO']])cab[i]=cell(v);
  const cronograma=Array.from({length:8},()=>[]);cronograma[7]=cab;
  const panel=[{archivo:f.g.archivo,sede:'UIO',estadoOrigen:'Entregado',nombre:f.g.codigo,cliente:'BELIA',fechaInicio:f.g.fechaInicio,fechaFin:'2026-11-19',unidades:'10.000000000',referencias:'1',posiciones:'1'}];
- const r=await refrescarGoogle(runtime,{actorId:f.actor},clave,randomUUID(),{anio:'2026',cliente:async()=>({panel:async()=>panel,centro:async()=>({cronograma,usuarios:[]})})});
+ await pool.execute("INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,asunto,conflictos) VALUES (?,?,'EN PROCESO','',4) ON DUPLICATE KEY UPDATE conflictos=4",[f.id,f.g.archivo]);
+ const antes=(await pool.execute('SELECT id,conteo_1,conteo_2,conteo_final,version FROM ims_op_linea WHERE inventario_id=?',[f.id]))[0];
+ const opciones={anio:'2026',cliente:async()=>({panel:async()=>panel,centro:async()=>({cronograma,usuarios:[]})})};
+ const r=await refrescarGoogle(runtime,{actorId:f.actor},clave,randomUUID(),opciones);
  assert.equal(r.requiereInventarios,true);assert.equal(r.capturasModificadas,false);
- const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(i.estado,'EN_PROCESO');
+ const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(i.estado,'ENTREGADO');assert.equal(r.estadosActualizados,1);
+ assert.deepEqual((await pool.execute('SELECT id,conteo_1,conteo_2,conteo_final,version FROM ims_op_linea WHERE inventario_id=?',[f.id]))[0],antes);
+ assert.equal((await pool.execute('SELECT conflictos FROM ims_cm_origen_google WHERE inventario_id=?',[f.id]))[0][0].conflictos,4);
+ const [[version]]=await pool.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[f.id]);
+ await refrescarGoogle(runtime,{actorId:f.actor},clave,randomUUID(),opciones);
+ assert.equal(String((await pool.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[f.id]))[0][0].version),String(version.version));
  const d=await consultarCentro(runtime,{actorId:f.actor},'dashboard',{sede:'UIO'});assert.equal(d.indicadores.unidades,'10.000000000');
  for(const k of ['vencidos','hoy','proximos'])assert.equal(d.indicadores[k],d.detalleIndicadores[k].length);
 });

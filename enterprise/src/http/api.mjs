@@ -3,7 +3,7 @@ import {moduloRuta} from '../centro/politica-ui.mjs';
 import {destinatariosRecordatorio} from '../centro/recordatorios.mjs';
 import {guardarConteoGrupo} from '../mysql/conteos-grupo.mjs';
 import {definirSedeArchivoGoogle} from '../centro/google-delta.mjs';
-import {datosReporteCliente,reporteClienteCSV} from '../centro/clientes-reportes.mjs';
+import {consultarReporteCliente,descargarReporteCliente} from '../centro/reportes-google.mjs';
 import {diagnosticoOcupacion} from '../centro/ocupacion-diagnostico.mjs';
 import {diagnosticoOAuth} from '../centro/google-diagnostico.mjs';
 import {sincronizarEvidencia} from '../centro/drive-evidencias.mjs';
@@ -174,7 +174,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         if(req.method==='GET'&&ruta==='recordatorio-destinatarios')return json(res,200,await destinatariosRecordatorio(pool,principal,opciones(url,['evento']).evento));
         if(req.method==='GET'&&ruta==='ranking')return json(res,200,await rankingInventario(pool,principal,opciones(url,['inventario']).inventario));
         const clienteReporte=/^clientes\/([a-f0-9-]+)\/(reporte|reporte.csv)$/.exec(ruta);
-        if(req.method==='GET'&&clienteReporte){const q=opciones(url,['anio','sede']),filtro={anio:q.anio||undefined,sede:q.sede};if(clienteReporte[2]==='reporte.csv'){const r=await reporteClienteCSV(pool,principal,clienteReporte[1],filtro);res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="'+r.nombre+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(r.contenido);}const r=await datosReporteCliente(pool,principal,clienteReporte[1],filtro);return json(res,200,{...r,filas:r.filas.slice(0,200),totalFilas:r.filas.length,muestraLimitada:r.filas.length>200});}
+        if(req.method==='GET'&&clienteReporte){const q=opciones(url,['anio','sede','estado']),filtro={anio:q.anio||undefined,sede:q.sede,estado:q.estado||'ENTREGADO'};if(clienteReporte[2]==='reporte.csv'){const r=await descargarReporteCliente(pool,principal,clienteReporte[1],filtro,{clave:claveCentro,fetchImpl:fetchGoogle});res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="'+r.nombre+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(r.contenido);}const r=await consultarReporteCliente(pool,principal,clienteReporte[1],filtro,{clave:claveCentro,fetchImpl:fetchGoogle});return json(res,200,{...r,filas:r.filas.slice(0,200),totalFilas:r.filas.length,muestraLimitada:r.filas.length>200});}
         if(req.method==='GET'&&ruta==='ocupacion-inventario')return json(res,200,await consultarOcupacionInventario(pool,principal,opciones(url,['inventario']).inventario));
         if(req.method==='GET'&&ruta==='ocupacion')return json(res,200,await consultarOcupacion(pool,principal,opciones(url,['sede']).sede));
         if(req.method==='POST'&&ruta==='ocupacion/actualizar'){const body=await leerJson(req);if(Object.keys(body).length)throw new ErrorAuth('SOLICITUD_INVALIDA','La consulta SQL es fija y se configura en el servidor.',400);return json(res,200,await actualizarOcupacion(pool,principal,claveCentro,leerOcupacion?{leer:leerOcupacion}:{}));}

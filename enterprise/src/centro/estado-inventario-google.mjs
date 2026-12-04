@@ -5,7 +5,7 @@ export function evaluarEstadoGoogle(grupo, actual = 'EN_PROCESO') {
  const origen = normalizar(grupo.estadoOrigen || '');
  if (actual === 'ENTREGADO') return {estadoDestino: actual, cambioEstado: false, entregaPendiente: null};
  if (origen !== 'ENTREGADO') {
-  const destino = origen === 'ENVALIDACION' ? 'EN_VALIDACION' : actual;
+  const destino = origen === 'ENVALIDACION' ? 'EN_VALIDACION' : ['ENPROCESO','ENCURSO','PENDIENTE','PROGRAMADO'].includes(origen) ? 'EN_PROCESO' : actual;
   return {estadoDestino: destino, cambioEstado: destino !== actual, entregaPendiente: null};
  }
  if (grupo.fechaFin && grupo.fechaFin < grupo.fechaInicio) {
@@ -14,7 +14,10 @@ export function evaluarEstadoGoogle(grupo, actual = 'EN_PROCESO') {
  return {estadoDestino: 'ENTREGADO', cambioEstado: true, entregaPendiente: null, fechaEntregaPendiente: !grupo.fechaFin};
 }
 
-export async function guardarEstadoGoogle(c, p, grupo, revision, inventarioId, operacionId) {
+export async function guardarEstadoGoogle(c, p, grupo, revision, inventarioId, operacionId, {panelProduccion=false}={}) {
+ // Una cancelación o cierre explícito nunca se reactiva desde una fuente externa.
+ if(['CANCELADO','CERRADO_SIN_CONSOLIDAR'].includes(revision.estadoActual))return {estadoDestino:revision.estadoActual,cambioEstado:false,entregaPendiente:null};
+ const [[anterior]]=await c.execute('SELECT fecha_fin,asunto,estado FROM ims_cm_origen_google WHERE inventario_id=?',[inventarioId]);
  await c.execute(`INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,fecha_fin,asunto,conflictos)
   VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE archivo=VALUES(archivo),estado=VALUES(estado),fecha_fin=VALUES(fecha_fin),asunto=VALUES(asunto),conflictos=VALUES(conflictos)`,
  [inventarioId, grupo.archivo, grupo.estadoOrigen || '', grupo.fechaFin || null, grupo.ordenAsunto || '', revision.conflictos?.length || 0]);
@@ -24,9 +27,10 @@ export async function guardarEstadoGoogle(c, p, grupo, revision, inventarioId, o
   if(eventos.length===1)await c.execute('INSERT INTO ims_cm_vinculo(evento_id,inventario_id) VALUES (?,?)',[eventos[0].id,inventarioId]);
  }
  const [[decision]]=await c.execute("SELECT operacion_id FROM ims_nat_evento WHERE inventario_id=? AND tipo='estado' LIMIT 1",[inventarioId]);
- if(decision)return {estadoDestino:revision.estadoActual||'EN_PROCESO',cambioEstado:false,entregaPendiente:null,decisionOperativaConservada:true};
+ if(decision&&!panelProduccion)return {estadoDestino:revision.estadoActual||'EN_PROCESO',cambioEstado:false,entregaPendiente:null,decisionOperativaConservada:true};
  const cambio = evaluarEstadoGoogle(grupo, revision.estadoActual || 'EN_PROCESO', revision.conflictos?.length || 0);
- if (cambio.cambioEstado || (revision.estadoActual === 'ENTREGADO' && grupo.fechaFin && grupo.fechaFin >= grupo.fechaInicio)) {
+ const fechaAnterior=anterior?.fecha_fin instanceof Date?anterior.fecha_fin.toISOString().slice(0,10):anterior?.fecha_fin;
+ if (cambio.cambioEstado || (revision.estadoActual === 'ENTREGADO' && grupo.fechaFin && grupo.fechaFin >= grupo.fechaInicio && fechaAnterior!==grupo.fechaFin)) {
   await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?', [cambio.estadoDestino, inventarioId]);
   await c.execute('UPDATE ims_nat_inventario SET version=version+1,fecha_entrega=? WHERE inventario_id=?',
    [cambio.estadoDestino === 'ENTREGADO' ? grupo.fechaFin || null : null, inventarioId]);
