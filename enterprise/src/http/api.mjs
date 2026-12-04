@@ -1,9 +1,10 @@
+import {exportarCliente} from '../centro/exportar-cliente.mjs';
 import {crearIngresoGoogle,RETORNO_GOOGLE} from '../auth/google.mjs';
 import {moduloRuta} from '../centro/politica-ui.mjs';
 import {destinatariosRecordatorio} from '../centro/recordatorios.mjs';
 import {guardarConteoGrupo} from '../mysql/conteos-grupo.mjs';
 import {definirSedeArchivoGoogle} from '../centro/google-delta.mjs';
-import {consultarReporteCliente,descargarReporteCliente} from '../centro/reportes-google.mjs';
+import {consultarReporteCliente,descargarReporteCliente,directorioReportes} from '../centro/reportes-google.mjs';
 import {diagnosticoOcupacion} from '../centro/ocupacion-diagnostico.mjs';
 import {diagnosticoOAuth} from '../centro/google-diagnostico.mjs';
 import {sincronizarEvidencia} from '../centro/drive-evidencias.mjs';
@@ -173,8 +174,12 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         if(req.method==='POST'&&ruta==='presencia')return json(res,200,await presenciaInventario(pool,principal,await leerJson(req),{guardar:true}));
         if(req.method==='GET'&&ruta==='recordatorio-destinatarios')return json(res,200,await destinatariosRecordatorio(pool,principal,opciones(url,['evento']).evento));
         if(req.method==='GET'&&ruta==='ranking')return json(res,200,await rankingInventario(pool,principal,opciones(url,['inventario']).inventario));
-        const clienteReporte=/^clientes\/([a-f0-9-]+)\/(reporte|reporte.csv)$/.exec(ruta);
-        if(req.method==='GET'&&clienteReporte){const q=opciones(url,['anio','sede','estado']),filtro={anio:q.anio||undefined,sede:q.sede,estado:q.estado||'ENTREGADO'};if(clienteReporte[2]==='reporte.csv'){const r=await descargarReporteCliente(pool,principal,clienteReporte[1],filtro,{clave:claveCentro,fetchImpl:fetchGoogle});res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="'+r.nombre+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(r.contenido);}const r=await consultarReporteCliente(pool,principal,clienteReporte[1],filtro,{clave:claveCentro,fetchImpl:fetchGoogle});return json(res,200,{...r,filas:r.filas.slice(0,200),totalFilas:r.filas.length,muestraLimitada:r.filas.length>200});}
+        if(req.method==='GET'&&ruta==='clientes/reportes-directorio')return json(res,200,await directorioReportes(pool,principal));
+        const clienteReporte=/^clientes\/([a-f0-9-]+)\/(reporte|reporte\.csv|reporte\.xlsx|reporte\.pdf)$/.exec(ruta);
+        if(req.method==='GET'&&clienteReporte){const q=opciones(url,['anio','sede','estado','codigo','posicion','resultado','mercancia','pagina']),filtro={...q,anio:q.anio||undefined,estado:q.estado||'ENTREGADO'};
+         if(clienteReporte[2]!=='reporte'){const formato=clienteReporte[2].split('.')[1],r=formato==='csv'?await descargarReporteCliente(pool,principal,clienteReporte[1],filtro):await exportarCliente(pool,principal,clienteReporte[1],filtro,formato);res.writeHead(200,{'Content-Type':r.tipo||'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="'+r.nombre+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(r.contenido);}
+         const pagina=Number(q.pagina||1);if(!Number.isInteger(pagina)||pagina<1||pagina>2000)throw new ErrorAuth('SOLICITUD_INVALIDA','Página no válida.',400);
+         const r=await consultarReporteCliente(pool,principal,clienteReporte[1],filtro),desde=(pagina-1)*100;return json(res,200,{...r,filas:r.filas.slice(desde,desde+100),totalFilas:r.filas.length,pagina,paginas:Math.max(1,Math.ceil(r.filas.length/100)),muestraLimitada:r.filas.length>100});}
         if(req.method==='GET'&&ruta==='ocupacion-inventario')return json(res,200,await consultarOcupacionInventario(pool,principal,opciones(url,['inventario']).inventario));
         if(req.method==='GET'&&ruta==='ocupacion')return json(res,200,await consultarOcupacion(pool,principal,opciones(url,['sede']).sede));
         if(req.method==='POST'&&ruta==='ocupacion/actualizar'){const body=await leerJson(req);if(Object.keys(body).length)throw new ErrorAuth('SOLICITUD_INVALIDA','La consulta SQL es fija y se configura en el servidor.',400);return json(res,200,await actualizarOcupacion(pool,principal,claveCentro,leerOcupacion?{leer:leerOcupacion}:{}));}

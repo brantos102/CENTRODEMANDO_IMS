@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {copiarPlantillaOperativa,PLANTILLA_UIO} from '../src/centro/plantilla-operativa.mjs';
-import {nombreCliente,mismosClientes} from '../src/centro/clientes-identidad.mjs';
+import {nombreCliente,mismosClientes,candidatosCliente} from '../src/centro/clientes-identidad.mjs';
+test('la equivalencia HYCITE prefiere el catálogo canónico sin ocultar identidades ambiguas',()=>{
+ const clientes=[{id:'1',nombre:'HYCITE2'},{id:'2',nombre:'HYCITE'},{id:'3',nombre:'SG'},{id:'4',nombre:'SG'}];
+ assert.deepEqual(candidatosCliente(clientes,'HYCITE2').map(c=>c.id),['2']);
+ assert.equal(candidatosCliente(clientes,'SG').length,2);
+ assert.equal(candidatosCliente([...clientes,{id:'5',nombre:'HYCITE'}],'HYCITE').length,2);
+});
 test('HYCITE2 es alias comercial explícito; otros clientes no se fusionan',()=>{assert.equal(nombreCliente('hycite2'),'HYCITE');assert.ok(mismosClientes('HYCITE','HYCITE2'));assert.ok(!mismosClientes('HYCITEMKT','HYCITE'));});
 test('copia archivo completo una sola vez, conserva R:U y registra el panel sin duplicarlo',async()=>{
  let reserva=null,panel=false;const calls=[],file='archivo_copia_operativa_sintetica_12345';

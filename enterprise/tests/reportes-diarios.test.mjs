@@ -26,3 +26,9 @@ test('destinos de los ocho clientes son únicos y el historial acepta ID literal
  for(const r of DESTINOS_REPORTES){assert.match(r.archivo,/^[\w-]{20,120}$/);assert.equal(interpretarReportesGoogle([[],[celda(r.cliente),{}, {},{},celda(r.archivo)]])[0].archivo,r.archivo);}
  const [a,b]=DESTINOS_REPORTES;assert.throws(()=>interpretarReportesGoogle([[],[celda(a.cliente),{},{hyperlink:'https://docs.google.com/spreadsheets/d/'+a.archivo},{},celda(b.archivo)]]));
 });
+
+test('campos vacíos se conservan: año de fecha final y cliente asociado al archivo, sin mezclar otro cliente',()=>{
+ const r=fila('261028_BELIA_WTW');r[0]='';r[1]='29/10/2026';r[4]='';
+ const [out]=interpretarReporteOriginal([INV.map(celda),r.map(celda)],'BELIA');assert.equal(out[0],'');assert.equal(out[4],'');assert.equal(combinarReporte([out],[],[],{anio:'2026'}).filas.length,1);
+ r[4]='OTRO';assert.throws(()=>interpretarReporteOriginal([INV.map(celda),r.map(celda)],'BELIA'),e=>e.codigo==='GOOGLE_CLIENTE_DISTINTO'&&e.filaReporte===2);
+});
