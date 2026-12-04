@@ -57,8 +57,6 @@ body.crear-inventario main{max-width:1320px}.crear-inventario #crear-form>.form-
 
 .centro-mando #vista-reportes .reporte-datos th,.centro-mando #reportes-directorio-tabla th{background:#1c58d7;color:white}.centro-mando #vista-reportes .reporte-datos th button,.centro-mando #reportes-directorio-tabla th button{color:white}.centro-mando #vista-reportes .reporte-datos tbody tr.reporte-diferencia td{background:#fff4de;color:#684000}@media(max-width:700px){#reportes-directorio-tabla{max-height:460px}#reportes-directorio-tabla table{min-width:0;width:100%}#reportes-directorio-tabla thead{display:none}#reportes-directorio-tabla tbody,#reportes-directorio-tabla tr,#reportes-directorio-tabla td{display:block;min-width:0;max-width:100%}#reportes-directorio-tabla tr{padding:10px 0;border-bottom:2px solid #d2def7}#reportes-directorio-tabla td{border:0;padding:8px;white-space:normal}#reportes-directorio-tabla td:before{content:attr(data-label);display:block;font-size:11px;font-weight:bold;color:#526b92;margin-bottom:5px}}
 /* Planificación visible, compacta y accesible en calendario y detalle. */
-body.centro-mando .semana{grid-template-columns:230px repeat(7,minmax(40px,1fr))}
-body.centro-mando .semana .agenda-identidad{min-height:64px}
 body.centro-mando .agenda-meta{display:flex;gap:5px;align-items:center;flex-wrap:wrap;font-size:10px;grid-column:2}
 body.centro-mando .agenda-meta>span:first-child{color:var(--muted)}
 .agenda-prioridad{display:inline-block;border:1px solid currentColor;border-radius:12px;padding:1px 6px;font-size:10px;font-weight:700}
@@ -70,3 +68,28 @@ body.claro .prioridad-alta{color:#805000}body.claro .prioridad-urgente{color:#b5
 body.centro-mando #cronograma .agenda-observacion{white-space:normal;max-width:300px;color:var(--muted)}
 body.centro-mando #cronograma table{min-width:850px}body.centro-mando .agenda-filtros select{max-width:180px}body.centro-mando .agenda-fechas{font-variant-numeric:tabular-nums}
 @media(max-width:600px){.evento-ficha{grid-template-columns:110px minmax(0,1fr)}body.centro-mando .agenda-filtros select{flex:1;min-width:130px;max-width:100%}}
+/* Calendario compacto: dos líneas y tipo de actividad, detalle bajo demanda. */
+body.centro-mando #calendario .semana{grid-template-columns:180px repeat(7,minmax(24px,1fr));margin-bottom:3px}
+body.centro-mando #calendario .agenda-identidad{display:grid;grid-template-columns:12px minmax(0,1fr);gap:0 4px;height:36px;min-height:36px;padding:2px 4px;align-content:center;min-width:0}
+body.centro-mando #calendario .agenda-identidad>small{grid-column:2;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9px;line-height:13px}
+body.centro-mando #calendario .agenda-cliente{display:flex;align-items:center;gap:4px;min-width:0;white-space:nowrap;line-height:16px}
+body.centro-mando #calendario .agenda-cliente>button{font-size:11px;font-weight:700;text-align:left;background:transparent;border:0;padding:0;min-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.agenda-tipo{font-size:9px;font-weight:600;line-height:14px;border-radius:4px;padding:0 4px;flex-shrink:0;border:1px solid transparent}
+.tipo-ciclico{color:#2260b8;background:#2260b810}.tipo-emergente{color:#9a5100;background:#fff0d6;border-color:#e7af51}.tipo-wtw{color:#6941a6;background:#f0e8ff;border-color:#bba3df}.tipo-slotting,.tipo-tarea{color:var(--muted);background:var(--field)}
+body:not(.claro) .tipo-ciclico{color:#91b9ff}body:not(.claro) .tipo-emergente{color:#ffd18c;background:#64400f}body:not(.claro) .tipo-wtw{color:#e0cfff;background:#483268}
+body.centro-mando #calendario .semana-cabecera{position:sticky;top:0;z-index:4;background:var(--panel);margin-bottom:4px}
+body.centro-mando #calendario .dia-actual,body.centro-mando #calendario .matriz-hoy{background:#1c58d7;color:#fff;font-weight:700;box-shadow:inset 0 -2px #8cb4ff}
+body.centro-mando #calendario .matriz-anual .matriz-fila:has(.matriz-barra){min-height:36px;height:36px}
+body.centro-mando #calendario .matriz-anual{--identidad-agenda:180px;width:calc(var(--identidad-agenda) + var(--dias)*16px)}
+body.centro-mando #calendario .matriz-anual.matriz-mensual{width:100%;min-width:0}
+body.centro-mando #calendario .matriz-fila{grid-template-columns:var(--identidad-agenda) minmax(0,1fr)}
+body.centro-mando #calendario .matriz-barra{height:18px;padding:1px 0;font-size:9px}
+.pista-con-hoy{position:relative}.pista-con-hoy:after{content:'';position:absolute;left:var(--hoy-x);width:var(--hoy-ancho);top:0;bottom:0;pointer-events:none;background:#1c58d710;border-left:2px solid #1c58d7;border-right:1px solid #1c58d744;z-index:1;box-sizing:border-box}
+body.centro-mando #agenda-filtros-extra{position:relative;margin:0;padding:0;border:0;flex-shrink:0}
+#agenda-filtros-extra summary{font-size:11px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--field)}
+#agenda-filtros-extra .agenda-filtros-opciones{position:absolute;right:0;top:100%;width:230px;max-width:80vw;padding:10px;display:grid;gap:7px;background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 22px #0003;border-radius:7px;z-index:8}
+body.centro-mando #agenda-filtros-extra select{width:100%;max-width:none}
+@media(max-width:600px){body.centro-mando #calendario .semana{grid-template-columns:140px repeat(7,minmax(20px,1fr))}body.centro-mando #calendario .matriz-anual{--identidad-agenda:140px}body.centro-mando #calendario .matriz-dias{font-size:8px}body.centro-mando #calendario .agenda-tipo{padding:0 2px;font-size:8px}}
+body.centro-mando #calendario .matriz-mensual>.matriz-fila:first-child{position:sticky;top:0;z-index:4;background:var(--panel)}
+body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position:static;z-index:auto}
+@media(max-width:600px){body.centro-mando #calendario .matriz-anual.matriz-mensual{min-width:calc(var(--identidad-agenda) + var(--dias)*14px)}}
