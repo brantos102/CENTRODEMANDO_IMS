@@ -12,7 +12,7 @@ export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a
 export function fecha(x){exigir(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>='1900-01-01'&&x<='2199-12-31'&&!isNaN(Date.parse(x+'T12:00:00Z'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x);return x;}
 export const diaEcuador=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 export const sumarDias=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
-export function finalEvento(e){const fin=sumarDias(e.fecha_inicio,Math.max(1,Number(e.duracion)||1)-1);return e.fecha_fin&&e.fecha_fin>fin?e.fecha_fin:fin;}
+export function finalEvento(e){const fin=sumarDias(e.fecha_inicio,Math.max(1,Number(e.duracion)||1)-1);return e.fecha_fin&&e.fecha_fin>=e.fecha_inicio?e.fecha_fin:fin;}
 export function evento(s){
  const r={sede:s.sede,cliente:texto(s.cliente,255,true),titulo:texto(s.titulo,500,true),categoria:texto(s.categoria??'Inventario Cíclico'),frecuencia:texto(s.frecuencia??'MENSUAL',100),prioridad:texto(s.prioridad??'Media',30),observacion:texto(s.observacion??'',8000),fecha_inicio:fecha(s.fechaInicio),fecha_fin:s.fechaFin?fecha(s.fechaFin):null,duracion:Number(s.duracion??1),responsable_id:s.responsableId?uuid(s.responsableId):null,responsable_nombre:texto(s.responsableNombre??'')};
  exigir(['UIO','GYE'].includes(r.sede)&&Number.isInteger(r.duracion)&&r.duracion>=1&&r.duracion<=3660&&['Baja','Media','Alta','Urgente'].includes(r.prioridad));exigir(!r.fecha_fin||r.fecha_fin>=r.fecha_inicio);return r;
