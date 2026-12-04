@@ -40,6 +40,7 @@ const FILES={
   '/centro':['centro.html','text/html; charset=utf-8'],
   '/crear':['crear.html','text/html; charset=utf-8'],
   '/assets/centro.css':['centro.css','text/css; charset=utf-8'],
+  '/assets/reportes-clientes.mjs':['reportes-clientes.mjs','text/javascript; charset=utf-8'],
   '/assets/centro.mjs':['centro.mjs','text/javascript; charset=utf-8'],
   '/assets/crear.mjs':['crear.mjs','text/javascript; charset=utf-8'],
   '/assets/tablas.mjs':['tablas.mjs','text/javascript; charset=utf-8'],

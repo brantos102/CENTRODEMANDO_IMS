@@ -35,3 +35,11 @@ test('un destino manual con el nombre de la hoja IMS no se sobrescribe; tampoco 
 test('Calendar conserva fechas y recordatorios sin duplicar eventos ni enviar invitaciones de terceros',async()=>{
  const {sincronizarEventoGoogle}=await import('../src/centro/conectores.mjs'),llamadas=[],fetchImpl=async(url,o={})=>{llamadas.push({url,method:o.method,body:o.body instanceof URLSearchParams?null:o.body?JSON.parse(o.body):null});return new Response(JSON.stringify(url.includes('/token')?{access_token:'TOKEN_SINTETICO'}:o.method==='POST'?{id:'ims123'}:{}),{status:url.includes('/events/ims')&&!o.method?404:200});};await sincronizarEventoGoogle({clienteId:'id',clienteSecreto:'SECRETO_SINTETICO',refreshToken:'REFRESH_SINTETICO',calendario:'primary'},{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',cliente:'BELIA',titulo:'Conteo',fecha_inicio:'2026-11-19',duracion:2,estado:'Pendiente',responsable_nombre:'Líder'},fetchImpl);const envio=llamadas.find(x=>x.url.includes('sendUpdates=none'));assert.equal(envio.body.start.date,'2026-11-19');assert.equal(envio.body.end.date,'2026-11-21');assert.equal(envio.body.reminders.overrides[0].minutes,1440);assert.equal(envio.body.attendees,undefined);assert.ok(!JSON.stringify(envio.body).includes('SECRETO_SINTETICO'));
 });
+
+test('hoja vacía publica cabecera con rango filtrable y nota de trazabilidad, conserva hoja original',async()=>{
+ const f=googleFake(),c=await clienteReportesGoogle(config,{fetchImpl:f.fetchImpl,destinos:[]}),[r]=await c.historial();
+ const corte='2026-12-04T10:00:00Z';await c.publicar(r,'cliente',[Array(30).fill('CABECERA')],'trabajo',{hoja:'IMS_EN_PROCESO',consolidadoEn:corte});
+ const commit=f.llamadas.find(x=>x.body?.requests?.some(r=>r.copyPaste)).body.requests;
+ assert.equal(commit.find(r=>r.setBasicFilter).setBasicFilter.filter.range.endRowIndex,2);
+ assert.ok(commit.some(r=>r.updateCells?.rows[0].values[0].note.includes(corte)));
+});

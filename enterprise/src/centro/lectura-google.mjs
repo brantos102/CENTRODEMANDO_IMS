@@ -24,7 +24,7 @@ export function esperaReintentoGoogle(respuesta,intento,ahora=Date.now()){
  return respuesta.status===429?[15000,30000,60000][intento]:[1000,2000,4000][intento];
 }
 export async function respuestaLecturaGoogle(url,opciones,{fetchImpl=fetch,regular=ritmoCompartido,esperar=dormir,ahora=Date.now,hasta=Infinity}={}){
- if(opciones.method!=='GET'||!/^https:\/\/sheets\.googleapis\.com\/v4\/spreadsheets\/[A-Za-z0-9_-]{20,120}\?/.test(url))throw new ErrorConteo('GOOGLE_LECTURA_NO_AUTORIZADA','Destino de lectura no autorizado.');
+ if(opciones.method!=='GET'||!/^https:\/\/sheets\.googleapis\.com\/v4\/spreadsheets\/[A-Za-z0-9_-]{20,120}(?:\?|\/values\/)/.test(url))throw new ErrorConteo('GOOGLE_LECTURA_NO_AUTORIZADA','Destino de lectura no autorizado.');
  for(let intento=0;intento<4;intento++){
   await regular();
   if(ahora()>=hasta)throw new ErrorConteo('GOOGLE_LECTURA_EXPIRADA','Se agotó el tiempo de la lectura. Prepara una revisión nueva; los archivos no confirmados permanecen pendientes.');
