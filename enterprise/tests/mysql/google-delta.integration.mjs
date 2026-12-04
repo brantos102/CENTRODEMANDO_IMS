@@ -215,7 +215,7 @@ test('entrega automática con diferencias conserva las capturas locales y no rel
  const [[inv]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(inv.estado,'ENTREGADO');
 });
 
-test('cliente nuevo de fuente autorizada se incorpora con su nombre exacto sin confundir HYCITE con HYCITE2',async t=>{
+test('cliente nuevo no incluido en equivalencias conserva su nombre exacto',async t=>{
  const f=await fixtureCentro(pool,t,{apiPool:runtime});await conector(f);const nombre='HYCITE2_'+randomUUID(),g=grupo('fuente_nueva_'+randomUUID().replaceAll('-',''),'261202_HYCITE_'+randomUUID(),[{c1:'0'},{c1:'81'}]);g.lineas.forEach(l=>l.cliente=nombre);
  const p=await plan(f,g);assert.equal(p.grupos[0].aplicable,true);assert.equal((await pool.execute('SELECT id FROM ims_op_cliente WHERE nombre=?',[nombre]))[0].length,0);
  const req={planId:p.planId,grupos:[g.id],operacionId:randomUUID(),automatico:true},r=await aplicarDeltaGoogle(runtime,{actorId:f.actor},clave,req);assert.equal(r.inventariosNuevos,1);
@@ -227,4 +227,11 @@ test('entrega directa con pendientes y reapertura motivada prevalecen sobre el e
  const r=await ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',legadoCentro:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada:String(n.version),estado:'ENTREGADO',fechaEntrega:'2026-12-03',confirmarIncompleto:true,justificacionEntrega:'Entrega operativa con novedades administrativas'}});assert.equal(r.estado,'ENTREGADO');
  await ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',legadoCentro:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada:r.version,estado:'EN_PROCESO',motivo:'Revisión posterior decidida por el líder'}});
  f.g.estadoOrigen='Entregado';f.g.fechaFin='2026-12-03';const planificado=await plan(f,f.g);await aplicarDeltaGoogle(runtime,p,clave,{planId:planificado.planId,grupos:[f.g.id],operacionId:randomUUID()});const [[actual]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(actual.estado,'EN_PROCESO');const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[0].id]);assert.equal(l.conteo_1,null);
+});
+
+test('fuente HYCITE2 nueva usa HYCITE sin duplicar catálogo ni modificar clientes previos',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime});await conector(f);let [[cli]]=await pool.execute("SELECT id FROM ims_op_cliente WHERE nombre='HYCITE'");if(!cli){cli={id:randomUUID()};await pool.execute('INSERT INTO ims_op_cliente VALUES (?,?)',[cli.id,'HYCITE']);}
+ const g=grupo('google_alias_'+randomUUID().replaceAll('-',''),'261204_HYCITE_'+randomUUID(),[{c1:'0'}]);g.lineas.forEach(l=>l.cliente='HYCITE2');const pl=await plan(f,g);assert.equal(pl.grupos[0].aplicable,true);
+ const r=await aplicarDeltaGoogle(runtime,{actorId:f.actor},clave,{planId:pl.planId,grupos:[g.id],operacionId:randomUUID()});const [cs]=await pool.execute('SELECT cliente_id FROM ims_op_inventario_cliente WHERE inventario_id=?',[r.gruposAplicados[0].inventarioId]);assert.deepEqual(cs.map(c=>c.cliente_id),[cli.id]);
+ const nuevoPlan=await plan(f,g);assert.equal(nuevoPlan.grupos[0].conflictos,0);
 });

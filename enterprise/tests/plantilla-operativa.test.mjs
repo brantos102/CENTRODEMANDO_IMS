@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {copiarPlantillaOperativa,PLANTILLA_UIO} from '../src/centro/plantilla-operativa.mjs';
+import {nombreCliente,mismosClientes,candidatosCliente} from '../src/centro/clientes-identidad.mjs';
+test('la equivalencia HYCITE prefiere el catálogo canónico sin ocultar identidades ambiguas',()=>{
+ const clientes=[{id:'1',nombre:'HYCITE2'},{id:'2',nombre:'HYCITE'},{id:'3',nombre:'SG'},{id:'4',nombre:'SG'}];
+ assert.deepEqual(candidatosCliente(clientes,'HYCITE2').map(c=>c.id),['2']);
+ assert.equal(candidatosCliente(clientes,'SG').length,2);
+ assert.equal(candidatosCliente([...clientes,{id:'5',nombre:'HYCITE'}],'HYCITE').length,2);
+});
+test('HYCITE2 es alias comercial explícito; otros clientes no se fusionan',()=>{assert.equal(nombreCliente('hycite2'),'HYCITE');assert.ok(mismosClientes('HYCITE','HYCITE2'));assert.ok(!mismosClientes('HYCITEMKT','HYCITE'));});
+test('copia archivo completo una sola vez, conserva R:U y registra el panel sin duplicarlo',async()=>{
+ let reserva=null,panel=false;const calls=[],file='archivo_copia_operativa_sintetica_12345';
+ const pool={async execute(sql,p){if(sql.startsWith('SELECT'))return [[...(reserva?[reserva]:[])]];if(sql.startsWith('INSERT INTO ims_cm_drive_objeto'))reserva={drive_id:p[2],estado:'PENDIENTE'};if(sql.startsWith('UPDATE ims_cm_drive_objeto SET drive_id'))reserva.drive_id=p[0];if(sql.includes("estado='SUBIDO'"))reserva.estado='SUBIDO';return [{affectedRows:1}];}};
+ const json=async(url,o)=>{const body=o.body?JSON.parse(o.body):null;calls.push({url,body});if(url.includes('/copy?')){assert.ok(url.includes(PLANTILLA_UIO));return {id:file};}if(url.includes('drive/v3/files/'))return {appProperties:{imsInventario:'demo'}};if(url.includes('ranges=')&&url.includes('PLANILLA')){const c=Array.from({length:30},()=>({})),f=Array.from({length:30},()=>({}));for(const [i,n]of [[2,'ID'],[4,'CLIENTE'],[6,'PRODUCTO'],[14,'POSICION'],[16,'DEPOT']])c[i]={formattedValue:n};for(const i of [17,18,19])f[i]={userEnteredValue:{formulaValue:'=1'}};return {sheets:[{data:[{rowData:[{values:c},{values:f}]}]}]};}if(url.includes('ranges='))return {sheets:[{properties:{sheetId:9,title:'PANEL DE CONTROL'},data:[{rowData:[{values:[{formattedValue:'CLIENTE'}]},...(panel?[{values:[{},{},{formattedValue:file}]}]:[])]}]}]};if(url.includes(':batchUpdate')){if(body.requests.some(r=>r.appendCells))panel=true;return {};}return {sheets:[{properties:{sheetId:1,title:'PLANILLA DE CONTEO FISICO',gridProperties:{rowCount:20}}}]};};
+ const row=Array(30).fill('');row[4]='HYCITE2';row[6]='000123';row[16]={numero:'165'};
+ const args=[pool,{cuenta:'test@example.invalid',plantillasInventario:true,reportesSheets:true},'demo',{sede:'UIO',codigo_operativo:'261204_HYCITE',estado:'EN_PROCESO'},[{}, {filas:[Array(30).fill('cab'),row,row]}],json,'token-sintetico'];
+ const a=await copiarPlantillaOperativa(...args),b=await copiarPlantillaOperativa(...args);assert.ok(a.registradoEnPanel);assert.equal(a.url,b.url);assert.equal(calls.filter(c=>c.url.includes('/copy?')).length,1);assert.equal(calls.flatMap(c=>c.body?.requests||[]).filter(r=>r.appendCells).length,1);
+ for(const req of calls.flatMap(c=>c.body?.requests||[]).filter(r=>r.updateCells)){assert.ok(req.updateCells.range.endColumnIndex<=17||req.updateCells.range.startColumnIndex>=21);}
+});
+
+test('indicadores del panel conservan fórmulas y no escriben estados ni cantidades',async()=>{
+ const {actualizarMetricasPanel}=await import('../src/centro/plantilla-operativa.mjs'),calls=[],archivo='archivo_origen_sintetico_metricas_123456';
+ const pool={async execute(){return [[{archivo,resultado:{kpis:{efectividadUnidades:'99.5',efectividadRef:'90',efectividadPos:'100'}}}]];}};
+ const values=Array.from({length:16},()=>({}));values[2]={formattedValue:archivo};values[13]={userEnteredValue:{formulaValue:'=SUM(1,2)'}};
+ const fetchImpl=async(url,o)=>{if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'test'})};if(o.method==='GET')return {ok:true,json:async()=>({sheets:[{properties:{title:'PANEL DE CONTROL',sheetId:7},data:[{rowData:[{values:[]},{values}]}]}]})};calls.push(JSON.parse(o.body));return {ok:true,json:async()=>({})};};
+ const r=await actualizarMetricasPanel(pool,{reportesSheets:true},{fetchImpl});assert.equal(r.celdasConfirmadas,2);assert.equal(r.formulasConservadas,1);assert.deepEqual(calls[0].requests.map(r=>r.updateCells.range.startColumnIndex),[12,14]);
+});

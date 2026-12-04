@@ -1,3 +1,4 @@
+import {candidatosCliente} from './clientes-identidad.mjs';
 import {guardarCorteReporte,leerCorteReporte,marcarPublicacionReporte} from './reportes-almacen.mjs';
 import {INV} from '../migracion/modelo.mjs';
 import {DESTINOS_REPORTES,destinoReporte} from './destinos-reportes.mjs';
@@ -105,7 +106,7 @@ export async function publicarReportesClientes(pool,p,clave,trabajoId,{fetchImpl
  const config=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),lector=await clienteReportesGoogle(config,{fetchImpl,soloLectura:!config.reportesSheets});
  const rs=await lector.historial(),salida=[],incidencias=[...rs.incidencias],consolidados=[];
  for(const r of rs){let c,etapa='LECTURA';try{
-  const candidatos=datos.filter(c=>normal(c.nombre)===normal(r.cliente));exigir(candidatos.length===1,'GOOGLE_REPORTE_NO_IDENTIFICADO');c=candidatos[0];
+  const candidatos=candidatosCliente(datos,r.cliente);exigir(candidatos.length===1,'GOOGLE_REPORTE_NO_IDENTIFICADO');c=candidatos[0];
   // Renovar autorización por cliente evita que un lote largo agote la sesión del primero.
   const cliente=await clienteReportesGoogle(config,{fetchImpl,destinos:rs,soloLectura:!config.reportesSheets});
   const original=await cliente.original(r),entregados=await datosReporteCliente(pool,p,c.id,{sede:'UIO',anio:'TODOS'}),proceso=await datosReporteCliente(pool,p,c.id,{sede:'UIO',anio:'TODOS',estado:'EN_CURSO'});
@@ -121,7 +122,7 @@ export async function publicarReportesClientes(pool,p,clave,trabajoId,{fetchImpl
    exigir(config.reportesSheets===true,'ESCRITURA_NO_AUTORIZADA','La copia IMS está disponible. Autoriza Sheets para publicarla.');
    exigir(hash(await obtenerConector(pool,'GOOGLE_CALENDAR',clave))===hash(config),'VERSION_DESACTUALIZADA');
    const resultado=await cliente.publicar(r,c.id,tabla,trabajoId,{hoja,consolidadoEn:corte.consolidadoEn,fuenteConsultadaEn:original.consultadoEn});
-   const m=await marcarPublicacionReporte(pool,p,c.id,estado,corte.firma,resultado);salida.push({...resultado,consolidadoEn:corte.consolidadoEn,confirmadoEn:m.publicacion.confirmadoEn});
+   const m=await marcarPublicacionReporte(pool,p,c.id,estado,corte.firma,resultado);salida.push({...resultado,inventarios:estado==='ENTREGADO'?entregados.inventarios:proceso.inventarios,consolidadoEn:corte.consolidadoEn,confirmadoEn:m.publicacion.confirmadoEn});
   }catch(e){const i=incidenciaReporte(e,r.cliente,'PUBLICACION',hoja);incidencias.push(i);await marcarPublicacionReporte(pool,p,c.id,estado,corte.firma,i);}}
  }catch(e){incidencias.push(incidenciaReporte(e,r.cliente,etapa));}}
  return {reportes:salida,consolidados,incidencias,hoja:TITULO,hojaEnProceso:'IMS_EN_PROCESO',programacion:'18:00 America/Guayaquil',hojasOriginalesConservadas:true};

@@ -17,6 +17,19 @@ import {consultarCierreOperativo} from '../../src/centro/cierre-operativo.mjs';
 import {readFile} from 'node:fs/promises';
 if(process.env.IMS_MYSQL_PRUEBAS!=='1'||!/^centromando_ims_pruebas(?:_[a-z0-9]+)?$/.test(process.env.MYSQL_DATABASE||''))throw Error('Solo datos sintéticos.');
 let pool,root,runtime;
+test('programación de plantilla encola una copia por inventario autorizado y deja errores para revisión',async t=>{
+ const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),otro=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});
+ const ajeno=await crearDesdeCentro({pool:runtime,principal:{actorId:otro.actor},solicitud:otro.solicitud});
+ const clave='c'.repeat(64),cuenta='plantilla@sintetico.invalid';
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({cuenta,plantillasInventario:true,reportesSheets:true},clave),f.actor]);
+ t.after(()=>pool.execute("DELETE FROM ims_cm_conector WHERE tipo='GOOGLE_CALENDAR'"));
+ const programar=()=>programarServiciosCentro(runtime,{clave,actorId:f.actor,hoy:'2026-12-04',hora:'09:00'});
+ await programar();await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR' WHERE actor_id=? AND tipo='PLANILLA_GOOGLE'",[f.actor]);await programar();
+ const [jobs]=await pool.execute("SELECT parametros FROM ims_cm_trabajo WHERE actor_id=? AND tipo='PLANILLA_GOOGLE'",[f.actor]);
+ assert.equal(jobs.length,1);const s=JSON.parse(jobs[0].parametros);assert.equal(s.inventarioId,r.inventarioId);assert.notEqual(s.inventarioId,ajeno.inventarioId);assert.equal(s.plantillaOperativa,true);
+});
 test('validación recupera la lectura propia y sus incorporaciones sin Google; respeta sede, rol y vencimiento',async t=>{
  const f=await fixtureCentro(pool,t,{apiPool:runtime}),otro=await fixtureCentro(pool,t,{apiPool:runtime}),id=randomUUID(),grupo='a'.repeat(64),r={planId:id,creadoEn:new Date().toISOString(),grupos:[{sede:'UIO',grupoId:grupo,codigo:'LECTURA_PROPIA'}],incidencias:[],config:{token:'NO_PUBLICAR_CONFIG'}};
  await pool.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,estado,parametros,resultado) VALUES (?,?,'GOOGLE_DELTA','COMPLETO','{}',?)",[id,f.actor,JSON.stringify(r)]);
@@ -561,6 +574,16 @@ test('asignación responsable conserva estado entregado y conteos, y rechaza ope
 
 test('PDF imprime la planilla con conteos y XLSX conserva cuatro hojas con fórmulas y formatos de cantidad',async t=>{
  const {pdfInventarioCompleto}=await import('../../src/centro/pdf.mjs'),{writeFile}=await import('node:fs/promises'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});const pdf=await pdfInventarioCompleto(runtime,p,r.inventarioId);assert.equal(pdf.subarray(0,4).toString(),'%PDF');assert.ok(pdf.length>2000);const excel=await reporteInventario(runtime,p,r.inventarioId,'excel');if(process.env.IMS_ARTEFACTOS){await writeFile(process.env.IMS_ARTEFACTOS+'/planilla-operativa-sintetica.pdf',pdf);await writeFile(process.env.IMS_ARTEFACTOS+'/planilla-operativa-sintetica.xlsx',excel.contenido);}
+});
+
+test('seguimiento con versión, auditoría por estado y filtros del análisis conservan capturas',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),id=r.inventarioId;
+ const a=await mutarCentro({pool:runtime,principal:p,tipo:'observacion-inventario',solicitud:{operacionId:randomUUID(),inventarioId:id,version:'',observacion:'Pendiente revisar ingreso administrativo',responsable:'Equipo administrativo'}});
+ await assert.rejects(mutarCentro({pool:runtime,principal:p,tipo:'observacion-inventario',solicitud:{operacionId:randomUUID(),inventarioId:id,version:'',observacion:'Otro cambio concurrente pendiente',responsable:'Otro líder'}}),e=>e.codigo==='VERSION_DESACTUALIZADA');
+ const audit=await consultarCentro(runtime,p,'auditoria-inventarios');assert.equal(audit.inventarios.find(i=>i.id===id).consolidacion,'FUERA_POR_ESTADO');assert.equal(audit.inventarios.find(i=>i.id===id).observacion.version,a.version);
+ const login=await f.login();for(const [resultado,cantidad]of [['PENDIENTE',1],['SOBRANTE',0],['CORRECTO',0]]){const d=await f.req('/api/operacion/inventarios/'+id+'/analisis?resultado='+resultado,{cookie:login.cookie});assert.equal(d.response.status,200);assert.equal(d.data.resultados.length,cantidad);assert.equal(d.data.coincidencias,cantidad);}
+ const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE inventario_id=?',[id]);assert.equal(l.conteo_1,null);
+ const k=await consultarCentro(runtime,p,'analitica');assert.ok(k.clientes.some(c=>c.cliente==='BELIA'&&c.estado==='EN_PROCESO'&&c.resultados.PENDIENTE>0));
 });
 
 test('corte de cliente persiste antes de publicar, filtra todas las páginas y aplica permisos vigentes a XLSX y PDF',async t=>{

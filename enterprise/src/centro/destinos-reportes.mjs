@@ -11,4 +11,4 @@ export const DESTINOS_REPORTES = Object.freeze([
  ['MULTIVAC','1Kcv39eEOLtG5z0zqvTwB8Fm0RMB5hyYfEo5_AvZ8aWE'],
  ['LYNX','1xCK-u2uabpTmfwCWY62YDIZIG5U9Kwc1CNChOAkaxg4']
 ].map(([cliente,archivo])=>Object.freeze({cliente,archivo})));
-export const destinoReporte = nombre => DESTINOS_REPORTES.find(r=>normal(r.cliente)===normal(nombre));
+export const destinoReporte = nombre => DESTINOS_REPORTES.find(r=>normal(r.cliente)===(normal(nombre)==='HYCITE2'?'HYCITE':normal(nombre)));

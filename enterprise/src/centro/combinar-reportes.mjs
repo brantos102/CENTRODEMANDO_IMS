@@ -1,3 +1,4 @@
+import {mismosClientes} from './clientes-identidad.mjs';
 import {exigir,normal} from './dominio.mjs';
 import {INV,normalizar} from '../migracion/modelo.mjs';
 import {cantidadExportable} from '../../public/cantidades.mjs';
@@ -12,7 +13,7 @@ export function interpretarReporteOriginal(rows, cliente) {
   const out=Array.from({length:30},(_,i)=>texto(r[i]));
   exigir(out[2]&&out[6],'GOOGLE_FILA_INCOMPLETA','Hay una fila sin inventario o producto.');
   // La pertenencia viene del archivo registrado; una celda vacía se conserva vacía.
-  exigir(!out[4]||normal(out[4])===normal(cliente),'GOOGLE_CLIENTE_DISTINTO','La fuente contiene un cliente distinto. Revisa la equivalencia antes de consolidar.');
+  exigir(!out[4]||mismosClientes(out[4],cliente),'GOOGLE_CLIENTE_DISTINTO','La fuente contiene un cliente distinto. Revisa la equivalencia antes de consolidar.');
   for(const i of [0,1]){const v=r[i]?.effectiveValue?.numberValue;if(v!==undefined){exigir(Number.isFinite(v)&&v>0&&v<110000,'GOOGLE_FECHA_INVALIDA');out[i]=new Date(Date.UTC(1899,11,30)+Math.floor(v)*86400000).toISOString().slice(0,10);}}
   exigir((!out[0]&&!out[1])||anioFila(out),'GOOGLE_FECHA_INVALIDA','El reporte tiene una fecha sin año verificable.');
   for(const i of [16,17,18,21,22,23,24]){const v=r[i]?.effectiveValue;if(v?.numberValue!==undefined){exigir(Number.isFinite(v.numberValue)&&Number.isSafeInteger(Math.trunc(v.numberValue)),'GOOGLE_CANTIDAD_INVALIDA','Una cantidad de Google supera la precisión segura.');out[i]=String(v.numberValue);}out[i]=cantidadExportable(out[i]);}

@@ -1,0 +1,64 @@
+import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
+import {normalizar} from '../migracion/modelo.mjs';
+import {randomUUID} from 'node:crypto';
+import {exigir} from './dominio.mjs';
+import {MAESTRO_UIO} from './google-hojas.mjs';
+import {nombreCliente} from './clientes-identidad.mjs';
+export const PLANTILLA_UIO='1Y2VZpr-fy6iuZyfX-96N1r9l3WdZOBfFnEV6Y2BHWog';
+export const SCOPE_PLANTILLAS='https://www.googleapis.com/auth/drive';
+const ID=/^[A-Za-z0-9_-]{20,120}$/;
+const valor=v=>v&&typeof v==='object'&&v.numero!==undefined?{numberValue:Number(v.numero)}:{stringValue:String(v??'')};
+// Solo destinos nuevos identificados por inventario. No reemplaza la plantilla ni sus scripts.
+export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token){
+ exigir(config.plantillasInventario&&config.reportesSheets,'NO_CONFIGURADO','Autoriza Copiar plantilla operativa y escritura Sheets en Conexiones.');exigir(n.sede==='UIO','NO_CONFIGURADO','La plantilla verificada pertenece a UIO. Configura la plantilla de GYE antes de copiarla.');
+ const clave='operativa:'+id,url=id=>'https://docs.google.com/spreadsheets/d/'+id+'/edit',headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+ let [[reserva]]=await pool.execute('SELECT drive_id,estado FROM ims_cm_drive_objeto WHERE cuenta=? AND clave=?',[config.cuenta,clave]);
+ if(!reserva){const marker='pendiente:'+randomUUID();await pool.execute('INSERT INTO ims_cm_drive_objeto(cuenta,clave,drive_id) VALUES (?,?,?)',[config.cuenta,clave,marker]);const copia=await json('https://www.googleapis.com/drive/v3/files/'+PLANTILLA_UIO+'/copy?fields=id',{method:'POST',headers,body:JSON.stringify({name:n.codigo_operativo,appProperties:{imsInventario:id,imsOrigen:'PLANTILLA_UIO'}})});exigir(ID.test(copia.id||''),'GOOGLE_CREACION_PENDIENTE','Google no confirmó la copia. Revisa Drive antes de volver a crear.');await pool.execute('UPDATE ims_cm_drive_objeto SET drive_id=? WHERE cuenta=? AND clave=? AND drive_id=?',[copia.id,config.cuenta,clave,marker]);reserva={drive_id:copia.id,estado:'PENDIENTE'};}
+ exigir(ID.test(reserva.drive_id),'GOOGLE_CREACION_PENDIENTE','Hay una copia sin confirmación. Revisa Drive; no se crea otra para evitar duplicados.');
+ const archivo=reserva.drive_id;
+ const propia=await json('https://www.googleapis.com/drive/v3/files/'+archivo+'?fields=id,appProperties',{method:'GET',headers});exigir(propia.appProperties?.imsInventario===id,'SIN_PERMISO','La copia no está identificada como este inventario.');
+ if(reserva.estado!=='SUBIDO'){
+  const meta=await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+'?fields=sheets.properties',{method:'GET',headers});const hs=meta.sheets?.filter(s=>s.properties.title==='PLANILLA DE CONTEO FISICO');exigir(hs?.length===1,'GOOGLE_FORMATO_INVALIDO','La plantilla no tiene una planilla de conteo única.');const h=hs[0].properties,filas=hojas[1].filas,len=filas.length;exigir(len>1&&len<=10001,'SOLICITUD_INVALIDA','La plantilla requiere stock activo, hasta 10.000 líneas.');
+  const cabecera=await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+'?'+new URLSearchParams({ranges:"'PLANILLA DE CONTEO FISICO'!A1:AD2",includeGridData:'true',fields:'sheets(data(rowData(values)))'}),{method:'GET',headers});const rs=cabecera.sheets?.[0]?.data?.[0]?.rowData||[];
+  for(const [col,nombre]of [[2,'ID'],[4,'CLIENTE'],[6,'PRODUCTO'],[14,'POSICION'],[16,'DEPOT']])exigir(normalizar(rs[0]?.values?.[col]?.formattedValue||'')===nombre,'GOOGLE_CABECERA_DISTINTA','La plantilla cambió sus columnas. Se conserva la copia sin rellenar; revisa con el equipo.');
+  exigir([17,18,19].every(col=>rs[1]?.values?.[col]?.userEnteredValue?.formulaValue),'GOOGLE_FORMULAS_PENDIENTES','La plantilla no tiene fórmulas base R/S/T en la fila 2. Revisa la plantilla antes de rellenar la copia.');
+  const requests=[];if(h.gridProperties.rowCount<len)requests.push({appendDimension:{sheetId:h.sheetId,dimension:'ROWS',length:len-h.gridProperties.rowCount}});
+  if(len>2)requests.push({copyPaste:{source:{sheetId:h.sheetId,startRowIndex:1,endRowIndex:2,startColumnIndex:0,endColumnIndex:30},destination:{sheetId:h.sheetId,startRowIndex:2,endRowIndex:len,startColumnIndex:0,endColumnIndex:30},pasteType:'PASTE_NORMAL'}});
+  // R:U permanecen como fórmulas de la plantilla. Se escriben únicamente datos de entrada.
+  for(let start=1;start<len;start+=250)for(const [a,b]of [[0,17],[21,30]])requests.push({updateCells:{range:{sheetId:h.sheetId,startRowIndex:start,endRowIndex:Math.min(len,start+250),startColumnIndex:a,endColumnIndex:b},rows:filas.slice(start,start+250).map(r=>({values:r.slice(a,b).map(v=>({userEnteredValue:valor(v)}))})),fields:'userEnteredValue'}});
+  if(h.gridProperties.rowCount>len)requests.push({repeatCell:{range:{sheetId:h.sheetId,startRowIndex:len,endRowIndex:h.gridProperties.rowCount,startColumnIndex:0,endColumnIndex:30},cell:{},fields:'userEnteredValue'}});
+  await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests})});
+  await pool.execute("UPDATE ims_cm_drive_objeto SET estado='SUBIDO' WHERE cuenta=? AND clave=? AND drive_id=?",[config.cuenta,clave,archivo]);
+ }
+ await registrarPanelOperativo(json,headers,{id,archivo,n,hojas});
+ await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,fecha_fin,asunto,conflictos) VALUES (?,?,?,?,?,0) ON DUPLICATE KEY UPDATE archivo=VALUES(archivo)',[id,archivo,n.estado==='ENTREGADO'?'Entregado':'En Proceso',n.fecha_entrega||null,'']);
+ return {inventarioId:id,url:url(archivo),plantilla:PLANTILLA_UIO,registradoEnPanel:true,scriptVinculado:'COPIA_DEL_ARCHIVO_COMPLETO',nota:'Los activadores instalables y autorizaciones individuales de Apps Script requieren revisión en la copia; Google no los activa al copiar.'};
+}
+export async function registrarPanelOperativo(json,headers,{archivo,n,hojas}){
+ const base='https://sheets.googleapis.com/v4/spreadsheets/'+MAESTRO_UIO;
+ const read=()=>json(base+'?'+new URLSearchParams({ranges:"'PANEL DE CONTROL'!A1:P10001",includeGridData:'true',fields:'sheets(properties,data(rowData(values)))'}),{method:'GET',headers});
+ const d=await read(),sheet=d.sheets?.[0],rows=sheet?.data?.[0]?.rowData||[],text=c=>String(c?.formattedValue??c?.userEnteredValue?.stringValue??'');
+ exigir(sheet?.properties?.title==='PANEL DE CONTROL'&&text(rows[0]?.values?.[0]).toUpperCase()==='CLIENTE','GOOGLE_PANEL_INVALIDO','No se reconoce el panel operativo. La copia se conserva y el registro queda pendiente.');
+ const matches=rows.slice(1).filter(r=>(r.values||[]).some(c=>text(c)===archivo||String(c.hyperlink||c.userEnteredValue?.formulaValue||'').includes('/d/'+archivo+'/')));exigir(matches.length<=1,'GOOGLE_REFERENCIA_DISCORDANTE','El archivo aparece repetido en el panel.');if(matches.length)return;
+ // Detecta también código ya usado: nunca crea otra fila para un inventario distinto con igual nombre.
+ exigir(!rows.slice(1).some(r=>text(r.values?.[1])===n.codigo_operativo),'CODIGO_EXISTENTE','El código ya figura en el panel; revisa su vínculo.');
+ const clientes=[...new Set(hojas[1].filas.slice(1).map(r=>nombreCliente(r[4])))].join(' · '),estado=n.estado==='ENTREGADO'?'Entregado':n.borrador?'Pendiente':'En Proceso';
+ const fs=hojas[1].filas.slice(1),total=textoDecimal(fs.reduce((sum,r)=>sum+(decimal(r[16]?.numero??r[16])??0n),0n)).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');const cells=[clientes,n.codigo_operativo,archivo,n.fecha_inicio||'',n.fecha_entrega||'',n.sede,estado,'',n.responsable||'',total,new Set(fs.map(r=>r[6])).size,new Set(fs.map(r=>r[14])).size];const values=cells.map(v=>({userEnteredValue:{stringValue:String(v)}}));values[1]={userEnteredValue:{formulaValue:'=HYPERLINK("https://docs.google.com/spreadsheets/d/'+archivo+'/edit","'+n.codigo_operativo.replaceAll('"','""')+'")'}};
+ await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:[{appendCells:{sheetId:sheet.properties.sheetId,rows:[{values}],fields:'userEnteredValue'}}]})});
+ const check=await read();exigir((check.sheets?.[0]?.data?.[0]?.rowData||[]).some(r=>text(r.values?.[2])===archivo),'GOOGLE_PANEL_SIN_CONFIRMAR','No se confirmó el registro en el panel; revisa antes de repetir.');
+}
+
+// Actualiza solo indicadores del panel, sin sustituir estados, fórmulas ni notas de producción.
+export async function actualizarMetricasPanel(pool,config,{fetchImpl=fetch}={}){
+ exigir(config?.reportesSheets,'NO_CONFIGURADO','Autoriza escritura de Sheets para actualizar indicadores del panel.');
+ async function json(url,o){const r=await fetchImpl(url,{...o,redirect:'error',signal:AbortSignal.timeout(45000)});exigir(r.ok,'GOOGLE_PANEL_SIN_CONFIRMAR','Google no confirmó la actualización del panel. Revisa permisos y vuelve a intentarlo.');return r.json();}
+ const t=await json('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:config.clienteId,client_secret:config.clienteSecreto,refresh_token:config.refreshToken})});
+ exigir(typeof t.access_token==='string','GOOGLE_PANEL_SIN_CONFIRMAR','Google no confirmó el acceso.');const base='https://sheets.googleapis.com/v4/spreadsheets/'+MAESTRO_UIO,headers={Authorization:'Bearer '+t.access_token,'Content-Type':'application/json'},q=new URLSearchParams({ranges:"'PANEL DE CONTROL'!A1:P10001",includeGridData:'true',fields:'sheets(properties,data(rowData(values)))'}),d=await json(base+'?'+q,{method:'GET',headers}),h=d.sheets?.[0],rows=h?.data?.[0]?.rowData||[];
+ exigir(h?.properties?.title==='PANEL DE CONTROL','GOOGLE_PANEL_INVALIDO','No se identifica el panel madre.');
+ const [invs]=await pool.execute("SELECT o.archivo,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.sede='UIO' AND i.estado='ENTREGADO'");
+ const publicados=new Map();for(const i of invs){if(publicados.has(i.archivo))publicados.set(i.archivo,null);else publicados.set(i.archivo,typeof i.resultado==='string'?JSON.parse(i.resultado):i.resultado);}
+ const requests=[];let conservadas=0;for(const [ri,row]of rows.entries()){if(!ri)continue;const vs=row.values||[],raw=String(vs[2]?.formattedValue??vs[2]?.userEnteredValue?.stringValue??''),link=String(vs[1]?.hyperlink??vs[1]?.userEnteredValue?.formulaValue??''),archivo=ID.test(raw)?raw:/\/d\/([A-Za-z0-9_-]{20,120})/.exec(link)?.[1],pub=publicados.get(archivo);if(!pub?.kpis)continue;
+ for(const [offset,key]of ['efectividadUnidades','efectividadRef','efectividadPos'].entries()){const col=12+offset,v=pub.kpis[key];if(v==null||vs[col]?.userEnteredValue?.formulaValue){conservadas++;continue;}const value=Number(v)/100;if(!Number.isFinite(value))continue;requests.push({updateCells:{range:{sheetId:h.properties.sheetId,startRowIndex:ri,endRowIndex:ri+1,startColumnIndex:col,endColumnIndex:col+1},rows:[{values:[{userEnteredValue:{numberValue:value},userEnteredFormat:{numberFormat:{type:'PERCENT',pattern:'0.##%'}}}]}],fields:'userEnteredValue,userEnteredFormat.numberFormat'}});}}
+ for(let start=0;start<requests.length;start+=200)await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:requests.slice(start,start+200)})});
+ return {celdasConfirmadas:requests.length,formulasConservadas:conservadas,estadosModificados:false,observacionesOriginalesConservadas:true};
+}
