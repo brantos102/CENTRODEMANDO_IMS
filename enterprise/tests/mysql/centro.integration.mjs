@@ -305,6 +305,37 @@ test('monitor diario distingue cero contado de pendiente y limita inventarios y 
 test('consulta estable por cliente exporta solo entregados y conserva identificadores, ceros y decimales exactos',async t=>{
  const {datosReporteCliente,reporteClienteCSV}=await import('../../src/centro/clientes-reportes.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});assert.equal((await datosReporteCliente(runtime,p,f.cli.id,{anio:'2026'})).filas.length,0);await pool.execute('UPDATE ims_op_linea SET conteo_1=0 WHERE inventario_id=?',[r.inventarioId]);await pool.execute("UPDATE ims_op_inventario SET estado='ENTREGADO' WHERE id=?",[r.inventarioId]);const d=await datosReporteCliente(runtime,p,f.cli.id,{anio:'2026'});assert.equal(d.filas.length,1);assert.equal(d.cabecera.length,30);const csv=await reporteClienteCSV(runtime,p,f.cli.id,{anio:'2026'});assert.match(csv.contenido,/000123/);assert.match(csv.contenido,/"2000\.125"/);assert.match(csv.contenido,/"0"/);assert.equal((await datosReporteCliente(runtime,p,f.cli.id,{anio:'2025'})).filas.length,0);await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO' WHERE actor_id=?",[f.actor]);await assert.rejects(datosReporteCliente(runtime,p,f.cli.id,{anio:'2026'}),e=>e.codigo==='SIN_PERMISO');
 });
+test('reporte consulta el original autorizado, filtra años y abiertos y conserva la fuente sin escribir Google',async t=>{
+ const {INV}=await import('../../src/migracion/modelo.mjs'),llamadas=[];
+ const fila=['2025-01-29','2025-01-29','250129_BELIA','1','BELIA','A','000987',...Array(23).fill('')];fila[16]='165.000000000';
+ const cell=v=>({effectiveValue:{stringValue:String(v)},formattedValue:String(v)});
+ const fetchGoogle=async(url,o={})=>{llamadas.push({url,method:o.method});const u=new URL(url);return new Response(JSON.stringify(u.hostname==='oauth2.googleapis.com'?{access_token:'SINTETICO'}:u.searchParams.has('includeGridData')?{sheets:[{data:[{rowData:[INV,fila].map(r=>({values:r.map(cell)}))}]}]}:{sheets:[{properties:{sheetId:99,title:'Inventarios',gridProperties:{rowCount:2,columnCount:30}}}]}));};
+ const f=await fixtureCentro(pool,t,{apiPool:runtime,fetchGoogle}),p={actorId:f.actor},key='c'.repeat(64);
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({hojasLectura:true,clienteId:'prueba',refreshToken:randomUUID()},key),f.actor]);
+ await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});const auth=await f.login(),ruta='/api/centro/clientes/'+f.cli.id+'/reporte';
+ let r=await f.req(ruta+'?anio=TODOS',auth);assert.equal(r.response.status,200);assert.ok(r.data.fuente.confirmada);assert.ok(r.data.filas.some(x=>x[2]==='250129_BELIA'&&x[16]==='165'));assert.ok(r.data.aniosDisponibles.includes('2025'));
+ r=await f.req(ruta+'?anio=2026&estado=EN_CURSO',auth);assert.equal(r.response.status,200);assert.ok(r.data.inventarios.some(i=>i.codigo===f.solicitud.codigo));assert.ok(!r.data.filas.some(x=>x[2]==='250129_BELIA'));
+ assert.ok(llamadas.filter(x=>x.url.includes('sheets.googleapis')).every(x=>x.method==='GET'));
+ await pool.execute("DELETE FROM ims_cm_acceso WHERE actor_id=? AND sede='UIO'",[f.actor]);r=await f.req(ruta+'?anio=TODOS',auth);assert.equal(r.response.status,200);assert.equal(r.data.fuente,null);assert.equal(r.data.filas.length,0);
+});
+test('consolidación diaria se programa a las 18:00 de Ecuador una sola vez por día',async t=>{
+ const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t),key='c'.repeat(64);
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({cuenta:randomUUID()+'@example.invalid',reportesSheets:true},key),f.actor]);
+ const cfg={clave:key,actorId:f.actor,hoy:'2026-12-03'},numero=async()=>Number((await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='REPORTES_CLIENTES'",[f.actor]))[0][0].n);
+ await programarServiciosCentro(runtime,{...cfg,hora:'17:59'});assert.equal(await numero(),0);
+ await programarServiciosCentro(runtime,{...cfg,hora:'18:00'});await programarServiciosCentro(runtime,{...cfg,hora:'18:01'});assert.equal(await numero(),1);
+ await programarServiciosCentro(runtime,{...cfg,hoy:'2026-12-04',hora:'18:00'});assert.equal(await numero(),2);
+ const [[cortes]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='CONSOLIDADO_PROCESO'",[f.actor]);assert.equal(Number(cortes.n),2);
+});
+test('corte general reúne abiertos sin cambiarlos y revalida permisos al descargar',async t=>{
+ const {consolidadoEnProceso}=await import('../../src/centro/consolidado-proceso.mjs'),{solicitarTrabajo,descargarTrabajo}=await import('../../src/centro/trabajos.mjs');
+ const f=await fixtureCentro(pool,t),p={actorId:f.actor},abierto=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),cerrado=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,operacionId:randomUUID(),codigo:'131126_CERRADO_'+randomUUID()}});
+ await pool.execute("UPDATE ims_op_inventario SET estado='ENTREGADO' WHERE id=?",[cerrado.inventarioId]);
+ const j=await solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'CONSOLIDADO_PROCESO'}),r=await consolidadoEnProceso(runtime,p,j.trabajoId);
+ assert.ok(r.inventarios.includes(abierto.inventarioId));assert.ok(!r.inventarios.includes(cerrado.inventarioId));assert.equal(r.datosInventarioModificados,false);
+ await pool.execute("UPDATE ims_cm_trabajo SET estado='COMPLETO',resultado=? WHERE id=?",[JSON.stringify(r),j.trabajoId]);assert.ok((await descargarTrabajo(runtime,p,j.trabajoId)).length>0);
+ await pool.execute('DELETE FROM ims_nat_perfil WHERE actor_id=? AND inventario_id=?',[f.actor,abierto.inventarioId]);await pool.execute('DELETE FROM ims_op_permiso WHERE actor_id=? AND inventario_id=?',[f.actor,abierto.inventarioId]);await assert.rejects(descargarTrabajo(runtime,p,j.trabajoId),e=>e.codigo==='SIN_PERMISO');
+});
 test('agenda automática confirma tarea con el evento sin duplicar reintentos y el trabajador conserva su id',async t=>{
  const f=await fixtureCentro(pool,t),p={actorId:f.actor},key='c'.repeat(64),cfg={cuenta:'agenda@sintetico.invalid',calendario:'primary',sincronizarAgenda:true};await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar(cfg,key),f.actor]);const s={operacionId:randomUUID(),sede:'UIO',cliente:'BELIA',titulo:'Agenda automática',fechaInicio:'2026-11-18'},r=await mutarCentro({pool:runtime,principal:p,claveCentro:key,tipo:'evento',solicitud:s});await mutarCentro({pool:runtime,principal:p,claveCentro:key,tipo:'evento',solicitud:s});const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='CALENDARIO_CAMBIO' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.eventoId'))=?",[r.eventoId]);assert.equal(Number(n.n),1);const {iniciarTrabajadorCentro}=await import('../../src/centro/trabajos.mjs'),enviados=[],w=iniciarTrabajadorCentro({pool:runtime,clave:key,intervalo:99999999,google:async(cfg,e)=>{enviados.push(e.id);return {sincronizado:true};}});try{for(let i=0;i<10&&!enviados.includes(r.eventoId);i++)await w.ejecutar();assert.ok(enviados.includes(r.eventoId));}finally{await w.cerrar();}
 });

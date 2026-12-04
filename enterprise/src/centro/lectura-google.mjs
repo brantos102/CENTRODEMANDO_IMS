@@ -13,7 +13,7 @@ export function crearRitmoLecturaGoogle({ahora=Date.now,esperar=dormir}={}){
   finally{liberar();}
  };
 }
-const ritmoCompartido=crearRitmoLecturaGoogle();
+export const ritmoCompartido=crearRitmoLecturaGoogle();
 
 /** Retry-After se respeta si cabe en el presupuesto. No se recorta para volver
  * a consultar antes de lo que indicó Google. */
