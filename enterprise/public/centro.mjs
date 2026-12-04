@@ -1,3 +1,4 @@
+import {instalarReportesClientes} from './reportes-clientes.mjs';
 import {icono} from './iconos.mjs';
 import {instalarAdministracionUI} from './administracion-ui.mjs';
 import {crearRevisionGoogleUI} from './revision-google.mjs';
@@ -191,32 +192,7 @@ $('monitor-buscar').oninput=monitor;$('monitor-mios').onclick=()=>{soloMiEquipo=
 const refrescoMonitor=setInterval(async()=>{if(document.hidden||vista!=='dashboard'||!estado.sesion||!ctx||actualizandoMonitor||document.querySelector('dialog[open]')||document.activeElement?.matches('input,select,textarea'))return;actualizandoMonitor=true;try{await actualizar();}catch{$('monitor-red').textContent='Actualización pendiente';}finally{actualizandoMonitor=false;}},15000);window.addEventListener('pagehide',()=>clearInterval(refrescoMonitor),{once:true});
 
 $('usuarios-buscar').oninput=()=>void usuarios().catch(fallo);$('usuarios-estado').onchange=()=>void usuarios().catch(fallo);
-let seqReporte=0;
-async function cargarReporteCliente(){
- const seq=++seqReporte;if(!ctx?.perfil.permisos.exportar)return;
- const qs=new URL(location.href).searchParams,id=$('reporte-cliente').value||qs.get('cliente');
- if(!$('reporte-cliente').options.length){opciones($('reporte-cliente'),ctx.clientes);if(id&&ctx.clientes.some(c=>c.id===id))$('reporte-cliente').value=id;}
- if(!$('reporte-anio').dataset.iniciado){const actual=Number(hoy().slice(0,4));for(let n=actual;n>=actual-5;n--)$('reporte-anio').append(new Option(String(n),String(n)));const solicitado=qs.get('anio');if(solicitado&&/^20\d\d$/.test(solicitado)){if(![...$('reporte-anio').options].some(o=>o.value===solicitado))$('reporte-anio').append(new Option(solicitado,solicitado));$('reporte-anio').value=solicitado;}if(qs.get('estado')==='EN_CURSO')$('reporte-estado').value='EN_CURSO';$('reporte-anio').dataset.iniciado='1';}
- const cliente=$('reporte-cliente').value,anio=$('reporte-anio').value,estado=$('reporte-estado').value;if(!cliente)return;
- $('reporte-cliente-estado').textContent='Consultando el reporte del cliente…';$('reporte-cliente-enlaces').replaceChildren();$('reporte-cliente-tabla').replaceChildren();
- try{
-  const q=new URLSearchParams({anio,estado}),r=await api('/api/centro/clientes/'+cliente+'/reporte?'+q);if(seq!==seqReporte)return;
-  const url=new URL('/centro',location.origin);url.searchParams.set('cliente',cliente);url.searchParams.set('anio',anio);url.searchParams.set('estado',estado);url.hash='reportes';
-  for(const an of r.aniosDisponibles||[])if(![...$('reporte-anio').options].some(o=>o.value===an))$('reporte-anio').append(new Option(an,an));
-  const estadoTexto=estado==='EN_CURSO'?'En proceso y en validación':'Entregados';
-  $('reporte-cliente-estado').replaceChildren(nodo('strong',r.cliente.nombre+' · '+estadoTexto),nodo('p',r.totalFilas+' líneas · '+r.inventarios.length+' inventarios'+(r.muestraLimitada?' · muestra de 200 líneas; el CSV incluye el reporte completo':'')));
-  if(r.fuente?.confirmada)$('reporte-cliente-estado').append(nodo('p','Original Google consultado '+new Date(r.fuente.consultadoEn).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})+' · integrado con los inventarios actuales de IMS.'));
-  if(r.aviso)$('reporte-cliente-estado').append(nodo('p',r.aviso,'mensaje advertencia'));
-  if(!r.totalFilas)$('reporte-cliente-estado').append(nodo('p','No hay filas para este filtro.'+(r.aniosDisponibles?.length?' Años con datos: '+r.aniosDisponibles.join(', ')+'. Selecciona Todos los años para consultarlos.':'')));
-  $('reporte-cliente-enlaces').replaceChildren(enlace('Descargar reporte completo CSV','/api/centro/clientes/'+cliente+'/reporte.csv?'+q,'boton principal'),enlace('Enlace estable de consulta IMS',url.pathname+url.search+url.hash,'boton'));
-  if(r.fuente?.url)$('reporte-cliente-enlaces').append(enlace('Abrir archivo original de '+r.cliente.nombre,r.fuente.url,'boton'));
-  tabla($('reporte-cliente-tabla'),r.cabecera,r.filas);history.replaceState(null,'',url.pathname+url.search+url.hash);
- }catch(e){if(seq===seqReporte)$('reporte-cliente-estado').textContent=e.message;}
-}
-$('cliente-reporte-form').onsubmit=e=>{e.preventDefault();void cargarReporteCliente();};
-
-$('consolidado-proceso').onclick=async()=>{const b=$('consolidado-proceso');b.disabled=true;try{const j=await encolar('CONSOLIDADO_PROCESO',{}),r=await esperarTrabajo(j.trabajoId);$('consolidado-proceso-estado').replaceChildren(nodo('p',r.inventarios.length+' inventarios · '+r.filas+' líneas · corte '+new Date(r.corte).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})),enlace('Descargar consolidado general ZIP',r.descarga,'boton principal'));aviso('');}catch(e){$('consolidado-proceso-estado').textContent=e.message;}finally{b.disabled=false;}};
-$('reportes-google-publicar').onclick=async()=>{const b=$('reportes-google-publicar');b.disabled=true;try{$('reportes-google-estado').textContent='Preparando y verificando los reportes…';const j=await api('/api/centro/trabajos',{operacionId:crypto.randomUUID(),tipo:'REPORTES_CLIENTES'}),r=await esperarTrabajo(j.trabajoId);$('reportes-google-estado').replaceChildren(nodo('p',new Set(r.reportes.map(s=>s.cliente)).size+' clientes · '+r.reportes.length+' hojas actualizadas · '+r.incidencias.length+' incidencias.'));for(const s of r.reportes)$('reportes-google-estado').append(enlace(s.cliente+' · '+(s.hoja==='IMS_EN_PROCESO'?'En proceso':'Entregados')+' · '+s.filas+' filas',s.url,'boton'));for(const x of r.incidencias)$('reportes-google-estado').append(nodo('p',x.cliente+' · '+({GOOGLE_REPORTE_NO_IDENTIFICADO:'Revisar la asociación del cliente y su archivo.',GOOGLE_FUENTE_CAMBIO:'El original cambió durante la lectura. Se conserva el reporte anterior.',GOOGLE_HOJA_NO_IDENTIFICADA:'No se encontró la pestaña Inventarios.',GOOGLE_REPORTE_NO_CONFIRMADO:'No se confirmó la publicación. Consulta el detalle del trabajo.'}[x.codigo]||x.codigo)));}catch(e){$('reportes-google-estado').textContent=e.message;}finally{b.disabled=false;}};
+const cargarReporteCliente=instalarReportesClientes({contexto:()=>ctx,esperarTrabajo,encolar});
 
 function proximosAvisos(){if(!datos||!ctx)return [];const id=estado.sesion.usuario.actorId;return datos.eventos.filter(e=>e.estado!=='Entregado'&&!e.cerradoSinConsolidar&&e.fecha_inicio>=hoy()&&e.fecha_inicio<=sumar(hoy(),7)&&(['ADMIN','COORDINADOR','LIDER'].includes(ctx.perfil.rol)||e.responsable_id===id||e.equipo.some(q=>q.actor_id===id&&q.estado==='ACTIVO'))).sort((a,b)=>a.fecha_inicio.localeCompare(b.fecha_inicio));}
 $('notificaciones').onclick=()=>{const d=nodo('div');for(const e of proximosAvisos())d.append(boton(fmt(e.fecha_inicio)+' · '+e.cliente+' · '+e.titulo,()=>detalleEvento(e)));if(!d.children.length)d.append(nodo('p','No tienes conteos próximos en los siguientes siete días.'));d.append(nodo('p','El correo diario y la agenda de Google se activan desde Conexiones.'));detalle('Tus próximos conteos',d);};
