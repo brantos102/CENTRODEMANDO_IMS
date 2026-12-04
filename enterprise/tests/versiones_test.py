@@ -187,16 +187,27 @@ class ReleaseGitTest(unittest.TestCase):
 
     def test_interfaz_https_debe_coincidir_con_todos_los_modulos_preparados(self):
         nombres={'/assets/reportes-clientes.mjs':'reportes-clientes.mjs','/assets/itsa-marca.svg':'itsa-marca.svg','/assets/vendor/SchibstedGrotesk.ttf':'vendor/SchibstedGrotesk.ttf','/assets/iconos.mjs':'iconos.mjs','/assets/administracion-ui.mjs':'administracion-ui.mjs','/assets/revision-google.mjs':'revision-google.mjs','/assets/navegacion-ui.mjs':'navegacion-ui.mjs','/ims':'index.html','/assets/ims.mjs':'ims.mjs','/assets/ims.css':'ims.css','/assets/visor-almacen-3d.mjs':'visor-almacen-3d.mjs','/assets/vendor/three.module.min.js':'vendor/three.module.min.js','/assets/vendor/OrbitControls.js':'vendor/OrbitControls.js','/assets/navegacion-almacen.mjs':'navegacion-almacen.mjs','/assets/evidencias-ui.mjs':'evidencias-ui.mjs','/assets/ruta-destino.mjs':'ruta-destino.mjs','/assets/ocupacion-resumen.mjs':'ocupacion-resumen.mjs','/assets/avatar-operario.mjs':'avatar-operario.mjs','/assets/presentacion-conteo.mjs':'presentacion-conteo.mjs','/assets/app.mjs':'app.mjs','/assets/borradores-wms.mjs':'borradores-wms.mjs','/assets/modelo.mjs':'modelo.mjs','/assets/interfaz.mjs':'interfaz.mjs','/catalogos':'catalogos.html','/assets/catalogos.mjs':'catalogos.mjs','/centro':'centro.html','/assets/centro.mjs':'centro.mjs','/assets/centro.css':'centro.css','/assets/cantidades.mjs':'cantidades.mjs','/assets/comun-centro.mjs':'comun-centro.mjs','/assets/tablas.mjs':'tablas.mjs','/assets/ayuda-ims.mjs':'ayuda-ims.mjs','/assets/interfaz.css':'interfaz.css','/operacion':'operacion.html','/assets/operacion.mjs':'operacion.mjs','/crear':'crear.html','/assets/crear.mjs':'crear.mjs','/assets/monitor-filtros.mjs':'monitor-filtros.mjs'}
+        nombres.update({'/manual-usuario.html':'manual-usuario.html',
+                        '/assets/carga-operarios.mjs':'carga-operarios.mjs'})
         for n in nombres.values():
             f=self.repo/'enterprise/public'/n;f.parent.mkdir(parents=True,exist_ok=True);f.write_text('NUEVA '+n)
         calls=[]
         def request(method,path):
             calls.append((method,path));return 200,{},(self.repo/'enterprise/public'/nombres[path]).read_bytes()
         r=up.comprobar_interfaz(request,self.repo)
-        self.assertTrue(r['interfaz_actualizada']);self.assertEqual(r['visor'],'WEBGL_3D');self.assertEqual(len(calls),38)
+        self.assertTrue(r['interfaz_actualizada']);self.assertEqual(r['visor'],'WEBGL_3D');self.assertEqual(len(calls),len(nombres))
+        self.assertEqual(set(calls),{('GET',ruta) for ruta in nombres})
+        self.assertEqual(r['archivos_interfaz_verificados'],len(nombres))
         def anterior(method,path):return (200,{},b'INTERFAZ_ANTERIOR')
         with self.assertRaisesRegex(up.p.PilotoError,'no coincide'):
             up.comprobar_interfaz(anterior,self.repo)
+        for ruta in ('/manual-usuario.html','/assets/carga-operarios.mjs'):
+            with self.subTest(archivo_desactualizado=ruta):
+                def incompleto(method,path):
+                    return (200,{},b'INTERFAZ_ANTERIOR') if path==ruta else request(method,path)
+                with self.assertRaises(up.p.PilotoError) as error:
+                    up.comprobar_interfaz(incompleto,self.repo)
+                self.assertIn(ruta,str(error.exception))
 
 
 if __name__ == '__main__':

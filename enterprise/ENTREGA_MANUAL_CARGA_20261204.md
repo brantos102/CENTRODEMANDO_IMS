@@ -41,3 +41,13 @@ En IMS queda disponible después de instalar la revisión. Para GitHub Pages, co
 Usar el instalador de esta misma revisión con `--actualizar-conteo`. Este comprueba la revisión activa, prepara una copia separada y verifica los archivos servidos. No usar `reset --hard`, no sobrescribir `estado_despliegue.json` y no eliminar la comprobación de origen para forzar una actualización.
 
 Si otro desarrollador publica una revisión posterior o modifica los archivos señalados, integrar primero su trabajo y ejecutar las pruebas afectadas. Un origen desconocido requiere revisar la divergencia; no añadir un SHA al instalador sin comprobar que sus cambios están integrados.
+
+## Corrección del bloqueo de pruebas del instalador
+
+La revisión `b137987` incorporó dos archivos a la comprobación HTTPS, pero el transporte simulado de `tests/versiones_test.py` conservaba los 38 anteriores. Por ello la batería completa se detenía con `KeyError: '/manual-usuario.html'` antes de ejecutar la actualización del servicio.
+
+Se incorporaron las rutas del manual y de carga por operario al conjunto independiente de archivos de prueba. Se verifica que se consulten los 40 archivos, que el resultado comunique el total correcto y que se rechace específicamente cualquiera de los dos archivos nuevos si su contenido servido difiere. No se eliminó ninguna comprobación del despliegue.
+
+`b137987` se reconoce también como origen integrado para permitir actualizar una instalación que ya lo tenga. Se conserva el rechazo de revisiones no reconocidas y módulos incompatibles.
+
+Validación de la corrección: batería completa de 184 pruebas Python y 338 pruebas Node aprobadas. No cambió el código funcional del manual, el modal, los conteos, las integraciones ni los reportes. Coordinar únicamente `tests/versiones_test.py`, `tests/centro_deploy_test.py` y el listado de orígenes de `deploy/preparar_centro.py` al integrar otras ramas.
