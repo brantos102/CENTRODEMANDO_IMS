@@ -1,3 +1,4 @@
+import {CARPETAS_INVENTARIOS} from './origen-drive.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {normalizar} from '../migracion/modelo.mjs';
 import {randomUUID} from 'node:crypto';
@@ -13,7 +14,7 @@ export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token
  exigir(config.plantillasInventario&&config.reportesSheets,'NO_CONFIGURADO','Autoriza Copiar plantilla operativa y escritura Sheets en Conexiones.');exigir(n.sede==='UIO','NO_CONFIGURADO','La plantilla verificada pertenece a UIO. Configura la plantilla de GYE antes de copiarla.');
  const clave='operativa:'+id,url=id=>'https://docs.google.com/spreadsheets/d/'+id+'/edit',headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  let [[reserva]]=await pool.execute('SELECT drive_id,estado FROM ims_cm_drive_objeto WHERE cuenta=? AND clave=?',[config.cuenta,clave]);
- if(!reserva){const marker='pendiente:'+randomUUID();await pool.execute('INSERT INTO ims_cm_drive_objeto(cuenta,clave,drive_id) VALUES (?,?,?)',[config.cuenta,clave,marker]);const copia=await json('https://www.googleapis.com/drive/v3/files/'+PLANTILLA_UIO+'/copy?fields=id',{method:'POST',headers,body:JSON.stringify({name:n.codigo_operativo,appProperties:{imsInventario:id,imsOrigen:'PLANTILLA_UIO'}})});exigir(ID.test(copia.id||''),'GOOGLE_CREACION_PENDIENTE','Google no confirmó la copia. Revisa Drive antes de volver a crear.');await pool.execute('UPDATE ims_cm_drive_objeto SET drive_id=? WHERE cuenta=? AND clave=? AND drive_id=?',[copia.id,config.cuenta,clave,marker]);reserva={drive_id:copia.id,estado:'PENDIENTE'};}
+ if(!reserva){const marker='pendiente:'+randomUUID();await pool.execute('INSERT INTO ims_cm_drive_objeto(cuenta,clave,drive_id) VALUES (?,?,?)',[config.cuenta,clave,marker]);const copia=await json('https://www.googleapis.com/drive/v3/files/'+PLANTILLA_UIO+'/copy?fields=id&supportsAllDrives=true',{method:'POST',headers,body:JSON.stringify({name:n.codigo_operativo,parents:[CARPETAS_INVENTARIOS[n.sede]],appProperties:{imsInventario:id,imsOrigen:'PLANTILLA_UIO'}})});exigir(ID.test(copia.id||''),'GOOGLE_CREACION_PENDIENTE','Google no confirmó la copia. Revisa Drive antes de volver a crear.');await pool.execute('UPDATE ims_cm_drive_objeto SET drive_id=? WHERE cuenta=? AND clave=? AND drive_id=?',[copia.id,config.cuenta,clave,marker]);reserva={drive_id:copia.id,estado:'PENDIENTE'};}
  exigir(ID.test(reserva.drive_id),'GOOGLE_CREACION_PENDIENTE','Hay una copia sin confirmación. Revisa Drive; no se crea otra para evitar duplicados.');
  const archivo=reserva.drive_id;
  const propia=await json('https://www.googleapis.com/drive/v3/files/'+archivo+'?fields=id,appProperties',{method:'GET',headers});exigir(propia.appProperties?.imsInventario===id,'SIN_PERMISO','La copia no está identificada como este inventario.');
@@ -32,7 +33,7 @@ export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token
  }
  await registrarPanelOperativo(json,headers,{id,archivo,n,hojas});
  await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,fecha_fin,asunto,conflictos) VALUES (?,?,?,?,?,0) ON DUPLICATE KEY UPDATE archivo=VALUES(archivo)',[id,archivo,n.estado==='ENTREGADO'?'Entregado':'En Proceso',n.fecha_entrega||null,'']);
- return {inventarioId:id,url:url(archivo),plantilla:PLANTILLA_UIO,registradoEnPanel:true,scriptVinculado:'COPIA_DEL_ARCHIVO_COMPLETO',nota:'Los activadores instalables y autorizaciones individuales de Apps Script requieren revisión en la copia; Google no los activa al copiar.'};
+ return {inventarioId:id,url:url(archivo),plantilla:PLANTILLA_UIO,carpeta:CARPETAS_INVENTARIOS[n.sede],registradoEnPanel:true,scriptVinculado:'COPIA_DEL_ARCHIVO_COMPLETO',nota:'Los activadores instalables y autorizaciones individuales de Apps Script requieren revisión en la copia; Google no los activa al copiar.'};
 }
 export async function registrarPanelOperativo(json,headers,{archivo,n,hojas}){
  const base='https://sheets.googleapis.com/v4/spreadsheets/'+MAESTRO_UIO;

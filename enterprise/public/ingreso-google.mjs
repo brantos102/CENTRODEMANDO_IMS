@@ -1,9 +1,9 @@
 const formulario=document.querySelector('#login-form,#form-login');
 if(formulario){
  const boton=document.createElement('button'),aviso=document.createElement('p');
- boton.type='button';boton.className='google-ingreso';boton.textContent='Ingresar con Google';boton.hidden=true;aviso.setAttribute('role','status');
- formulario.append(boton,aviso);
- fetch('/api/sesion/google/configuracion',{credentials:'same-origin',cache:'no-store',redirect:'error'}).then(async r=>{if(r.ok)boton.hidden=!(await r.json()).disponible;}).catch(()=>{});
+ boton.type='button';boton.setAttribute('aria-label','Ingresar con Google');boton.className='google-ingreso';boton.textContent='Ingresar con Google';boton.hidden=true;aviso.setAttribute('role','status');
+ formulario.prepend(boton,aviso);const local=document.getElementById('acceso-local');aviso.className='google-ingreso-estado';
+ fetch('/api/sesion/google/configuracion',{credentials:'same-origin',cache:'no-store',redirect:'error'}).then(async r=>{if(r.ok){const disponible=!!(await r.json()).disponible;boton.hidden=!disponible;if(disponible){boton.textContent='Ingresar con Google';if(local)local.open=false;formulario.classList.add('google-principal');}}}).catch(()=>{});
  boton.addEventListener('click',async()=>{
   boton.disabled=true;aviso.textContent='Abriendo Google…';
   try{

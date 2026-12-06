@@ -2,6 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {resumenIncorporacionGoogle} from '../src/centro/estado-google.mjs';
 const planId='11111111-1111-4111-8111-111111111111',s={hoy:'2026-11-23',sedes:['UIO']},recientes=[250,207,94].map((filas,i)=>({sede:'UIO',grupoId:String(i).repeat(64),codigo:'ACTUAL_'+i,fechaInicio:'2026-11-19',accion:'CREAR',filas,capturasNuevas:[282,211,104][i],conflictos:0,aplicable:true})),revision={id:planId,tipo:'GOOGLE_DELTA',estado:'COMPLETO',resultado:{creadoEn:'2026-11-23T16:40:00.000Z',archivosIntentados:16,archivosConfirmados:14,grupos:[...recientes,{sede:'UIO',grupoId:'a'.repeat(64),fechaInicio:'2024-12-03',codigo:'ANTIGUO',filas:611,aplicable:true,capturasNuevas:2,conflictos:304}],incidencias:[{codigo:'GOOGLE_INVENTARIO_PENDIENTE'},{codigo:'GOOGLE_INVENTARIO_PENDIENTE'}],config:{token:'SECRETO_SINTETICO'},archivo:'NO_PUBLICAR_ID_GOOGLE'}};
+test('una revisión en curso o de archivos prioritarios no afirma cobertura del panel completo',()=>{
+ assert.equal(resumenIncorporacionGoogle([],s).periodoReciente.comprobacion,'LECTURA_SIN_CONFIRMAR');
+ assert.equal(resumenIncorporacionGoogle([{...revision,estado:'EJECUTANDO'}],s).periodoReciente.comprobacion,'LECTURA_SIN_CONFIRMAR');
+ const r=resumenIncorporacionGoogle([{...revision,resultado:{...revision.resultado,alcance:'ARCHIVOS_PRIORITARIOS'}}],s);
+ assert.equal(r.revision.alcance,'ARCHIVOS_PRIORITARIOS');assert.equal(r.periodoReciente.comprobacion,'ARCHIVOS_PRIORITARIOS_REVISADOS');
+});
 test('la revisión distingue tres novedades recientes, 597 capturas y dos archivos pendientes sin afirmar una incorporación',()=>{
  const r=resumenIncorporacionGoogle([revision],s);assert.equal(r.aplicacion,null);assert.equal(r.revision.fuentesPendientesDeIniciar,2);assert.equal(r.revision.otrasIncidencias,0);assert.equal(r.periodoReciente.novedadesPorAplicar.length,3);assert.equal(r.periodoReciente.novedadesPorAplicar.reduce((n,g)=>n+g.lineas,0),551);assert.equal(r.periodoReciente.novedadesPorAplicar.reduce((n,g)=>n+g.capturas,0),597);assert.equal(r.conflictosAnteriores,304);assert.ok(!/SECRETO_SINTETICO|NO_PUBLICAR_ID_GOOGLE/.test(JSON.stringify(r)));
 });

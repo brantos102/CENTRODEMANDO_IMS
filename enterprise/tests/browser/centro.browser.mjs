@@ -340,6 +340,13 @@ test('botón Google aparece en Centro y conteo, conserva el inventario y no soli
  await p.context().route('https://accounts.google.com/**',route=>route.fulfill({contentType:'text/html',body:'<h1>Selector Google simulado</h1>'}));
  for(const ruta of ['/centro','/ims?inventario=prueba&sku=00123']){
   await p.goto(ERP_ORIGIN+ruta);const boton=p.getByRole('button',{name:'Ingresar con Google',exact:true});await boton.waitFor({state:'visible'});
+  if(ruta==='/centro'){
+   assert.equal(await p.locator('#acceso-local').getAttribute('open'),null);assert.equal(await p.locator('#correo').isVisible(),false);assert.equal(await p.locator('.acceso-jornada').isVisible(),true);
+   if(process.env.IMS_ARTEFACTOS){await mkdir(process.env.IMS_ARTEFACTOS,{recursive:true});await p.screenshot({path:process.env.IMS_ARTEFACTOS+'/acceso-escritorio.png',fullPage:true});}
+   await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.IMS_ARTEFACTOS)await p.screenshot({path:process.env.IMS_ARTEFACTOS+'/acceso-movil.png',fullPage:true});
+   await p.locator('#acceso-local summary').click();assert.equal(await p.locator('#correo').isVisible(),true);await p.locator('#acceso-local summary').click();
+  }
   if(ruta.startsWith('/ims')){await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
   const [request]=await Promise.all([p.waitForRequest(r=>r.url().endsWith('/api/sesion/google/iniciar')),boton.click()]);assert.equal(request.postDataJSON().destino,ruta);
   await p.waitForURL('https://accounts.google.com/**');const u=new URL(p.url());assert.equal(u.searchParams.get('scope'),'openid email');assert.equal(u.searchParams.get('redirect_uri'),ERP_ORIGIN+'/api/sesion/google/callback');

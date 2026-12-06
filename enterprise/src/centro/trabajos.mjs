@@ -24,7 +24,7 @@ export async function solicitarTrabajo(pool,p,s){
  return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(['AUDITORIA','PUBLICACION','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':['ZIP','REPORTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO'].includes(s.tipo)?per.exportar:per.recordatorios,'SIN_PERMISO','Tu rol no tiene este permiso.');
  if(s.tipo==='PLANILLA_GOOGLE'){uuid(s.inventarioId);const {datosReporteAutorizado}=await import('./reportes.mjs');const r=await datosReporteAutorizado(c,p,s.inventarioId);exigir(!r.ciego,'SIN_PERMISO','El conteo ciego no permite crear planillas con stock.');}
  if(s.tipo==='GOOGLE_ESTADOS')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona un año y una sede autorizada.');
- if(s.tipo==='GOOGLE_DELTA')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');if(s.tipo==='GOOGLE_APLICAR'){uuid(s.planId);exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&Array.isArray(s.grupos)&&s.grupos.length>0&&s.grupos.length<=1000&&s.grupos.every(x=>/^[a-f0-9]{64}$/.test(x)));}
+ if(s.tipo==='GOOGLE_DELTA')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');if(s.tipo==='GOOGLE_DELTA'&&s.archivos!==undefined)exigir(Array.isArray(s.archivos)&&s.archivos.length>0&&s.archivos.length<=200&&new Set(s.archivos).size===s.archivos.length&&s.archivos.every(id=>/^[A-Za-z0-9_-]{20,120}$/.test(id)),'SOLICITUD_INVALIDA','Selección de archivos inválida.');if(s.tipo==='GOOGLE_APLICAR'){uuid(s.planId);exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&Array.isArray(s.grupos)&&s.grupos.length>0&&s.grupos.length<=1000&&s.grupos.every(x=>/^[a-f0-9]{64}$/.test(x)));}
  if(s.tipo==='CENTRO_REVISION')exigir(pf.sedes.includes('UIO')&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona el año del cronograma UIO.');if(s.tipo==='CENTRO_APLICAR'){uuid(s.planId);exigir(pf.sedes.includes('UIO')&&(s.cronograma===true||s.usuarios===true),'SIN_PERMISO','Selecciona qué datos del maestro UIO incorporar.');}
  const d=hash(s),[[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===d,'OPERACION_REUTILIZADA','La operación corresponde a otra solicitud.');return parse(prev.resultado);}
  if(['RECORDATORIO','CALENDARIO'].includes(s.tipo)){uuid(s.eventoId);const [[e]]=await c.execute('SELECT sede FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');}
@@ -63,7 +63,7 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
    if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});
    else if(job.tipo==='CENTRO_REVISION')r=await prepararMigracionCentro(pool,p,clave,job.id,{anio:s.anio,...(clienteCentro?{cliente:clienteCentro}:{})});
    else if(job.tipo==='CENTRO_APLICAR')r=await aplicarMigracionCentro(pool,p,clave,{...s,operacionId:uuidEstable('centro-aplicar-trabajo',job.id)});
-   else if(job.tipo==='GOOGLE_DELTA')r=await prepararDeltaGoogle(pool,p,clave,job.id,{...(clienteHojas?{cliente:clienteHojas}:{}),onProgress:async n=>{await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[n,job.id]);}});
+   else if(job.tipo==='GOOGLE_DELTA')r=await prepararDeltaGoogle(pool,p,clave,job.id,{archivos:s.archivos??null,...(clienteHojas?{cliente:clienteHojas}:{}),onProgress:async n=>{await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[n,job.id]);}});
    else if(job.tipo==='GOOGLE_APLICAR')r=await aplicarDeltaGoogle(pool,p,clave,{...s,operacionId:uuidEstable('google-aplicar-trabajo',job.id)});
    else if(job.tipo==='PLANILLA_GOOGLE')r=await crearPlanillaGoogle(pool,p,clave,s.inventarioId);
    else if(job.tipo==='CONSOLIDADO_PROCESO')r=await consolidadoEnProceso(pool,p,job.id);
@@ -120,8 +120,9 @@ export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuado
  }
  if(cfg?.sincronizarAgenda)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-agenda-diaria',[hoy,cfg.cuenta,cfg.calendario]),tipo:'CALENDARIO_LOTE',desde:hoy.slice(0,4)+'-01-01',hasta:(Number(hoy.slice(0,4))+1)+'-12-31'});
  if(cfg?.lecturaProgramada&&cfg.hojasLectura){
-  const franjaRapida=hora.slice(0,3)+String(Math.floor(Number(hora.slice(3))/5)*5).padStart(2,'0');
-  await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-estados',[hoy,franjaRapida,cfg.cuenta]),tipo:'GOOGLE_ESTADOS',sincronizar:true,automatico:true,anio:hoy.slice(0,4)});
+  const franjaRapida=hora;
+  const [[lecturaPendiente]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo='GOOGLE_ESTADOS' AND actor_id=? AND estado IN ('PENDIENTE','EJECUTANDO') LIMIT 1",[actorId]);
+  if(!lecturaPendiente)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-estados',[hoy,franjaRapida,cfg.cuenta]),tipo:'GOOGLE_ESTADOS',sincronizar:true,automatico:true,anio:hoy.slice(0,4)});
   const franja=hora.slice(0,3)+(Number(hora.slice(3))<30?'00':'30');
   const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo<>'GOOGLE_ESTADOS' AND JSON_EXTRACT(parametros,'$.sincronizar')=true AND (estado IN ('PENDIENTE','EJECUTANDO') OR (estado='COMPLETO' AND JSON_EXTRACT(resultado,'$.sincronizacionContinuada') IS NULL AND creado_en>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 HOUR))) LIMIT 1");
   if(!activo)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-media-hora',[hoy,franja,cfg.cuenta]),tipo:'GOOGLE_DELTA',sincronizar:true,automatico:true,anio:hoy.slice(0,4)});
@@ -147,11 +148,11 @@ async function continuarSincronizaciones(pool, clave) {
    const habilitada=!solicitud.automatico||cfg.lecturaProgramada;
    let siguiente=null;
    if(habilitada){
-    if(job.tipo==='GOOGLE_ESTADOS'){if(resultado.requiereInventarios||solicitud.urgente){const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo='GOOGLE_DELTA' AND estado IN ('PENDIENTE','EJECUTANDO') AND actor_id=? LIMIT 1",[p.actorId]);if(!activo||solicitud.urgente)siguiente={tipo:'GOOGLE_DELTA'};}}else if(job.tipo==='GOOGLE_DELTA'){
+    if(job.tipo==='GOOGLE_ESTADOS'){if(resultado.requiereInventarios||solicitud.urgente){const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo='GOOGLE_DELTA' AND estado IN ('PENDIENTE','EJECUTANDO') AND actor_id=? LIMIT 1",[p.actorId]);if(!activo||solicitud.urgente)siguiente={tipo:'GOOGLE_DELTA',...(!solicitud.urgente&&resultado.archivosPrioritarios?.length?{archivos:[...new Set(resultado.archivosPrioritarios)].slice(0,200)}:{})};}}else if(job.tipo==='GOOGLE_DELTA'){
      const grupos=(resultado.grupos||[]).filter(g=>g.aplicable&&!g.bloqueo&&!g.entregaPendiente&&(!g.conflictos||g.cambioEstado&&g.estadoDestino==='ENTREGADO')).map(g=>g.grupoId);
-     if(grupos.length)siguiente={tipo:'GOOGLE_APLICAR',planId:job.id,grupos};
-     else siguiente=perfil.sedes.includes('UIO')?{tipo:'CENTRO_REVISION',anio:solicitud.anio}:{tipo:'PUBLICACION'};
-    }else if(job.tipo==='GOOGLE_APLICAR')siguiente=!solicitud.soloPublicar&&perfil.sedes.includes('UIO')?{tipo:'CENTRO_REVISION',anio:solicitud.anio}:{tipo:'PUBLICACION'};
+     if(grupos.length)siguiente={tipo:'GOOGLE_APLICAR',planId:job.id,grupos,...(resultado.alcance==='ARCHIVOS_PRIORITARIOS'?{prioritaria:true}:{})};
+     else if(resultado.alcance!=='ARCHIVOS_PRIORITARIOS')siguiente=perfil.sedes.includes('UIO')?{tipo:'CENTRO_REVISION',anio:solicitud.anio}:{tipo:'PUBLICACION'};
+    }else if(job.tipo==='GOOGLE_APLICAR'&&!solicitud.prioritaria)siguiente=!solicitud.soloPublicar&&perfil.sedes.includes('UIO')?{tipo:'CENTRO_REVISION',anio:solicitud.anio}:{tipo:'PUBLICACION'};
     else if(job.tipo==='CENTRO_REVISION')siguiente={tipo:'CENTRO_APLICAR',planId:job.id,cronograma:true,usuarios:false};
     else if(job.tipo==='CENTRO_APLICAR')siguiente={tipo:'PUBLICACION'};
     else if(job.tipo==='PUBLICACION'&&cfg.reportesSheets&&perfil.sedes.includes('UIO'))siguiente={tipo:'PANEL_METRICAS'};

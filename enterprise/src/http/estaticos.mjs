@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const ROOT=new URL('../../public/',import.meta.url);
 const FILES={
+  '/assets/acceso-ims.css':['acceso-ims.css','text/css; charset=utf-8'],
   '/manual-usuario.html':['manual-usuario.html','text/html; charset=utf-8'],
   '/assets/carga-operarios.mjs':['carga-operarios.mjs','text/javascript; charset=utf-8'],
   '/assets/ingreso-google.mjs':['ingreso-google.mjs','text/javascript; charset=utf-8'],

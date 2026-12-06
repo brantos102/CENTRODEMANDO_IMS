@@ -48,3 +48,9 @@ test('el panel reconoce chips de archivo y fórmulas HYPERLINK aunque la columna
   const g=interpretarPlanillaGoogle(filas(),p).grupos[0];assert.equal(g.fechaFin,p.fechaFin);assert.equal(g.estadoOrigen,'ENTREGADO');
  }
 });
+
+test('resuelve una sede vacía por Drive y recupera observaciones sin modificar el panel',async()=>{
+ const visits=[],row=['SG','261204_SG',archivo,'4/12/2026','','','En Proceso','','Danny',0,0,0,'','','','Pendiente administrativo'].map(celda);
+ const fetchImpl=async(url,o={})=>{visits.push({url,method:o.method});if(url.includes('oauth2'))return new Response(JSON.stringify({access_token:'test'}));if(url.includes('drive/v3/files/'))return new Response(JSON.stringify({parents:['12QkkKJ61AisU7vsNDqSuw03LGd4MSZFY']}));const u=new URL(url);if(!u.searchParams.has('ranges'))return new Response(JSON.stringify({sheets:[{properties:{title:'PANEL DE CONTROL',gridProperties:{rowCount:2}}}]}));assert.match(u.searchParams.get('ranges'),/:P2$/);return new Response(JSON.stringify({sheets:[{data:[{rowData:[{values:[]},{values:row}]}]}]}));};
+ const api=await clienteHojasGoogle({hojasLectura:true,plantillasInventario:true},{fetchImpl,controlLectura:{regular:async()=>{}}});const [f]=await api.panel();assert.equal(f.sede,'UIO');assert.equal(f.sedeDefinidaPorCarpeta,true);assert.equal(f.observacion,'Pendiente administrativo');assert.ok(visits.filter(x=>!x.url.includes('oauth2')).every(x=>x.method==='GET'));
+});
