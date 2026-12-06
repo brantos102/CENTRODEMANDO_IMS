@@ -16,3 +16,5 @@ body.centro-mando #login.acceso-ims{width:100%;max-width:980px;padding:0;margin:
 body.centro-mando:has(#login:not([hidden])) header .nombre{color:#edf4ff}
 body.centro-mando:has(#login:not([hidden])) .suite-intro p,body.centro-mando:has(#login:not([hidden])) footer{color:#536b8c}
 body.centro-mando #login .acceso-jornada h2{color:#243d60}
+
+.acceso-marca img{display:block;width:268px;max-width:100%;height:auto;margin:12px auto 20px;object-fit:contain}.acceso-ims #login-form .google-ingreso{background:#1c58d7}.acceso-marca{padding:10px 8px}

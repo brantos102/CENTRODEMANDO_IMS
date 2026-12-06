@@ -26,3 +26,11 @@ test('indicadores del panel conservan fórmulas y no escriben estados ni cantida
  const fetchImpl=async(url,o)=>{if(url.includes('oauth2'))return {ok:true,json:async()=>({access_token:'test'})};if(o.method==='GET')return {ok:true,json:async()=>({sheets:[{properties:{title:'PANEL DE CONTROL',sheetId:7},data:[{rowData:[{values:[]},{values}]}]}]})};calls.push(JSON.parse(o.body));return {ok:true,json:async()=>({})};};
  const r=await actualizarMetricasPanel(pool,{reportesSheets:true},{fetchImpl});assert.equal(r.celdasConfirmadas,2);assert.equal(r.formulasConservadas,1);assert.deepEqual(calls[0].requests.map(r=>r.updateCells.range.startColumnIndex),[12,14]);
 });
+
+test('la copia respeta el destino Drive auditado y lo vuelve a comprobar antes de escribir',async()=>{
+ const id='demo',folder='carpeta_cliente_sintetica_12345',root='12QkkKJ61AisU7vsNDqSuw03LGd4MSZFY',destino={id:folder,sede:'UIO',cuenta:'test@example.invalid'},cfg={cuenta:destino.cuenta,plantillasInventario:true,reportesSheets:true},n={sede:'UIO',codigo_operativo:'DEMO'},calls=[];
+ const pool={async execute(sql){return sql.includes('JSON_EXTRACT')?[[{destino}]]:[[]];}};
+ const json=async(url,o)=>{calls.push({url,o});if(url.includes('/copy?')){assert.deepEqual(JSON.parse(o.body).parents,[folder]);throw Error('copia verificada');}const fid=url.split('/').at(-1).split('?')[0];return {id:fid,name:fid===folder?'SG':'UIO',mimeType:'application/vnd.google-apps.folder',parents:fid===folder?[root]:[],capabilities:{canAddChildren:true}};};
+ await assert.rejects(copiarPlantillaOperativa(pool,cfg,id,n,[],json,'sintetico'),/copia verificada/);assert.equal(calls.filter(c=>c.url.includes('/copy?')).length,1);
+ calls.length=0;await assert.rejects(copiarPlantillaOperativa(pool,{...cfg,cuenta:'otra@example.invalid'},id,n,[],json,'sintetico'),e=>e.codigo==='GOOGLE_CARPETA_NO_AUTORIZADA');assert.equal(calls.length,0);
+});

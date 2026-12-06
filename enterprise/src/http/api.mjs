@@ -1,3 +1,4 @@
+import {consultarCarpetasDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
 import {exportarCliente} from '../centro/exportar-cliente.mjs';
 import {crearIngresoGoogle,RETORNO_GOOGLE} from '../auth/google.mjs';
 import {moduloRuta} from '../centro/politica-ui.mjs';
@@ -83,7 +84,7 @@ function opciones(url,extras=[]){
   return {cursor:url.searchParams.get('cursor')||'',limite:url.searchParams.get('limite')??'50',
     ...Object.fromEntries(extras.map(k=>[k,url.searchParams.get(k)||'']))};
 }
-const STATUS={NO_AUTENTICADO:401,SIN_PERMISO:403,BASE_NO_PERMITIDA:503,SOLICITUD_INVALIDA:400,CANTIDAD_INVALIDA:400,
+const STATUS={GOOGLE_CARPETAS_SIN_CONEXION:409,GOOGLE_CARPETA_NO_DISPONIBLE:503,GOOGLE_CARPETA_NO_AUTORIZADA:409,GOOGLE_LECTURA_INCOMPLETA:503,NO_AUTENTICADO:401,SIN_PERMISO:403,BASE_NO_PERMITIDA:503,SOLICITUD_INVALIDA:400,CANTIDAD_INVALIDA:400,
   VERSION_DESACTUALIZADA:409,ETAPA_COMPLETA:409,ETAPA_INVALIDA:409,OPERACION_REUTILIZADA:409,
   CONTEOS_PENDIENTES:409,INVENTARIO_NO_EDITABLE:409,CONFIRMACION_REQUERIDA:409,SERIE_DUPLICADA:409,SERIE_SIMILAR:409,CONFIRMACION_PENDIENTE:503,GUARDADO_RECHAZADO:503,
   ACTUALIZACION_EN_CURSO:409,ERP_CONSULTA_UTILIZADA:409,ERP_CLIENTE_PENDIENTE:409,CODIGO_EXISTENTE:409};
@@ -170,6 +171,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         const perfil=await consultarCentro(pool,principal,'perfil');
         if(perfil.perfil.cambiar_clave&&!['perfil','clave'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
+        if(req.method==='GET'&&ruta==='drive/carpetas')return json(res,200,await consultarCarpetasDrive(pool,principal,claveCentro,opciones(url,['sede','padre','pagina']),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='POST'&&ruta==='politica-ui')return json(res,200,await mutarCentro({pool,principal,tipo:'politica-ui',solicitud:await leerJson(req)}));
         if(req.method==='POST'&&ruta==='presencia')return json(res,200,await presenciaInventario(pool,principal,await leerJson(req),{guardar:true}));
         if(req.method==='GET'&&ruta==='recordatorio-destinatarios')return json(res,200,await destinatariosRecordatorio(pool,principal,opciones(url,['evento']).evento));

@@ -1,3 +1,4 @@
+import {validarSeleccionDrive} from './drive-carpetas.mjs';
 import {asegurarDestino} from './carpetas.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa,ejecutarOperacion} from '../mysql/operacion-nativa.mjs';
@@ -21,6 +22,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
   exigir(Array.isArray(s.clientes)&&s.clientes.length>0&&s.clientes.length<=50&&new Set(s.clientes).size===s.clientes.length,'SOLICITUD_INVALIDA','Selecciona los clientes del inventario.');
   s.clientes.forEach(uuid);exigir(s.clientes.includes(uuid(s.clientePrincipalId??s.clientes[0])),'SIN_PERMISO','El cliente principal debe estar seleccionado.');
   const [catalogo]=await c.execute('SELECT id,nombre FROM ims_op_cliente');exigir(s.clientes.every(id=>catalogo.some(c=>c.id===id)),'SOLICITUD_INVALIDA','Cliente no registrado.');
+  const destinoDrive=s.seleccionDrive?validarSeleccionDrive(s.seleccionDrive,claveCentro,{actorId:p.actorId,sede:s.sede}):null;
   const op=tipo=>uuidEstable('cm-creacion',[s.operacionId,tipo]);
   let resultado;
   if(s.fuente==='API')exigir(pf.modulos.stock!==false,'SIN_PERMISO','La extracción API está deshabilitada para tu cuenta.');
@@ -92,7 +94,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
    }
   }
   await accesoWmsNuevo(c,resultado.inventarioId);
-  resultado={...resultado,operacionId:s.operacionId,eventoId:eventoId??null,carpetaId:destino.carpetaId,rutaDestino:destino.ruta??null};
+  resultado={...resultado,operacionId:s.operacionId,eventoId:eventoId??null,carpetaId:destino.carpetaId,rutaDestino:destino.ruta??null,...(destinoDrive?{destinoDrive}:{})};
   await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',?)',[p.actorId,s.operacionId,'crear-inventario',digest,JSON.stringify(resultado),JSON.stringify({fuente:s.fuente,eventoId:eventoId??null})]);return resultado;
  });
 }
