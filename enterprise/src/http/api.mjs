@@ -1,4 +1,4 @@
-import {consultarCarpetasDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
+import {consultarCarpetasDrive,crearCarpetaDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
 import {exportarCliente} from '../centro/exportar-cliente.mjs';
 import {crearIngresoGoogle,RETORNO_GOOGLE} from '../auth/google.mjs';
 import {moduloRuta} from '../centro/politica-ui.mjs';
@@ -171,6 +171,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         const perfil=await consultarCentro(pool,principal,'perfil');
         if(perfil.perfil.cambiar_clave&&!['perfil','clave'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
+        if(req.method==='POST'&&ruta==='drive/carpetas')return json(res,200,await crearCarpetaDrive(pool,principal,claveCentro,await leerJson(req),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='GET'&&ruta==='drive/carpetas')return json(res,200,await consultarCarpetasDrive(pool,principal,claveCentro,opciones(url,['sede','padre','pagina']),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='POST'&&ruta==='politica-ui')return json(res,200,await mutarCentro({pool,principal,tipo:'politica-ui',solicitud:await leerJson(req)}));
         if(req.method==='POST'&&ruta==='presencia')return json(res,200,await presenciaInventario(pool,principal,await leerJson(req),{guardar:true}));

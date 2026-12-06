@@ -34,7 +34,7 @@ CM_TABLES={
  'ims_cm_panel_google':'SELECT, INSERT, UPDATE','ims_cm_origen_google':'SELECT, INSERT, UPDATE','ims_cm_orden':'SELECT, INSERT','ims_cm_panel':'SELECT','ims_cm_codigo':'SELECT, INSERT, UPDATE','ims_cm_fuente':'SELECT','ims_cm_legado':'SELECT',
  'ims_cm_auditoria':'SELECT, INSERT','ims_cm_trabajo':'SELECT, INSERT, UPDATE','ims_cm_publicacion':'SELECT, INSERT, UPDATE',
  'ims_cm_linea_historica':'SELECT','ims_cm_archivo_legado':'SELECT'}
-CM_COLUMNS={'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
+CM_COLUMNS={'ims_cm_carpeta':['padre_id','nombre'],'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
 CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE','ims_op_cliente':'SELECT, INSERT'}
 
 def validar_privilegios(admin=p.admin_mysql,completo=False):
@@ -155,6 +155,7 @@ INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
 ORIGENES_CONTEO = (
+    '5b35a629eea953c3e0b3a4ecc17b6ea838f382c2',
     'b508e0c7a516d68b6b83383a50d6fac708965bee',
     '13da9a3242fe96f4c8ebc23599a279397595425b',
     'b13798757858e1a26d42734603b6c1a9789f0f26',
@@ -214,6 +215,7 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
     p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
     for tabla in ('ims_cm_reporte_cliente', 'ims_cm_reporte_bloque', 'ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google'):
         p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
+    p.admin_mysql(f'GRANT UPDATE (`padre_id`,`nombre`) ON `{op.DB}`.`ims_cm_carpeta` TO {op.ACCOUNT};')
 
 
 def main():

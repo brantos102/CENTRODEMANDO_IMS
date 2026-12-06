@@ -1,5 +1,5 @@
 import {validarSeleccionDrive} from './drive-carpetas.mjs';
-import {asegurarDestino} from './carpetas.mjs';
+import {asegurarDestino,replicarRutaDrive} from './carpetas.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa,ejecutarOperacion} from '../mysql/operacion-nativa.mjs';
 import {crearInventarioERP} from '../mysql/crear-desde-erp.mjs';
@@ -72,7 +72,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
    resultado={...resultado,version:'1',borrador,filas:Number(check.n),unidades:textoDecimal(decimal(check.total)??0n),clientesPendientes:pendientes};
   }
   if(s.fuente==='BLANCO')resultado={...resultado,borrador:true,filas:0,unidades:'0.000000000'};
-  let destino={carpetaId:s.carpetaId};if(s.destinoAutomatico===true){const [[i]]=await c.execute('SELECT sede FROM ims_op_inventario WHERE id=?',[resultado.inventarioId]);const clienteId=uuid(s.clientePrincipalId);const [[permitido]]=await c.execute('SELECT 1 n FROM ims_op_inventario_cliente WHERE inventario_id=? AND cliente_id=?',[resultado.inventarioId,clienteId]);exigir(permitido,'SIN_PERMISO','El cliente principal debe pertenecer al inventario.');destino=await asegurarDestino(c,{sede:i.sede,fechaInicio:s.fechaInicio,clienteId});}
+  let destino={carpetaId:s.carpetaId};if(destinoDrive){destino=await replicarRutaDrive(c,destinoDrive);}else if(s.destinoAutomatico===true){const [[i]]=await c.execute('SELECT sede FROM ims_op_inventario WHERE id=?',[resultado.inventarioId]);const clienteId=uuid(s.clientePrincipalId);const [[permitido]]=await c.execute('SELECT 1 n FROM ims_op_inventario_cliente WHERE inventario_id=? AND cliente_id=?',[resultado.inventarioId,clienteId]);exigir(permitido,'SIN_PERMISO','El cliente principal debe pertenecer al inventario.');destino=await asegurarDestino(c,{sede:i.sede,fechaInicio:s.fechaInicio,clienteId});}
   await mutarCentro({pool,principal:p,conexion:c,claveCentro,tipo:'archivar',solicitud:{operacionId:op('carpeta'),inventarioId:resultado.inventarioId,carpetaId:destino.carpetaId}});
   let eventoId;
   if(s.vinculacion==='NUEVO'){const r=await mutarCentro({pool,principal:p,conexion:c,claveCentro,tipo:'evento',solicitud:{...s.evento,operacionId:op('evento')}});eventoId=r.eventoId;}

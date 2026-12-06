@@ -200,6 +200,7 @@ def preparar_verificacion_operativa(release, entorno, conteos, filas, comprobar_
 def comprobar_interfaz(transporte, release):
     archivos = [('/ims','index.html'),('/assets/ims.mjs','ims.mjs'),('/assets/ims.css','ims.css'),
                 ('/assets/visor-almacen-3d.mjs','visor-almacen-3d.mjs'),
+                ('/assets/geometria-carga.mjs','geometria-carga.mjs'),
                 ('/assets/vendor/three.module.min.js','vendor/three.module.min.js'),
                 ('/assets/vendor/OrbitControls.js','vendor/OrbitControls.js'),
                 ('/assets/navegacion-almacen.mjs','navegacion-almacen.mjs'),

@@ -24,6 +24,7 @@ const FILES={
   '/assets/navegacion-almacen.mjs':['navegacion-almacen.mjs','text/javascript; charset=utf-8'],
   '/assets/borradores-wms.mjs':['borradores-wms.mjs','text/javascript; charset=utf-8'],
   '/assets/layout-fisico.mjs':['layout-fisico.mjs','text/javascript; charset=utf-8'],
+  '/assets/geometria-carga.mjs':['geometria-carga.mjs','text/javascript; charset=utf-8'],
   '/assets/visor-almacen-3d.mjs':['visor-almacen-3d.mjs','text/javascript; charset=utf-8'],
   '/assets/vendor/three.module.min.js':['vendor/three.module.min.js','text/javascript; charset=utf-8'],
   '/assets/vendor/OrbitControls.js':['vendor/OrbitControls.js','text/javascript; charset=utf-8'],
