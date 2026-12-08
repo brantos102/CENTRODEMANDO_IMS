@@ -1,3 +1,4 @@
+import {diagnosticarStock} from '../../public/stock-csv.mjs';
 import {createHash} from 'node:crypto';
 import {ErrorAuth} from '../auth/credenciales.mjs';
 import {leerStockERP,normalizarStockERP} from './itsanet.mjs';
@@ -11,19 +12,20 @@ function lista(v){
  return [...new Set(r)].sort();
 }
 export function seleccionERP(s,conexiones){
- exigir(s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).every(k=>['consultaId','sede','referencias','modo','skus','posiciones','incluirVariantes','alcance'].includes(k))&&UUID.test(s.consultaId)&&['UIO','GYE'].includes(s.sede));
+ exigir(s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).every(k=>['consultaId','sede','referencias','modo','skus','posiciones','incluirVariantes','alcance','categorias','estados'].includes(k))&&UUID.test(s.consultaId)&&['UIO','GYE'].includes(s.sede));
  exigir(['SKU','POSICIONES'].includes(s.modo)&&typeof s.incluirVariantes==='boolean'&&Array.isArray(s.referencias)&&s.referencias.length<=64);
  exigir(s.alcance===undefined||s.alcance==='CUENTAS');
- const skus=lista(s.skus),posiciones=lista(s.posiciones);
+ const skus=lista(s.skus),posiciones=lista(s.posiciones),categorias=s.categorias===undefined?[]:lista(s.categorias),estados=s.estados===undefined?[]:lista(s.estados);
  exigir(s.modo==='SKU'?posiciones.length===0:skus.length===0&&posiciones.length>0&&!s.incluirVariantes);
  const disponibles=conexiones.filter(c=>c.sede===s.sede),refs=s.referencias;
  exigir(refs.every(r=>typeof r==='string'&&/^[a-f0-9]{24}$/.test(r)&&disponibles.some(c=>c.referencia===r))&&new Set(refs).size===refs.length);
  // Por posiciones se recorren TODAS las cuentas habilitadas de la sede.
  const elegidas=s.modo==='POSICIONES'&&s.alcance!=='CUENTAS'?disponibles:disponibles.filter(c=>refs.includes(c.referencia));
  exigir(elegidas.length>0);
- return {consultaId:s.consultaId,sede:s.sede,...(s.alcance?{alcance:s.alcance}:{}),modo:s.modo,skus,posiciones,incluirVariantes:s.incluirVariantes,referencias:elegidas.map(c=>c.referencia).sort()};
+ return {consultaId:s.consultaId,sede:s.sede,...(s.alcance?{alcance:s.alcance}:{}),modo:s.modo,skus,posiciones,...(categorias.length?{categorias}:{}),...(estados.length?{estados}:{}),incluirVariantes:s.incluirVariantes,referencias:elegidas.map(c=>c.referencia).sort()};
 }
 export function filaSeleccionadaERP(r,s){
+ if(s.categorias?.length&&!s.categorias.includes(canon(r['CAT. LOG.'])||'SIN DATO'))return false;if(s.estados?.length&&!s.estados.includes(canon(r['EST. MERC.'])||'SIN DATO'))return false;
  if(s.modo==='SKU'){const sku=canon(r['COD. PRODUCTO']);return !s.skus.length||s.skus.some(k=>sku===k||s.incluirVariantes&&sku.startsWith(k));}
  const pos=['NAVE','CALLE','COLUMNA','NIVEL'].map(k=>String(r[k]??'').trim()).filter(Boolean).join('-');
  return s.posiciones.includes(canon(pos));
@@ -34,9 +36,9 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
  const trabajos=new Map();let ejecutando=false;
  const limpiar=()=>{for(const [id,j] of trabajos)if(j.expira<=ahora())trabajos.delete(id);};
  const buscar=(actor,id)=>{exigir(UUID.test(id));limpiar();const j=trabajos.get(id);exigir(j&&j.actor===actor,'ERP_CONSULTA_VENCIDA','La consulta no está disponible. Extrae nuevamente el stock.',410);return j;};
- const estado=j=>({consultaId:j.id,sede:j.seleccion.sede,estado:j.estado,creadaEn:j.fecha,expiraEn:new Date(j.expira).toISOString(),progreso:{...j.progreso},...(j.error?{error:j.error}:{}),...(j.resultado?{totales:j.resultado.totales,cuentas:j.resultado.cuentas}:{}),soloPrevisualizacion:true});
+ const estado=j=>({consultaId:j.id,sede:j.seleccion.sede,estado:j.estado,creadaEn:j.fecha,expiraEn:new Date(j.expira).toISOString(),progreso:{...j.progreso},...(j.error?{error:j.error}:{}),...(j.resultado?{totales:j.resultado.totales,cuentas:j.resultado.cuentas,diagnostico:j.resultado.diagnostico}:{}),soloPrevisualizacion:true});
  async function extraer(j,autorizar){
-  const filas=[],cuentas=[];let unidades=0n,bytes=0;
+  const filas=[],cuentas=[],diagnostico=[];let unidades=0n,bytes=0;
   try{
    for(const ref of j.seleccion.referencias){
     exigir(ahora()-j.inicio<presupuestoMs,'ERP_NO_DISPONIBLE','La extracción excedió su presupuesto. Reduce las cuentas o los filtros.',503);
@@ -45,6 +47,8 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
     const raw=await leerStockERP(c,{fetchImpl});
     // Si la cuenta cambia de composición, no adivinar nuevos clientes.
     exigir(raw.every(r=>c.codigosCliente.includes(canon(r['COD. CLIENTE']))),'ERP_CUENTA_CAMBIO','Una cuenta devuelve códigos no asociados. Revisa la configuración de la cuenta.',409);
+    const candidatas=raw.filter(r=>filaSeleccionadaERP(r,{...j.seleccion,incluirVariantes:true,categorias:[],estados:[]}));
+    diagnostico.push({cuenta:c.etiqueta,cliente:c.clienteNombre,...diagnosticarStock(candidatas.map(r=>({sku:r['COD. PRODUCTO'],depot:r.CANTIDAD,categoria:r['CAT. LOG.'],estadoMercancia:r['EST. MERC.']})),j.seleccion.skus)});
     let n=0,total=0n,seleccionadas=0;
     for(const codigo of c.codigosCliente){
      const origen=raw.filter(r=>canon(r['COD. CLIENTE'])===codigo&&filaSeleccionadaERP(r,j.seleccion));seleccionadas+=origen.length;
@@ -59,7 +63,7 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
     j.progreso.completadas++;
    }
    await autorizar(j.seleccion.sede);
-   j.resultado={filas,cuentas,totales:{lineas:filas.length,unidades:textoDecimal(unidades),cuentas:cuentas.length}};j.estado='LISTA';
+   j.resultado={filas,cuentas,diagnostico,totales:{lineas:filas.length,unidades:textoDecimal(unidades),cuentas:cuentas.length}};j.estado='LISTA';
   }catch(e){
    j.resultado=null;j.estado='ERROR';
    j.error={codigo:['ERP_LIMITE_EXCEDIDO','ERP_CUENTA_CAMBIO','SIN_PERMISO','NO_AUTENTICADO'].includes(e.codigo)?e.codigo:'ERP_NO_DISPONIBLE',mensaje:'No se pudo completar la extracción. No se crearon inventarios ni se publicaron resultados parciales.'};

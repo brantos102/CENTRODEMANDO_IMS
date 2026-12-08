@@ -104,3 +104,6 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
 
 #dialog-detalle.detalle-carga{width:min(1120px,94vw)}
 .carga-tabla td:last-child button{white-space:nowrap}.carga-tabla td:nth-child(4){min-width:120px}
+
+/* Diagnóstico de stock y creación rápida de apoyo. */
+#stock-diagnostico pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:12px;border:1px solid var(--borde,#cddafa);border-radius:10px}#stock-diagnostico .check{align-items:flex-start}#stock-diagnostico textarea{min-height:180px;width:100%}

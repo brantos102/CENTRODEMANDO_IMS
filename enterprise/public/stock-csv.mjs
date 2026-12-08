@@ -44,3 +44,11 @@ export function prepararCsv(text,{clienteId,formato}){
   ...Object.fromEntries(['descripcion','posicion','serie','lote','unidad','abc','despacho','partida','categoria'].map(k=>[k,r[k]??''])),estadoMercancia:r.estado_mercancia??''}));
 }
 export function sumaStock(rows){const sum=rows.reduce((s,r)=>s+BigInt(r.depot.replace('.','')),0n);return (sum/1000000000n)+'.'+String(sum%1000000000n).padStart(9,'0');}
+
+// Solo diagnóstico: no fusiona códigos ni sustituye la aritmética decimal del stock.
+export function diagnosticarStock(filas,solicitados=[]){
+ const canon=v=>String(v??'').trim().toUpperCase(),pedidos=[...new Set(solicitados.map(canon).filter(Boolean))],map=new Map();
+ for(const f of filas){const k=canon(f.sku);if(!map.has(k))map.set(k,{positivo:false,cero:false});const v=Number(f.depot);if(Number.isFinite(v)){if(v>0)map.get(k).positivo=true;if(v===0)map.get(k).cero=true;}}
+ return {solicitados:pedidos,noEncontrados:pedidos.filter(k=>!map.has(k)),sinStock:pedidos.filter(k=>map.has(k)&&!map.get(k).positivo),variantes:[...map.keys()].filter(k=>!pedidos.includes(k)&&pedidos.some(p=>k.startsWith(p))).sort(),categorias:[...new Set(filas.map(f=>canon(f.categoria)))].sort(),estados:[...new Set(filas.map(f=>canon(f.estadoMercancia)))].sort()};
+}
+export function textoDiagnosticoStock(d){return ['SKU no encontrados: '+(d.noEncontrados.join(', ')||'ninguno'),'SKU sin stock positivo: '+(d.sinStock.join(', ')||'ninguno'),'Variantes detectadas: '+(d.variantes.join(', ')||'ninguna'),'Categorías lógicas: '+(d.categorias.map(v=>v||'Sin categoría').join(', ')||'sin datos'),'Estados de mercancía: '+(d.estados.map(v=>v||'Sin estado').join(', ')||'sin datos')].join('\n');}

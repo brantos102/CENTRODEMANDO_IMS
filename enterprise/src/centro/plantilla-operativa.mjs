@@ -40,18 +40,43 @@ export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token
  await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,fecha_fin,asunto,conflictos) VALUES (?,?,?,?,?,0) ON DUPLICATE KEY UPDATE archivo=VALUES(archivo)',[id,archivo,n.estado==='ENTREGADO'?'Entregado':'En Proceso',n.fecha_entrega||null,'']);
  return {inventarioId:id,url:url(archivo),plantilla:PLANTILLA_UIO,carpeta,registradoEnPanel:true,scriptVinculado:'COPIA_DEL_ARCHIVO_COMPLETO',nota:'Los activadores instalables y autorizaciones individuales de Apps Script requieren revisión en la copia; Google no los activa al copiar.'};
 }
+// Escribe un chip nativo: no depende del separador de fórmulas de cada locale.
+export function celdaEnlaceInventario(archivo){return {userEnteredValue:{stringValue:'@'},chipRuns:[{startIndex:0,chip:{richLinkProperties:{uri:'https://docs.google.com/spreadsheets/d/'+archivo+'/edit'}}}]};}
+function fechaPanel(v){if(!v)return {};const iso=String(v).slice(0,10);exigir(/^\d{4}-\d{2}-\d{2}$/.test(iso),'GOOGLE_FECHA_INVALIDA','Fecha de inventario inválida.');return {userEnteredValue:{numberValue:Date.parse(iso+'T00:00:00Z')/86400000+25569},userEnteredFormat:{numberFormat:{type:'DATE_TIME',pattern:'d/M/yyyy H:mm:ss'}}};}
 export async function registrarPanelOperativo(json,headers,{archivo,n,hojas}){
  const base='https://sheets.googleapis.com/v4/spreadsheets/'+MAESTRO_UIO;
- const read=()=>json(base+'?'+new URLSearchParams({ranges:"'PANEL DE CONTROL'!A1:P10001",includeGridData:'true',fields:'sheets(properties,data(rowData(values)))'}),{method:'GET',headers});
+ // Lee hasta el tamaño actual del panel, sin solicitar filas inexistentes.
+ const meta=await json(base+'?fields=sheets(properties,tables)',{method:'GET',headers});
+ const prop=meta.sheets?.find(h=>h.properties.title==='PANEL DE CONTROL');
+ exigir(prop,'GOOGLE_PANEL_INVALIDO','No se reconoce el panel operativo.');
+ const read=()=>json(base+'?'+new URLSearchParams({ranges:"'PANEL DE CONTROL'!A1:P"+Math.min(prop.properties.gridProperties?.rowCount||10000,10000),includeGridData:'true',fields:'sheets(properties,tables,data(rowData(values)))'}),{method:'GET',headers});
  const d=await read(),sheet=d.sheets?.[0],rows=sheet?.data?.[0]?.rowData||[],text=c=>String(c?.formattedValue??c?.userEnteredValue?.stringValue??'');
  exigir(sheet?.properties?.title==='PANEL DE CONTROL'&&text(rows[0]?.values?.[0]).toUpperCase()==='CLIENTE','GOOGLE_PANEL_INVALIDO','No se reconoce el panel operativo. La copia se conserva y el registro queda pendiente.');
- const matches=rows.slice(1).filter(r=>(r.values||[]).some(c=>text(c)===archivo||String(c.hyperlink||c.userEnteredValue?.formulaValue||'').includes('/d/'+archivo+'/')));exigir(matches.length<=1,'GOOGLE_REFERENCIA_DISCORDANTE','El archivo aparece repetido en el panel.');if(matches.length)return;
- // Detecta también código ya usado: nunca crea otra fila para un inventario distinto con igual nombre.
- exigir(!rows.slice(1).some(r=>text(r.values?.[1])===n.codigo_operativo),'CODIGO_EXISTENTE','El código ya figura en el panel; revisa su vínculo.');
- const clientes=[...new Set(hojas[1].filas.slice(1).map(r=>nombreCliente(r[4])))].join(' · '),estado=n.estado==='ENTREGADO'?'Entregado':n.borrador?'Pendiente':'En Proceso';
- const fs=hojas[1].filas.slice(1),total=textoDecimal(fs.reduce((sum,r)=>sum+(decimal(r[16]?.numero??r[16])??0n),0n)).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');const cells=[clientes,n.codigo_operativo,archivo,n.fecha_inicio||'',n.fecha_entrega||'',n.sede,estado,'',n.responsable||'',total,new Set(fs.map(r=>r[6])).size,new Set(fs.map(r=>r[14])).size];const values=cells.map(v=>({userEnteredValue:{stringValue:String(v)}}));values[1]={userEnteredValue:{formulaValue:'=HYPERLINK("https://docs.google.com/spreadsheets/d/'+archivo+'/edit","'+n.codigo_operativo.replaceAll('"','""')+'")'}};
- await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:[{appendCells:{sheetId:sheet.properties.sheetId,rows:[{values}],fields:'userEnteredValue'}}]})});
- const check=await read();exigir((check.sheets?.[0]?.data?.[0]?.rowData||[]).some(r=>text(r.values?.[2])===archivo),'GOOGLE_PANEL_SIN_CONFIRMAR','No se confirmó el registro en el panel; revisa antes de repetir.');
+ const matches=rows.map((r,i)=>({r,i})).filter(({r,i})=>i&&(r.values||[]).some(c=>text(c)===archivo||String(c.hyperlink||c.userEnteredValue?.formulaValue||'').includes('/d/'+archivo+'/')||(c.chipRuns||[]).some(x=>x.chip?.richLinkProperties?.uri?.includes('/d/'+archivo+'/'))));
+ exigir(matches.length<=1,'GOOGLE_REFERENCIA_DISCORDANTE','El archivo aparece repetido en el panel.');
+ const table=(sheet.tables||prop.tables||[]).find(t=>t.name==='INVENTARIOS');
+ exigir(table&&table.range?.startRowIndex===0&&table.range?.startColumnIndex===0&&table.range?.endColumnIndex>=12,'GOOGLE_PANEL_INVALIDO','No se reconoce la tabla INVENTARIOS del panel. No se agregaron filas fuera de la tabla.');
+ if(!matches.length)exigir(!rows.slice(1).some(r=>text(r.values?.[1])===n.codigo_operativo),'CODIGO_EXISTENTE','El código ya figura en el panel; revisa su vínculo.');
+ const ri=matches[0]?.i??(rows.reduce((last,r,i)=>r.values?.some(c=>c.userEnteredValue||c.formattedValue)?i:last,0)+1),sid=sheet.properties.sheetId;
+ exigir(ri<10000,'GOOGLE_PANEL_LLENO','El panel supera el rango operativo admitido.');
+ // Primero amplía la tabla nativa: copiar formatos de filas con banding provoca un conflicto de Google.
+ const preparar=[];if(ri>=(prop.properties.gridProperties?.rowCount??10000))preparar.push({appendDimension:{sheetId:sid,dimension:'ROWS',length:ri+1-prop.properties.gridProperties.rowCount}});
+ if(table.range.endRowIndex<ri+1)preparar.push({updateTable:{table:{tableId:table.tableId,range:{...table.range,endRowIndex:ri+1}},fields:'range'}});
+ if(preparar.length)await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:preparar})});
+ const requests=[];
+ if(matches.length){const b=matches[0].r.values?.[1];if(b?.effectiveValue?.errorValue||b?.userEnteredValue?.formulaValue)requests.push({updateCells:{start:{sheetId:sid,rowIndex:ri,columnIndex:1},rows:[{values:[celdaEnlaceInventario(archivo)]}],fields:'userEnteredValue,chipRuns'}});}
+ else {
+  const fs=hojas[1].filas.slice(1),clientes=[...new Set(fs.map(r=>nombreCliente(r[4])))].join(' · '),estado=n.estado==='ENTREGADO'?'Entregado':n.borrador?'Recibido':'En Proceso',total=textoDecimal(fs.reduce((sum,r)=>sum+(decimal(r[16]?.numero??r[16])??0n),0n));
+  const responsable=n.responsable||'',col=table.columnProperties?.find(c=>c.columnIndex===8),allowed=col?.dataValidationRule?.condition?.values?.map(v=>v.userEnteredValue)||[];
+  const nombre=allowed.find(v=>normalizar(v)===normalizar(responsable))||allowed.find(v=>String(v).trim().toUpperCase().split(/\s+/).sort().join(' ' )===responsable.trim().toUpperCase().split(/\s+/).sort().join(' '))||responsable;
+  const values=[clientes,'',archivo,'','',n.sede,estado,'',nombre].map(v=>({userEnteredValue:{stringValue:String(v)}}));
+  values[1]=celdaEnlaceInventario(archivo);values[3]=fechaPanel(n.fecha_inicio);values[4]=fechaPanel(n.fecha_entrega);
+  values.push(...[Number(total),new Set(fs.map(r=>r[6])).size,new Set(fs.map(r=>r[14])).size].map(v=>({userEnteredValue:{numberValue:v}})));
+  requests.push({updateCells:{start:{sheetId:sid,rowIndex:ri,columnIndex:0},rows:[{values}],fields:'userEnteredValue,chipRuns,userEnteredFormat.numberFormat'}});
+ }
+ if(requests.length)await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests})});
+ const check=await read(),verified=check.sheets?.[0],row=verified?.data?.[0]?.rowData?.[ri];
+ exigir(text(row?.values?.[2])===archivo&&!row?.values?.[1]?.effectiveValue?.errorValue,'GOOGLE_PANEL_SIN_CONFIRMAR','No se confirmó el vínculo en el panel; revisa antes de repetir.');
 }
 
 // Actualiza solo indicadores del panel, sin sustituir estados, fórmulas ni notas de producción.

@@ -1,3 +1,4 @@
+import {sincronizarConteosGoogle} from './conteos-google.mjs';
 import {consolidadoEnProceso} from './consolidado-proceso.mjs';
 import {actualizarMetricasPanel} from './plantilla-operativa.mjs';
 import {crearPlanillaGoogle} from './planilla-google.mjs';
@@ -20,8 +21,8 @@ import {zip} from './archivos.mjs';
 import {obtenerConector,sincronizarEventoGoogle} from './conectores.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 export async function solicitarTrabajo(pool,p,s){
- uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO','ZIP','REPORTE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
- return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(['AUDITORIA','PUBLICACION','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':['ZIP','REPORTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO'].includes(s.tipo)?per.exportar:per.recordatorios,'SIN_PERMISO','Tu rol no tiene este permiso.');
+ uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO','ZIP','REPORTE','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
+ return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(['AUDITORIA','PUBLICACION','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':['ZIP','REPORTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO'].includes(s.tipo)?per.exportar:per.recordatorios,'SIN_PERMISO','Tu rol no tiene este permiso.');
  if(s.tipo==='PLANILLA_GOOGLE'){uuid(s.inventarioId);const {datosReporteAutorizado}=await import('./reportes.mjs');const r=await datosReporteAutorizado(c,p,s.inventarioId);exigir(!r.ciego,'SIN_PERMISO','El conteo ciego no permite crear planillas con stock.');}
  if(s.tipo==='GOOGLE_ESTADOS')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona un año y una sede autorizada.');
  if(s.tipo==='GOOGLE_DELTA')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');if(s.tipo==='GOOGLE_DELTA'&&s.archivos!==undefined)exigir(Array.isArray(s.archivos)&&s.archivos.length>0&&s.archivos.length<=200&&new Set(s.archivos).size===s.archivos.length&&s.archivos.every(id=>/^[A-Za-z0-9_-]{20,120}$/.test(id)),'SOLICITUD_INVALIDA','Selección de archivos inválida.');if(s.tipo==='GOOGLE_APLICAR'){uuid(s.planId);exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&Array.isArray(s.grupos)&&s.grupos.length>0&&s.grupos.length<=1000&&s.grupos.every(x=>/^[a-f0-9]{64}$/.test(x)));}
@@ -39,7 +40,7 @@ export async function solicitarTrabajo(pool,p,s){
  const id=randomUUID(),resultado={trabajoId:id,estado:'PENDIENTE'};await c.execute('INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,?,?,\'{}\')',[id,p.actorId,s.tipo,JSON.stringify(s)]);await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',\'null\')',[p.actorId,s.operacionId,'trabajo:'+s.tipo,d,JSON.stringify(resultado)]);return resultado;
  });
 }
-export async function consultarTrabajo(pool,p,id){uuid(id);return transaccionOperativa(pool,p,async c=>{const [[r]]=await c.execute('SELECT id,tipo,estado,progreso,resultado FROM ims_cm_trabajo WHERE id=? AND actor_id=?',[id,p.actorId]);exigir(r,'SIN_PERMISO','Trabajo no autorizado.');if(r.tipo==='PLANILLA_GOOGLE'){const [[j]]=await c.execute('SELECT parametros FROM ims_cm_trabajo WHERE id=?',[id]);const {datosReporteAutorizado}=await import('./reportes.mjs');const d=await datosReporteAutorizado(c,p,parse(j.parametros).inventarioId);exigir(!d.ciego,'SIN_PERMISO','Se revocó el acceso a la planilla.');}if(['CENTRO_REVISION','CENTRO_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes('UIO'),'SIN_PERMISO','La revisión de cronograma y cuentas requiere administración de UIO.');}if(['GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','La revisión de Google requiere administración de la sede.');const d=parse(r.resultado),gs=r.tipo==='GOOGLE_DELTA'?d.grupos:r.tipo==='GOOGLE_ESTADOS'?d.agenda:d.gruposAplicados;exigir((gs||[]).every(g=>pf.sedes.includes(g.sede)),'SIN_PERMISO','Se revocó una sede del resultado.');}return {...r,resultado:parse(r.resultado)};});}
+export async function consultarTrabajo(pool,p,id){uuid(id);return transaccionOperativa(pool,p,async c=>{const [[r]]=await c.execute('SELECT id,tipo,estado,progreso,resultado FROM ims_cm_trabajo WHERE id=? AND actor_id=?',[id,p.actorId]);exigir(r,'SIN_PERMISO','Trabajo no autorizado.');if(r.tipo==='PLANILLA_GOOGLE'){const [[j]]=await c.execute('SELECT parametros FROM ims_cm_trabajo WHERE id=?',[id]);const {datosReporteAutorizado}=await import('./reportes.mjs');const d=await datosReporteAutorizado(c,p,parse(j.parametros).inventarioId);exigir(!d.ciego,'SIN_PERMISO','Se revocó el acceso a la planilla.');}if(['CENTRO_REVISION','CENTRO_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes('UIO'),'SIN_PERMISO','La revisión de cronograma y cuentas requiere administración de UIO.');}if(['CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR'].includes(r.tipo)){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','La revisión de Google requiere administración de la sede.');const d=parse(r.resultado),gs=r.tipo==='CONTEOS_GOOGLE'?d.inventarios:r.tipo==='GOOGLE_DELTA'?d.grupos:r.tipo==='GOOGLE_ESTADOS'?d.agenda:d.gruposAplicados;exigir((gs||[]).every(g=>pf.sedes.includes(g.sede)),'SIN_PERMISO','Se revocó una sede del resultado.');}return {...r,resultado:parse(r.resultado)};});}
 export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOperativa(pool,p,async c=>{
  const [[r]]=await c.execute('SELECT tipo,estado,parametros,resultado FROM ims_cm_trabajo WHERE id=? AND actor_id=?',[id,p.actorId]);exigir(r&&['ZIP','CONSOLIDADO_PROCESO'].includes(r.tipo)&&r.estado==='COMPLETO','SIN_PERMISO','El reporte no está disponible.');const pf=await perfilCentro(c,p);exigir(pf.permisos.exportar,'SIN_PERMISO','Tu rol no exporta.');
  // Un archivo ya generado tampoco concede acceso después de revocar permisos.
@@ -49,20 +50,22 @@ export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOpe
 export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,clienteHojas,clienteCentro,intervalo=3000}){
  const enviarAgenda=async(config,e)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await lideresRecordatorio(pool,e.id);exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien líderes de Calendar.');asistentes=us.map(u=>u.correo);}return google(config,{...e,asistentes});};
  const correo=async mensaje=>enviar?enviar(await obtenerConector(pool,'SMTP',clave),mensaje):enviarCorreoConfigurado(pool,clave,mensaje);
- let ocupado=false,cerrado=false,enCurso=Promise.resolve(),ultimoPlan='';
+ let ocupado=false,cerrado=false,enCurso=Promise.resolve(),ultimoPlan='',ultimoConteos=0;
  const ejecutar=async()=>{if(ocupado||cerrado)return;ocupado=true;
  try{
+  if(actorAutomatico&&Date.now()-ultimoConteos>=15000){ultimoConteos=Date.now();await programarConteosGoogle(pool,{clave,actorId:actorAutomatico});}
   await continuarSincronizaciones(pool,clave);
   if(actorAutomatico){const ahora=new Date(),hoy=diaEcuador(ahora),hora=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora),minuto=hoy+' '+hora;if(minuto!==ultimoPlan){ultimoPlan=minuto;await programarServiciosCentro(pool,{clave,actorId:actorAutomatico,hoy,hora});}}
   // OAuth tiene su propio vencimiento y consumo de un solo uso en el retorno.
   // TIMESTAMP se compara y escribe con la hora de la misma sesión MySQL.
   await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE tipo<>'GOOGLE_OAUTH' AND estado='EJECUTANDO' AND actualizado_en<DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 15 MINUTE)",[JSON.stringify({mensaje:'No se confirmó este trabajo. Revisa el resultado antes de repetir un envío.'})]);
-  const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY creado_en,id LIMIT 1");if(!job)return;
+  const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY (tipo='CONTEOS_GOOGLE') DESC,creado_en,id LIMIT 1");if(!job)return;
   const [claim]=await pool.execute("UPDATE ims_cm_trabajo SET estado='EJECUTANDO',actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=? AND estado='PENDIENTE'",[job.id]);if(claim.affectedRows!==1)return;const p={actorId:job.actor_id},s=parse(job.parametros);let r;
   try{
    if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});
    else if(job.tipo==='CENTRO_REVISION')r=await prepararMigracionCentro(pool,p,clave,job.id,{anio:s.anio,...(clienteCentro?{cliente:clienteCentro}:{})});
    else if(job.tipo==='CENTRO_APLICAR')r=await aplicarMigracionCentro(pool,p,clave,{...s,operacionId:uuidEstable('centro-aplicar-trabajo',job.id)});
+   else if(job.tipo==='CONTEOS_GOOGLE')r=await sincronizarConteosGoogle(pool,p,clave,{onProgress:async resultado=>{await pool.execute('UPDATE ims_cm_trabajo SET resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[JSON.stringify(resultado),job.id]);}});
    else if(job.tipo==='GOOGLE_DELTA')r=await prepararDeltaGoogle(pool,p,clave,job.id,{archivos:s.archivos??null,...(clienteHojas?{cliente:clienteHojas}:{}),onProgress:async n=>{await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[n,job.id]);}});
    else if(job.tipo==='GOOGLE_APLICAR')r=await aplicarDeltaGoogle(pool,p,clave,{...s,operacionId:uuidEstable('google-aplicar-trabajo',job.id)});
    else if(job.tipo==='PLANILLA_GOOGLE')r=await crearPlanillaGoogle(pool,p,clave,s.inventarioId);
@@ -118,6 +121,7 @@ export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuado
   const [nuevos]=await pool.execute("SELECT i.id FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.sede='UIO' AND n.borrador=0 AND i.estado IN ('EN_PROCESO','EN_VALIDACION','ENTREGADO') AND EXISTS(SELECT 1 FROM ims_cm_auditoria a WHERE a.tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.inventarioId'))=i.id) AND NOT EXISTS(SELECT 1 FROM ims_op_linea l WHERE l.inventario_id=i.id AND l.origen_drive IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=i.id AND NOT EXISTS(SELECT 1 FROM ims_op_permiso pe WHERE pe.inventario_id=i.id AND pe.cliente_id=ic.cliente_id AND pe.actor_id=?)) AND (n.mostrar_depot=1 OR NOT EXISTS(SELECT 1 FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=i.id AND NOT EXISTS(SELECT 1 FROM ims_nat_perfil np WHERE np.inventario_id=i.id AND np.cliente_id=ic.cliente_id AND np.actor_id=? AND np.rol='SUPERVISOR'))) AND NOT EXISTS(SELECT 1 FROM ims_cm_origen_google o WHERE o.inventario_id=i.id) AND NOT EXISTS(SELECT 1 FROM ims_cm_trabajo j WHERE j.tipo='PLANILLA_GOOGLE' AND JSON_UNQUOTE(JSON_EXTRACT(j.parametros,'$.inventarioId'))=i.id AND JSON_EXTRACT(j.parametros,'$.plantillaOperativa')=true AND JSON_UNQUOTE(JSON_EXTRACT(j.parametros,'$.cuentaPlantilla'))=?) ORDER BY i.id LIMIT 100",[actorId,actorId,cfg.cuenta]);
   for(const i of nuevos)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-plantilla-operativa',[i.id,cfg.cuenta]),tipo:'PLANILLA_GOOGLE',inventarioId:i.id,plantillaOperativa:true,cuentaPlantilla:cfg.cuenta});
  }
+
  if(cfg?.sincronizarAgenda)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-agenda-diaria',[hoy,cfg.cuenta,cfg.calendario]),tipo:'CALENDARIO_LOTE',desde:hoy.slice(0,4)+'-01-01',hasta:(Number(hoy.slice(0,4))+1)+'-12-31'});
  if(cfg?.lecturaProgramada&&cfg.hojasLectura){
   const franjaRapida=hora;
@@ -165,4 +169,11 @@ async function continuarSincronizaciones(pool, clave) {
    if(e.codigo)await pool.execute(`UPDATE ims_cm_trabajo SET resultado=JSON_SET(resultado,'$.sincronizacionContinuada',true,'$.errorSincronizacion',?) WHERE id=?`,[e.message,job.id]);
   }
  }
+}
+
+// Capturas operativas: cola durable independiente del barrido completo del histórico.
+export async function programarConteosGoogle(pool,{clave,actorId,ahora=Date.now()}){
+ const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);if(!cfg?.lecturaProgramada||!cfg.hojasLectura||!cfg.reportesSheets)return;
+ const [[activo]]=await pool.execute("SELECT id FROM ims_cm_trabajo WHERE tipo='CONTEOS_GOOGLE' AND estado IN ('PENDIENTE','EJECUTANDO') LIMIT 1");if(activo)return;
+ return solicitarTrabajo(pool,{actorId},{operacionId:uuidEstable('cm-conteos-google',[Math.floor(ahora/15000),cfg.cuenta]),tipo:'CONTEOS_GOOGLE',automatico:true});
 }

@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planConteosGoogle} from '../src/centro/conteos-google.mjs';
+import {compartirEquipoInventario} from '../src/centro/equipo-google.mjs';
+const l={id:'linea',cliente:'HYCITE2',sku:'0001',posicion:'BM-A-1-1',depot:'10.000000000',conteo_1:null,conteo_2:null,conteo_final:null,ajuste:null,version:'0'};
+test('sincronización conserva cero, etapas y alias comercial en ambas direcciones',()=>{
+ const g={...l,cliente:'HYCITE',fila:2,conteo_1:'0.000000000'},a=planConteosGoogle([l],[g]);assert.equal(a.entradas.length,1);assert.equal(a.entradas[0].cantidad,'0.000000000');assert.equal(a.salidas.length,0);
+ const b=planConteosGoogle([{...l,conteo_1:'0.000000000',conteo_2:'2.000000000'}],[g]);assert.equal(b.salidas.length,1);assert.equal(b.salidas[0].etapa,2);assert.equal(b.incidencias.length,0);
+});
+test('no publica ni importa sobre cantidades distintas, stock cambiado, identidades repetidas o reinicios',()=>{
+ for(const [locales,remotas,op,motivo]of [
+ [[{...l,conteo_1:'1.000000000'}],[{...l,conteo_1:'2.000000000'}],{},'CAPTURAS_DISTINTAS'],
+ [[l],[{...l,depot:'9.000000000',conteo_1:'1.000000000'}],{},'EXISTENCIA_NO_UNIVOCA'],
+ [[l,l],[{...l,conteo_1:'1.000000000'}],{},'EXISTENCIA_NO_UNIVOCA'],
+ [[l],[{...l,conteo_1:'1.000000000'}],{reiniciadas:new Set([l.id])},'CONTEO_REINICIADO_EN_IMS'],
+ [[l],[{...l,conteo_final:'1.000000000'}],{},'SECUENCIA_REQUIERE_REVISION']]){const p=planConteosGoogle(locales,remotas,op);assert.equal(p.entradas.length+p.salidas.length,0);assert.equal(p.incidencias[0].motivo,motivo);}
+});
+test('mismo SKU en estados de mercancía distintos se trata como existencias separadas',()=>{const a={...l,estado_mercancia:'NUV'},b={...l,id:'otra',estado_mercancia:'AVERIADO'};const p=planConteosGoogle([a,b],[{...a,conteo_1:'2.000000000'},{...b,conteo_1:'0.000000000'}]);assert.equal(p.entradas.length,2);assert.deepEqual(p.entradas.map(x=>x.cantidad),['2.000000000','0.000000000']);});
+test('permisos Drive preservan propietarios, promueven lectores y no envían correos',async()=>{
+ const pool={execute:async sql=>sql.includes('ims_cm_politica_ui')?[[{datos:'{}',version:0}]]:[[{rol:'ADMIN',correo:'owner@example.test'},{rol:'OPERARIO',correo:'reader@example.test'},{rol:'OPERARIO',correo:'new@example.test'}]]},calls=[];
+ const json=async(url,o)=>{calls.push({url,...o});if(o.method==='GET')return {permissions:[{id:'1',role:'owner',type:'user',emailAddress:'owner@example.test'},{id:'2',role:'reader',type:'user',emailAddress:'reader@example.test'}]};return {};};
+ const r=await compartirEquipoInventario(pool,'inv','archivo_sintetico_google_12345',json,{});assert.equal(r.editoresConservados,1);assert.equal(r.editoresConcedidos,2);assert.ok(calls.slice(1).every(c=>c.url.includes('sendNotificationEmail=false')));assert.equal(calls[1].method,'PATCH');assert.equal(JSON.parse(calls[2].body).role,'writer');
+});

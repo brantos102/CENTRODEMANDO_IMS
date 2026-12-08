@@ -12,3 +12,7 @@ test('el formato de cantidades es explícito: CIBERC miles no cambia decimales d
 test('cabeceras duplicadas, desconocidas, filas anchas y comillas incompletas bloquean toda la lectura',()=>{
  for(const csv of ['sku,depot,depot\na,1,1','sku,depot,intruso\na,1,x','sku,depot\na,1,x','sku,depot\n"a,1'])assert.throws(()=>leerCsv(csv));
 });
+
+test('diagnóstico distingue ausentes, cero y variantes sin quitar filas ni ceros de SKU',async()=>{
+ const {diagnosticarStock}=await import('../public/stock-csv.mjs');const filas=[{sku:'001',depot:'0',categoria:'DISPONIBLE',estadoMercancia:'NUV'},{sku:'001_U',depot:'2'},{sku:'ABC-X',depot:'1'}];const d=diagnosticarStock(filas,['001','002','ABC']);assert.deepEqual(d.noEncontrados,['002','ABC']);assert.deepEqual(d.sinStock,['001']);assert.deepEqual(d.variantes,['001_U','ABC-X']);assert.equal(filas.length,3);
+});
