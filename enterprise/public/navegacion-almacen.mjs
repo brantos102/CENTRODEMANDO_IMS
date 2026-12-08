@@ -52,3 +52,13 @@ export function rutaPorPasillos(origen,destino,obstaculos,suelos,{paso=.4,limite
 export function limitarCamara(origen,destino,obstaculos){
  const pasos=Math.max(1,Math.ceil(Math.hypot(destino.x-origen.x,destino.y-origen.y,destino.z-origen.z)/.08));let ultimo={...origen};for(let i=1;i<=pasos;i++){const t=i/pasos,p={x:origen.x+(destino.x-origen.x)*t,y:origen.y+(destino.y-origen.y)*t,z:origen.z+(destino.z-origen.z)*t};if(obstaculos.alrededor(p,.08).some(o=>p.x>o.x-.08&&p.x<o.x+o.dx+.08&&p.y>o.y-.08&&p.y<o.y+o.dy+.08&&p.z>o.z-.08&&p.z<o.z+o.dz+.08))break;ultimo=p;}return ultimo;
 }
+
+// Referencias geométricas del avatar; nunca representan geolocalización real.
+export function ubicacionesCercanas(posiciones,seleccion,avatar,limite=4){
+ if(!seleccion)return [];
+ const origen=avatar||{x:seleccion.x+seleccion.dx/2,y:seleccion.y+seleccion.dy/2,z:seleccion.z,angulo:0};
+ return posiciones.filter(p=>p.id!==seleccion.id&&p.almacen===seleccion.almacen&&p.piso===seleccion.piso).map(p=>{
+ const dx=p.x+p.dx/2-origen.x,dy=p.y+p.dy/2-origen.y,dz=p.z-seleccion.z,lateral=dx*Math.cos(origen.angulo)-dy*Math.sin(origen.angulo),frente=dx*Math.sin(origen.angulo)+dy*Math.cos(origen.angulo);
+ return {p,distancia:Math.hypot(dx,dy,dz),lado:Math.abs(dz)>.5&&Math.hypot(dx,dy)<2?(dz>0?'Arriba':'Abajo'):Math.abs(lateral)>Math.abs(frente)?(lateral>0?'Derecha':'Izquierda'):(frente>=0?'Delante':'Detrás')};
+ }).sort((a,b)=>a.distancia-b.distancia||a.p.posicion.localeCompare(b.p.posicion)).slice(0,limite);
+}

@@ -4,7 +4,7 @@ import {identificarEstructura,aplicarLayoutFisico,validarPerfilLayout} from '../
 import {generarMapaPosiciones} from '../public/mapa-posiciones.mjs';
 import {leerCatalogo} from '../public/catalogos-csv.mjs';
 import {csvPosiciones} from './fixtures/catalogos-csv.mjs';
-import {sumarLectura} from '../public/borradores-wms.mjs';
+import {sumarLectura,politicaLectura} from '../public/borradores-wms.mjs';
 import {posicionesWms} from '../src/dominio/posiciones-wms.mjs';
 import {leerOcupacionSQL,normalizarOcupacion} from '../src/centro/ocupacion.mjs';
 import {validarConector} from '../src/centro/conectores.mjs';
@@ -63,3 +63,10 @@ test('cotejo del código lee contenido, sin propiedades ni modificaciones a Goog
 test('no activa ocupación de otra instancia que responda en el mismo puerto',async()=>{let consultas=0;const driver={ConnectionPool:class{async connect(){return this;}request(){return {query:async()=>{consultas++;return {recordset:[{...permisos,instancia:'OTRA'}]};}};}async close(){}}};await assert.rejects(()=>leerOcupacionSQL({},{driver}),e=>e.codigo==='INSTANCIA_SQL_NO_CONFIRMADA');assert.equal(consultas,1);});
 
 test('códigos de ubicaciones sin tipo confirmado no se interpretan como torres de sesenta niveles',()=>{const m=aplicarLayoutFisico(modelo([{POSICION_COD:'NAT-A-01-60',BODEGA:'NAT',CALLE:'A',COLUMNA:'01',NIVEL:'60',TIPO_POS:'SIN_ASIGNAR_TIPO',ALTO:'100'}]),perfil),p=m.posiciones[0];assert.equal(p.z,0);assert.equal(p.dz,1);assert.equal(p.nivel,'60');assert.deepEqual(p.dimensionesCm,[120,100,100]);assert.equal(p.estructuraSinConfirmar,true);assert.ok(m.avisos.some(a=>a.codigo==='TIPO_FISICO_NO_CONFIRMADO'));});
+
+test('escáner acumula unidades, confirma totales exactos y fuerza una unidad por serie',()=>{
+ for(const cantidadEntrada of ['1','01','1.000','1,0'])assert.deepEqual(politicaLectura({cantidadEntrada,anterior:'2'}),{cantidad:'3',guardar:false,serie:false});
+ for(const cantidadEntrada of ['0','6','0.125','9007199254740993.000000001'])assert.deepEqual(politicaLectura({cantidadEntrada,anterior:'2'}),{cantidad:cantidadEntrada,guardar:true,serie:false});
+ for(const cantidadEntrada of ['99','0','','1'])assert.deepEqual(politicaLectura({serie:'SN-001',cantidadEntrada,anterior:'9'}),{cantidad:'1',guardar:true,serie:true});
+ assert.equal(politicaLectura({serie:'N/A',anterior:'2'}).cantidad,'3');assert.throws(()=>politicaLectura({cantidadEntrada:''}));assert.throws(()=>politicaLectura({cantidadEntrada:'-1'}));
+});

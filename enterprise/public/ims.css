@@ -108,3 +108,10 @@ body.ims-terminal .ims-home-lateral .ims-ubicacion{background:color-mix(in srgb,
 
 #ims-equipo-posicion{margin:.35rem 1rem;padding:.5rem .8rem;border-left:3px solid #1c58d7}
 #ims-equipo-posicion.coincidencia,#ims-aviso-compartido{background:#fff2ce;color:#513300;border-left:4px solid #c68100;padding:.65rem}
+
+/* Orientación siempre separada de las etiquetas; las coincidencias no cambian los colores de resultado. */
+.almacen-orientacion{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border:1px solid #8dabeb66;border-radius:14px;background:var(--s-panel,#f5f8ff);color:var(--s-text,#142b50);font-size:12px}.almacen-orientacion>small{flex-basis:100%;font-size:10px}.almacen-orientacion button{padding:6px 9px;font-size:11px;min-height:30px}.almacen-vecinas{display:flex;gap:5px;flex-wrap:wrap}.almacen-marcas .almacen-marca.coincidencia{outline:3px solid #a855f7;outline-offset:2px}.almacen-marcas .almacen-marca.seleccionada{outline:3px solid #fff;outline-offset:3px;border-color:#fff!important;background:#1760df!important}
+#ims-busqueda-resultados{margin-top:10px;max-height:300px;overflow:auto}#ims-busqueda-resultados>strong{display:block}.ims-producto-ubicacion{padding:10px 0;border-bottom:1px solid #8dabeb66}.ims-producto-ubicacion strong,.ims-producto-ubicacion small{display:block;overflow-wrap:anywhere}.ims-producto-ubicacion button{padding:7px 9px;margin:6px 4px 0 0;font-size:11px}.ims-producto-ubicacion small{font-size:10px}
+@media(min-width:1100px){body.ims-terminal.ims-seleccionado #ims-mapa .almacen-orientacion{position:absolute;top:176px;left:auto;right:18px;width:300px;z-index:4;background:color-mix(in srgb,var(--s-panel,#fff) 94%,transparent);max-height:265px;overflow:auto}body.ims-terminal[data-ims-vista=mapa] #ims-mapa .almacen-orientacion{left:auto}}
+
+.almacen-orientacion>label{width:100%;font-size:10px}.almacen-orientacion #mapa-posicion{padding:6px;font-size:11px;min-height:30px}.almacen-orientacion{align-content:start}

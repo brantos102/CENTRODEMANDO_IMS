@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {suelosAlmacen,suelosRecorrido,frentePosicion,avanzarAvatar} from '../public/navegacion-almacen.mjs';
+import {suelosAlmacen,suelosRecorrido,frentePosicion,avanzarAvatar,ubicacionesCercanas} from '../public/navegacion-almacen.mjs';
 import {rutaDestino} from '../public/ruta-destino.mjs';
 import {imagenEvidencia} from '../src/centro/evidencias.mjs';
 import {asegurarObjetoDrive} from '../src/centro/drive-evidencias.mjs';
@@ -14,3 +14,9 @@ test('Drive conserva el ID de un envío incierto y verifica propiedad, padre y h
 test('Drive solicita solo drive.file y requiere activación explícita en OAuth',()=>{const app={clienteId:'id',correo:'p@example.invalid'},scope=a=>parametrosGoogle(a,'https://example.invalid/cb','state','v').get('scope');assert.ok(!scope(app).includes('drive'));assert.ok(scope({...app,permitirDrive:true}).includes('https://www.googleapis.com/auth/drive.file'));assert.ok(!scope({...app,permitirDrive:true}).includes('https://www.googleapis.com/auth/drive '));});
 
 test('el recorrido en planta alta se limita a las plataformas del mezzanine',()=>{const zonas=[{nombre:'MEZZANINE',x:0,y:0,ancho:4,fondo:3}],pisos=suelosRecorrido([rack],{ancho:50,fondo:100},zonas,2.1),fin=avanzarAvatar({x:2,y:2,z:2.1},0,20,[],pisos);assert.ok(fin.y<3);assert.equal(fin.z,2.1);});
+
+test('referencias cercanas siguen al avatar sin mezclar almacenes ni plantas',()=>{
+ const centro={...rack,id:'a',almacen:'UIO',x:0,y:0,dx:1,dy:1},derecha={...centro,id:'b',posicion:'B',x:3},izquierda={...centro,id:'c',posicion:'C',x:-3},otros=[{...derecha,id:'otra-planta',piso:2},{...derecha,id:'otra-sede',almacen:'GYE'}];
+ const refs=ubicacionesCercanas([centro,derecha,izquierda,...otros],centro,{x:.5,y:.5,z:0,angulo:0});assert.deepEqual(refs.map(r=>[r.p.id,r.lado]),[['b','Derecha'],['c','Izquierda']]);
+ assert.equal(ubicacionesCercanas([derecha],centro,{x:.5,y:.5,z:0,angulo:Math.PI})[0].lado,'Izquierda');assert.deepEqual(ubicacionesCercanas([centro],null,null),[]);
+});

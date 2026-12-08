@@ -8,3 +8,11 @@ export async function retirarBorrador(actorId,inventarioId,lineaId){const db=awa
 
 // Cada lectura conserva sus datos al pulsar Registrar; una petición en curso no la descarta.
 export function crearColaLecturas(){let cola=Promise.resolve();return {agregar(fn){const p=cola.catch(()=>{}).then(fn);cola=p;return p;},terminar(){return cola.catch(()=>{});}};}
+
+// Una serie leída confirma una unidad; un SKU con cantidad 1 acumula sin avanzar de etapa.
+export function politicaLectura({serie='',cantidadEntrada='1',anterior='0'}){
+ const serial=String(serie||'').trim();
+ if(serial&&!['0','N/A'].includes(serial.toUpperCase()))return {cantidad:'1',guardar:true,serie:true};
+ const normal=cantidadNormalizada(cantidadEntrada),esUnidad=mostrarCantidad(normal)==='1';
+ return {cantidad:esUnidad?sumarLectura(anterior,'1'):normal,guardar:!esUnidad,serie:false};
+}
