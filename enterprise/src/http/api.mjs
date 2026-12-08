@@ -235,7 +235,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         }
         if(req.method==='POST'&&ruta==='consolidar')return json(res,200,await consolidarCentro(pool,principal,await leerJson(req)));
         if(req.method==='POST'&&ruta==='codigos/previsualizar')return json(res,200,await previsualizarCodigos(pool,principal,await leerJson(req,4*1024*1024)));
-        if(req.method==='POST'&&['observacion-inventario','responsable','evento','accion','vincular','carpeta','archivar','perfil','clave','usuario','usuario-estado','usuario-clave','usuario-rol','codigos'].includes(ruta))return json(res,200,await mutarCentro({pool,principal,claveCentro,tipo:ruta,solicitud:await leerJson(req,ruta==='codigos'?4*1024*1024:undefined)}));
+        if(req.method==='POST'&&['observacion-inventario','responsable','evento','accion','vincular','carpeta','archivar','perfil','clave','usuario','usuario-estado','usuario-clave','usuario-rol','codigos','ocultar-panel'].includes(ruta))return json(res,200,await mutarCentro({pool,principal,claveCentro,tipo:ruta,solicitud:await leerJson(req,ruta==='codigos'?4*1024*1024:undefined)}));
         return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
       }
       if(url.pathname.startsWith('/api/erp/')){

@@ -8,6 +8,7 @@ import {planificarCodigos} from './programacion-codigos.mjs';
 import {encolarCambioCalendario} from './agenda-automatica.mjs';
 import {monitorEnConexion} from './monitor.mjs';
 import {archivoLegado} from './legado.mjs';
+import {filasOcultasPanel,panelVisible,ocultarFilaPanel} from './panel-oculto.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
@@ -95,6 +96,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
    return {usuarios:cargas,clientes:await kpisClientes(c,p,pf),alcance:'Inventarios operativos autorizados, separados por estado. El histórico permanece en reportes consolidados.'};
   }
   const [panel]=pf.sedes.length?await c.execute(`SELECT * FROM ims_cm_panel WHERE sede IN (${marcador(pf.sedes)}) ORDER BY origen_fila`,pf.sedes):[[]];for(const r of panel){r.fecha_inicio=date(r.fecha_inicio);r.fecha_fin=date(r.fecha_fin);}
+  const ocultosPanel=await filasOcultasPanel(c,pf.sedes);
   const [panelGoogle]=pf.sedes.length?await c.execute(`SELECT archivo,datos,actualizado_en FROM ims_cm_panel_google WHERE vigente=1 AND sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   const actualesGoogle=new Map(panelGoogle.map(f=>[f.archivo,parse(f.datos)]));
   for(const f of actualesGoogle.values()){
@@ -137,7 +139,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
   const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
   const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panelVisible(panel,ocultosPanel).map(({datos,...r})=>r),panelOcultos:pf.permisos.crear?[...ocultosPanel.values()]:[],kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');
@@ -282,6 +284,8 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
   }else if(tipo==='usuario-estado'){
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId&&typeof s.activo==='boolean','SIN_PERMISO','Solo el administrador modifica otras cuentas.');uuid(s.actorId);
    const [[u]]=await c.execute('SELECT actor_id FROM ims_cm_perfil WHERE actor_id=?',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');await c.execute('UPDATE ims_op_actor SET activo=? WHERE id=?',[s.activo?1:0,s.actorId]);await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,activo:s.activo};
+  }else if(tipo==='ocultar-panel'){
+   const r=await ocultarFilaPanel(c,pf,p.actorId,s);antes=r.antes;despues=r.despues;resultado=r.resultado;
   }else if(tipo==='codigos'){
    exigir(pf.rol==='ADMIN'&&pf.sedes.includes(s.sede),'SIN_PERMISO','Carga de códigos reservada al administrador.');const cliente=texto(s.cliente,255,true);
    if(s.alcance){const [actuales]=await c.execute('SELECT id,sku,abc,meses FROM ims_cm_codigo WHERE sede=? AND cliente=? ORDER BY sku FOR UPDATE',[s.sede,cliente]),plan=planificarCodigos({...s,cliente},actuales);exigir(plan.firma===s.firmaEsperada,'VERSION_DESACTUALIZADA','La programación o la tabla cambió. Revisa de nuevo la vista previa antes de aplicar.');for(const f of plan.propuestas)await c.execute(`INSERT INTO ims_cm_codigo(id,sede,cliente,sku,abc,meses,origen) VALUES (?,?,?,?,?,?,'NATIVO') ON DUPLICATE KEY UPDATE abc=VALUES(abc),meses=VALUES(meses),origen='NATIVO'`,[randomUUID(),s.sede,cliente,f.sku,f.abc,JSON.stringify(f.meses)]);resultado={...plan.resumen,cargados:plan.resumen.codigosCargados};antes={totalesPorMes:plan.resumen.antes};despues={totalesPorMes:plan.resumen.despues};}

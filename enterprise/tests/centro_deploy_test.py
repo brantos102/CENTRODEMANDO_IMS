@@ -144,7 +144,7 @@ class ActualizacionConteoTest(unittest.TestCase):
     self.assertEqual(len(sql),11)
     self.assertEqual(sql[-1],f'GRANT UPDATE (`padre_id`,`nombre`) ON `{op.DB}`.`ims_cm_carpeta` TO {op.ACCOUNT};')
     self.assertEqual(sql[1],f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
-    self.assertEqual(sql[0],'USE `'+op.DB+'`;\n'+(DEPLOY.parent/'sql/018_orden_inventario.sql').read_text()+'\n'+(DEPLOY.parent/'sql/019_origen_google.sql').read_text()+'\n'+(DEPLOY.parent/'sql/020_acceso_google.sql').read_text()+'\n'+(DEPLOY.parent/'sql/021_reportes_clientes.sql').read_text())
+    self.assertEqual(sql[0],'USE `'+op.DB+'`;\n'+(DEPLOY.parent/'sql/018_orden_inventario.sql').read_text()+'\n'+(DEPLOY.parent/'sql/019_origen_google.sql').read_text()+'\n'+(DEPLOY.parent/'sql/020_acceso_google.sql').read_text()+'\n'+(DEPLOY.parent/'sql/021_reportes_clientes.sql').read_text()+'\n'+(DEPLOY.parent/'sql/022_panel_oculto.sql').read_text())
     for tabla,consulta in zip(('ims_cm_reporte_cliente','ims_cm_reporte_bloque','ims_auth_google','ims_auth_google_sesion','ims_cm_orden','ims_cm_presencia_linea','ims_cm_origen_google','ims_cm_panel_google'),sql[2:]):
      self.assertEqual(consulta,f'GRANT {cm.CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
     for nombre,contenido in perfiles.items():
