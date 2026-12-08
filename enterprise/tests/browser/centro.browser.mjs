@@ -536,7 +536,7 @@ test('rack solicitado conserva G04 a G11, limita alturas y alterna vista lineal 
  await p.reload();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='2');
  await p.locator('#almacen-modo-alertas').click();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='1');
  assert.match(await p.locator('#mapa-posicion').textContent(),/BM-G-04-5/);assert.doesNotMatch(await p.locator('#mapa-posicion').textContent(),/BM-G-11-4/);
- await p.locator('#mapa-lineal').click();assert.equal(await p.locator('#mapa-canvas').getAttribute('data-posiciones'),'1');
+ assert.equal(await p.locator('#mapa-lineal').isDisabled(),true);assert.equal(await p.locator('#mapa-canvas').getAttribute('data-posiciones'),'1');
  await p.locator('#almacen-modo-progreso').click();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='2');
 
  await p.locator('#ims-tabs [data-vista=analisis]').click();await p.waitForFunction(()=>document.querySelector('#op-kpis meter[aria-label="Faltantes"]')?.value===1);
@@ -544,5 +544,10 @@ test('rack solicitado conserva G04 a G11, limita alturas y alterna vista lineal 
  await p.getByLabel('Filtrar resultado',{exact:true}).selectOption('SOBRANTE');
  await p.waitForFunction(()=>document.querySelector('#op-kpis meter[aria-label="Sobrantes"]')?.value===1&&document.querySelector('#op-kpis meter[aria-label="Faltantes"]')?.value===0);
  assert.match(await p.locator('.ims-resultados tbody').textContent(),/SOBRANTE/);assert.match(await p.locator('.ims-graficas').textContent(),/SKU-G-0/);
+
+ await pool.execute('UPDATE ims_op_linea SET conteo_1=0,conteo_2=0,conteo_final=0 WHERE inventario_id=?',[r.inventarioId]);await p.reload();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='2');
+ await p.locator('#almacen-modo-alertas').click();assert.equal(await p.locator('#mapa-canvas').getAttribute('data-columnas-visibles'),'2');assert.match(await p.locator('.almacen-resumen').textContent(),/Alertas agrupadas/);
+ await p.locator('#mapa-posicion').selectOption({label:'BM-G-11-4 · RACK'});assert.match(await p.locator('#mapa-detalle').textContent(),/separación esquemática/);
+ await p.locator('#almacen-modo-progreso').click();assert.equal(await p.locator('#mapa-canvas').getAttribute('data-columnas-visibles'),'8');assert.equal(await p.locator('#mapa-lineal').isDisabled(),false);
 
 });

@@ -77,15 +77,15 @@ export function marcosParaInventario(modelo,solicitadas){
 }
 
 // Vista de consulta: despliega los tramos en X; las coordenadas originales no se guardan.
-export function layoutLineal(modelo,solicitadas){
- const marcos=marcosParaInventario(modelo,solicitadas),posiciones=[],nuevos=[];let siguienteX=0;
+export function layoutLineal(modelo,solicitadas,{compacto=false}={}){
+ const marcos=marcosParaInventario(modelo,solicitadas).map(m=>compacto?{...m,columnas:m.columnas.filter(c=>!c.contextual)}:m),posiciones=[],nuevos=[];let siguienteX=0;
  for(const m of marcos){const x=siguienteX,inicios=new Map();let ancho=0;for(const c of m.columnas){inicios.set(c,ancho);ancho+=c.ancho;}
   nuevos.push({...m,x,y:0,eje:'X',ancho,columnas:m.columnas.map(c=>({...c,inicio:inicios.get(c)}))});
-  for(const p of modelo.posiciones.filter(p=>p.layoutGrupo===m.id)){const u=m.eje==='X'?p.x-m.x:p.y-m.y,v=m.eje==='X'?p.y-m.y:p.x-m.x,c=m.columnas.find(c=>u>=c.inicio-.001&&u<c.inicio+c.ancho-.001);if(!c)continue;const f=p.frenteEstructura,base=x+inicios.get(c);
-   posiciones.push({...p,x:base+u-c.inicio,y:v,dx:m.eje==='X'?p.dx:p.dy,dy:m.eje==='X'?p.dy:p.dx,ejeEstructura:'X',frenteEstructura:f?{x:base,y:0,dx:m.eje==='X'?f.dx:f.dy,dy:m.eje==='X'?f.dy:f.dx}:null,origenGeometria:'VISTA_LINEAL'});
-  }siguienteX+=ancho+1.2;
+  for(const p of (compacto?solicitadas:modelo.posiciones).filter(p=>p.layoutGrupo===m.id)){const u=m.eje==='X'?p.x-m.x:p.y-m.y,v=m.eje==='X'?p.y-m.y:p.x-m.x,c=m.columnas.find(c=>u>=c.inicio-.001&&u<c.inicio+c.ancho-.001);if(!c)continue;const f=p.frenteEstructura,base=x+inicios.get(c);
+   posiciones.push({...p,x:base+u-c.inicio,y:v,dx:m.eje==='X'?p.dx:p.dy,dy:m.eje==='X'?p.dy:p.dx,ejeEstructura:'X',frenteEstructura:f?{x:base,y:0,dx:m.eje==='X'?f.dx:f.dy,dy:m.eje==='X'?f.dy:f.dx}:null,origenGeometria:compacto?'VISTA_ALERTAS':'VISTA_LINEAL'});
+  }siguienteX+=ancho+(compacto?.35:1.2);
  }
  // Posiciones sin marco (por ejemplo coordenadas explícitas) siguen disponibles.
- const ids=new Set(posiciones.map(p=>p.id));for(const p of solicitadas)if(!ids.has(p.id)){posiciones.push({...p,x:siguienteX,y:0,origenGeometria:'VISTA_LINEAL'});siguienteX+=p.dx+1.2;}
+ const ids=new Set(posiciones.map(p=>p.id));for(const p of solicitadas)if(!ids.has(p.id)){posiciones.push({...p,x:siguienteX,y:0,origenGeometria:compacto?'VISTA_ALERTAS':'VISTA_LINEAL'});siguienteX+=p.dx+(compacto?.35:1.2);}
  return {...modelo,posiciones,marcos:nuevos,zonas:[],plano:null,vistaLineal:true};
 }
