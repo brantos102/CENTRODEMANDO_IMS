@@ -142,7 +142,16 @@ $('op-analisis').addEventListener('click',()=>tarea(async()=>{const id=state.inv
   }
   cursor=datos.siguienteResultados||'';mas.hidden=!cursor;cuenta.textContent=body.rows.length+' / '+(datos.coincidencias??datos.avance.lineas)+' coincidencias · '+datos.avance.lineas+' líneas en el inventario. C1, C2 y C3 muestran capturas registradas; — indica pendiente.';
  };
- const cargar=async(ampliar=false)=>{filtrosAnalisis.set(id,{q:busqueda.value,resultado:filtro.value});const turno=++sec;try{const d=await api('/api/operacion/inventarios/'+id+'/analisis?'+new URLSearchParams({q:busqueda.value,resultado:filtro.value,cursor:ampliar?cursor:''}));if(turno!==sec||state.inv?.id!==id)return;pintar(d,ampliar);}catch(e){if(turno===sec)cuenta.textContent=e.message;}};
+ const actualizarResumen=datos=>{
+  resumen.textContent='Exactitud WMS · avance '+datos.avance.contadas+'/'+datos.avance.lineas+' líneas ('+datos.avance.porcentaje+'%).';
+  const valores=[formatearCantidad(datos.kpis.efectividadUnidades)+'%',formatearCantidad(datos.kpis.efectividadRef)+'%',formatearCantidad(datos.kpis.efectividadPos)+'%',formatearCantidad(datos.kpis.uniTotal),datos.kpis.refValidadas+' / '+datos.kpis.refTotal,datos.referenciasConDiferencia??'—'];
+  tarjetas.querySelectorAll('strong').forEach((e,i)=>e.textContent=valores[i]);
+  const botones=[...errores.querySelectorAll('button')];errores.replaceChildren(crear('h3','Distribución de errores'),barra('Faltantes',datos.faltantes??0,Math.max(datos.faltantes??0,datos.sobrantes??0)),barra('Sobrantes',datos.sobrantes??0,Math.max(datos.faltantes??0,datos.sobrantes??0)),...botones);
+  const lista=datos.topCriticos||[],limite=Math.max(1,...lista.map(x=>Number(x.unidades)));criticos.replaceChildren(crear('h3','Top 5 SKU críticos · unidades de diferencia absoluta'));
+  for(const x of lista){const b=crear('button','Revisar '+x.sku);b.type='button';b.onclick=()=>{busqueda.value=x.sku;filtro.value='';void cargar();reporte.scrollIntoView({block:'start'});};criticos.append(barra(x.sku,x.unidades,limite),b);}if(!lista.length)criticos.append(crear('p','Sin diferencias calculadas.'));
+  for(const [i,tipo]of ['motivos','justificaciones'].entries()){const box=graficas.children[i+2],titulo=box.firstElementChild;box.replaceChildren(titulo);for(const item of datos.categorias?.[tipo]||[])box.append(barra(item.nombre+' · '+item.porcentaje+'%',item.lineas,datos.avance.lineas));if(!(datos.categorias?.[tipo]||[]).length)box.append(crear('p','Sin categorías registradas.'));}
+ };
+ const cargar=async(ampliar=false)=>{filtrosAnalisis.set(id,{q:busqueda.value,resultado:filtro.value});const turno=++sec;try{const d=await api('/api/operacion/inventarios/'+id+'/analisis?'+new URLSearchParams({q:busqueda.value,resultado:filtro.value,cursor:ampliar?cursor:''}));if(turno!==sec||state.inv?.id!==id)return;actualizarResumen(d);pintar(d,ampliar);}catch(e){if(turno===sec)cuenta.textContent=e.message;}};
  busqueda.oninput=()=>{clearTimeout(timer);sec++;timer=setTimeout(()=>void cargar(),450);};filtro.onchange=()=>void cargar();mas.type='button';mas.onclick=()=>void cargar(true);
  for(const [i,v]of ['FALTANTE','SOBRANTE'].entries()){const b=crear('button','Ver '+v.toLowerCase()+'s');b.type='button';b.onclick=()=>{filtro.value=v;void cargar();reporte.scrollIntoView({block:'start'});};errores.append(b);}
  for(const x of top){const b=crear('button','Revisar '+x.sku);b.type='button';b.onclick=()=>{busqueda.value=x.sku;filtro.value='';void cargar();reporte.scrollIntoView({block:'start'});};criticos.append(b);}

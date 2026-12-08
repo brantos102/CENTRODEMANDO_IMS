@@ -531,4 +531,18 @@ test('rack solicitado conserva G04 a G11, limita alturas y alterna vista lineal 
  if(process.env.IMS_ARTEFACTOS)await p.screenshot({path:process.env.IMS_ARTEFACTOS+'/rack-plano.png',fullPage:true});await p.locator('#mapa-lineal').click();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.vistaLineal==='true');assert.deepEqual(await leer(),original);await p.locator('#mapa-posicion').selectOption({label:'BM-G-04-5 · RACK'});assert.match(await p.locator('#mapa-detalle').textContent(),/Vista lineal esquemática/);
  if(process.env.IMS_ARTEFACTOS)await p.screenshot({path:process.env.IMS_ARTEFACTOS+'/rack-lineal.png',fullPage:true});await p.locator('#mapa-lineal').click();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.vistaLineal==='false');assert.deepEqual(await leer(),original);
  const [[n]]=await pool.execute('SELECT COUNT(*) n FROM ims_op_operacion WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(n.n),0);await p.locator('#mapa-detalle button.primario').click();await p.waitForFunction(()=>document.querySelectorAll('#lineas tr[data-linea]').length===1);assert.match(await p.locator('#lineas').textContent(),/SKU-G-0/);
+ await pool.execute('UPDATE ims_op_linea SET conteo_1=0,conteo_2=0,conteo_final=0 WHERE inventario_id=? AND sku=?',[r.inventarioId,'SKU-G-0']);
+ await pool.execute('UPDATE ims_op_linea SET conteo_1=1,conteo_2=1,conteo_final=1 WHERE inventario_id=? AND sku=?',[r.inventarioId,'SKU-G-1']);
+ await p.reload();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='2');
+ await p.locator('#almacen-modo-alertas').click();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='1');
+ assert.match(await p.locator('#mapa-posicion').textContent(),/BM-G-04-5/);assert.doesNotMatch(await p.locator('#mapa-posicion').textContent(),/BM-G-11-4/);
+ await p.locator('#mapa-lineal').click();assert.equal(await p.locator('#mapa-canvas').getAttribute('data-posiciones'),'1');
+ await p.locator('#almacen-modo-progreso').click();await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.posiciones==='2');
+
+ await p.locator('#ims-tabs [data-vista=analisis]').click();await p.waitForFunction(()=>document.querySelector('#op-kpis meter[aria-label="Faltantes"]')?.value===1);
+ await pool.execute('UPDATE ims_op_linea SET conteo_1=2,conteo_2=2,conteo_final=2 WHERE inventario_id=? AND sku=?',[r.inventarioId,'SKU-G-0']);
+ await p.getByLabel('Filtrar resultado',{exact:true}).selectOption('SOBRANTE');
+ await p.waitForFunction(()=>document.querySelector('#op-kpis meter[aria-label="Sobrantes"]')?.value===1&&document.querySelector('#op-kpis meter[aria-label="Faltantes"]')?.value===0);
+ assert.match(await p.locator('.ims-resultados tbody').textContent(),/SOBRANTE/);assert.match(await p.locator('.ims-graficas').textContent(),/SKU-G-0/);
+
 });
