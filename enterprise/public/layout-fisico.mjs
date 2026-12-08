@@ -49,7 +49,7 @@ export function aplicarLayoutFisico(modelo,perfil=null){
     const u=cols.get(c)+ox,v=0;p.ejeEstructura=a.eje;p.frenteEstructura={x:a.x+(a.eje==='X'?cols.get(c):0),y:a.y+(a.eje==='Y'?cols.get(c):0),dx:a.eje==='X'?w:baseProf,dy:a.eje==='Y'?w:baseProf};p.x=a.x+(a.eje==='X'?u:v);p.y=a.y+(a.eje==='X'?v:u);p.dx=a.eje==='X'?span:prof;p.dy=a.eje==='X'?prof:span;p.z=zBase+bases[nivel-1]+oz;p.dz=p.dimensionesCm[2]/100;if(p.tipoVisual!=='GAVETA'&&alturas[nivel-1]<p.dz-.001){p.dz=alturas[nivel-1];p.alturaHuecoVisualCm=p.dz*100;p.alturaVisualProvisional=true;avisos.push({posicion:p.posicion,codigo:'ALTURA_SUPERIOR_AJUSTADA_PROVISIONAL'});}if(['MZ','MZJV'].includes(p.nave)&&p.z+p.dz-zBase>(plano?.alturaSegundaPlanta||plano?.alturaEntrepiso||2.1)+.001){p.incompatibleAltura=true;avisos.push({posicion:p.posicion,codigo:'ALTURA_SUPERA_PISO_MEZZANINE'});}p.layoutGrupo=key;p.origenGeometria=anclado?'PLANO_PDF_CM':'DISTRIBUCION_PROVISIONAL_CM';p.contenedor=p.tipoVisual!=='GAVETA'&&cr.some(r=>r.tipoVisual==='GAVETA'&&r.nivel===p.nivel);
     if(p.tipoVisual==='PISO'){p.z=zBase;p.areaPiso=true;}
    }
-   const altoMarco=['MZ','MZJV'].includes(ref.nave)?Math.min(limitePiso,alturas.reduce((a,b)=>a+b,0)):alturas.reduce((a,b)=>a+b,0);medidasCol.push({inicio:cols.get(c),ancho:w,alto:altoMarco,niveles:bases.filter(z=>z<altoMarco-.001)});
+   const altoMarco=['MZ','MZJV'].includes(ref.nave)?Math.min(limitePiso,alturas.reduce((a,b)=>a+b,0)):alturas.reduce((a,b)=>a+b,0);medidasCol.push({codigo:c,inicio:cols.get(c),ancho:w,alto:altoMarco,niveles:bases.filter(z=>z<altoMarco-.001)});
   }
   marcos.push({id:key,nave:ref.nave,literal:ref.literalBase,piso:ref.piso,seguridad:ref.seguridad,x:a.x,y:a.y,z:zBase,eje:a.eje,ancho:total,profundidad:baseProf,alto:max(medidasCol,r=>r.alto),columnas:medidasCol,tipo:rows.every(p=>p.tipoVisual==='SIN_ASIGNAR_TIPO')?'SIN_ASIGNAR_TIPO':rows.every(p=>p.tipoVisual==='PISO')?'PISO':est?'ESTANTERIA':ligero?'RACK_LIVIANO':'RACK',provisional:!anclado});
  }
@@ -59,4 +59,33 @@ export function aplicarLayoutFisico(modelo,perfil=null){
  for(const [i,p]of sinTipo.entries()){p.x=(plano?.ancho||25)+160+(i%20)*sx;p.y=Math.floor(i/20)*sy;p.z=0;p.estructuraSinConfirmar=true;p.layoutGrupo='TIPO_FISICO_PARA_REVISION';p.origenGeometria='DISTRIBUCION_PROVISIONAL_CM';avisos.push({posicion:p.posicion,codigo:'TIPO_FISICO_NO_CONFIRMADO'});}
  const limites=ps.reduce((b,p)=>({minX:Math.min(b.minX,p.x),minY:Math.min(b.minY,p.y),minZ:0,maxX:Math.max(b.maxX,p.x+p.dx),maxY:Math.max(b.maxY,p.y+p.dy),maxZ:Math.max(b.maxZ,p.z+p.dz)}),{minX:0,minY:0,maxX:plano?.ancho||0,maxY:plano?.fondo||0,maxZ:0});
  return {...modelo,version:'ims-layout-fisico-v3',pasilloProvisionalCm:240,cruceProvisionalCadaColumnas:12,posiciones:ps,marcos,zonas,plano,avisos,limites,excluidas:modelo.excluidas.map(p=>({...p,...identificarEstructura(p)}))};
+}
+
+// Solo mobiliario contextual: nunca agrega existencias ni modifica el catálogo.
+export function marcosParaInventario(modelo,solicitadas){
+ const salida=[];
+ for(const m of modelo.marcos){
+  const ps=solicitadas.filter(p=>p.layoutGrupo===m.id&&p.frenteEstructura),activos=new Map();
+  for(const p of ps){const inicio=m.eje==='X'?p.frenteEstructura.x-m.x:p.frenteEstructura.y-m.y,idx=m.columnas.findIndex(c=>Math.abs(c.inicio-inicio)<.001);if(idx>=0)activos.set(idx,Math.max(activos.get(idx)||0,p.z+p.dz-m.z));}
+  if(!activos.size)continue;const indices=[...activos.keys()].sort((a,b)=>a-b),primero=indices[0],ultimo=indices.at(-1),columnas=[];
+  for(let i=primero;i<=ultimo;i++){const c=m.columnas[i];let alto=activos.get(i);if(alto===undefined){const antes=indices.filter(n=>n<i).at(-1),despues=indices.find(n=>n>i);alto=Math.min(activos.get(antes),activos.get(despues));}
+   alto=Math.min(c.alto,alto);columnas.push({...c,alto,niveles:c.niveles?.filter(h=>h<alto-.001),contextual:!activos.has(i)});
+  }
+  salida.push({...m,columnas,alto:Math.max(...columnas.map(c=>c.alto))});
+ }
+ return salida;
+}
+
+// Vista de consulta: despliega los tramos en X; las coordenadas originales no se guardan.
+export function layoutLineal(modelo,solicitadas){
+ const marcos=marcosParaInventario(modelo,solicitadas),posiciones=[],nuevos=[];let siguienteX=0;
+ for(const m of marcos){const x=siguienteX,inicios=new Map();let ancho=0;for(const c of m.columnas){inicios.set(c,ancho);ancho+=c.ancho;}
+  nuevos.push({...m,x,y:0,eje:'X',ancho,columnas:m.columnas.map(c=>({...c,inicio:inicios.get(c)}))});
+  for(const p of modelo.posiciones.filter(p=>p.layoutGrupo===m.id)){const u=m.eje==='X'?p.x-m.x:p.y-m.y,v=m.eje==='X'?p.y-m.y:p.x-m.x,c=m.columnas.find(c=>u>=c.inicio-.001&&u<c.inicio+c.ancho-.001);if(!c)continue;const f=p.frenteEstructura,base=x+inicios.get(c);
+   posiciones.push({...p,x:base+u-c.inicio,y:v,dx:m.eje==='X'?p.dx:p.dy,dy:m.eje==='X'?p.dy:p.dx,ejeEstructura:'X',frenteEstructura:f?{x:base,y:0,dx:m.eje==='X'?f.dx:f.dy,dy:m.eje==='X'?f.dy:f.dx}:null,origenGeometria:'VISTA_LINEAL'});
+  }siguienteX+=ancho+1.2;
+ }
+ // Posiciones sin marco (por ejemplo coordenadas explícitas) siguen disponibles.
+ const ids=new Set(posiciones.map(p=>p.id));for(const p of solicitadas)if(!ids.has(p.id)){posiciones.push({...p,x:siguienteX,y:0,origenGeometria:'VISTA_LINEAL'});siguienteX+=p.dx+1.2;}
+ return {...modelo,posiciones,marcos:nuevos,zonas:[],plano:null,vistaLineal:true};
 }

@@ -55,6 +55,28 @@ function workflow(){
  c.invalidarCacheSeries=()=>{};c.generarLogConsolidacion=()=>{};c._equipoHashActivo=()=>'';
  return {...ctx,sheets,rows,ids};
 }
+test('consolidado general conserva cero de un entregado sin confundirlo con conteo ausente',()=>{
+ const {c,setTime,sheets}=workflow(),abrir=c.safeOpenSpreadsheet;
+ c.safeOpenSpreadsheet=id=>{const result=abrir(id);result.ss.getSheetByName('PLANILLA DE CONTEO FISICO').rows[1][9]=0;return result};
+ c._consolidarNucleo({contexto:'web'});setTime(303000);
+ const result=c._consolidarNucleo({_continuacion:true});
+ assert.equal(result.filasIncluidas,2);assert.equal(result.sumaCantidad,0);
+ assert.deepEqual(businessRows(sheets.INVENTARIOS).slice(1).map(r=>r[9]),[0,0]);
+});
+test('reporte por cliente conserva cero y vacío de entregados, excluye cantidad inválida y en proceso',()=>{
+ const {c}=context(),panel=new Sheet('PANEL DE CONTROL',[
+  ['CLIENTE','LINK','ID','INICIO','FIN','BASE','AVANCE'],
+  ['SG','','entregado','','','UIO','Entregado'],['SG','','abierto','','','UIO','En Proceso']]);
+ const range=panel.getRange.bind(panel);panel.getRange=(...args)=>typeof args[0]==='string'?range(2,1,2,7):range(...args);
+ c._getSS=()=>book({'PANEL DE CONTROL':panel});c.extractIdFromUrl=v=>v;
+ const source=new Sheet('PLANILLA DE CONTEO FISICO',[head,line('conteo',1,'SG','A',0),line('conteo',2,'SG','B',''),line('conteo',3,'SG','C','no-numérico')]);
+ const opened=[];c.safeOpenSpreadsheet=id=>{opened.push(id);return {ss:book({'PLANILLA DE CONTEO FISICO':source})}};
+ c._normalizarFechasMatriz=rows=>rows;c._stringificarFechasFinales=rows=>rows;
+ const result=c.obtenerDatosConsolidadosCliente('SG');
+ assert.deepEqual(opened,['entregado']);assert.deepEqual(Array.from(result.datos,r=>r[9]),[0,'']);
+ assert.equal(result.incidencias.some(i=>i.motivo==='CANTIDAD_CERO'),false);
+ assert.equal(result.incidencias.filter(i=>i.motivo==='CANTIDAD_INVALIDA').length,1);
+});
 test('núcleo real: corte en lotes, fallo entre INV/REG y reanudaciones sin duplicados ni totales inflados',()=>{
  const {c,props,setTime,sheets,rows}=workflow();
  let result=c._consolidarNucleo({contexto:'web'});assert.equal(result.enCurso,true);assert.equal(props.CONSOL_NEXT_IDX,'1');assert.equal(props.CONSOL_TOTAL,'2');

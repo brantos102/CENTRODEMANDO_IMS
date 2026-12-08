@@ -23,7 +23,7 @@
 <div class="eyebrow">Centro de Mando Integral · Inventarios</div>
 <h1>Manual de usuario<br>ITSANET IMS</h1>
 <p class="lead">Organiza las tareas, registra conteos y revisa diferencias. Una guía para operarios, líderes, administradores y auditores.</p>
-<div class="meta"><span>Edición 1.2 · 8 de diciembre de 2026</span><span>Hora operativa: Ecuador · UTC−5</span><span>HTML autónomo · consulta sin conexión</span></div>
+<div class="meta"><span>Edición 1.3 · 8 de diciembre de 2026</span><span>Hora operativa: Ecuador · UTC−5</span><span>HTML autónomo · consulta sin conexión</span></div>
 </header>
 <div class="layout">
 <nav class="toc" aria-label="Índice del manual"><strong>Contenido</strong>
@@ -73,6 +73,8 @@
 <p>La cuenta Google conectada al servidor necesita permiso de escritura en la carpeta. Las carpetas consultadas se reflejan progresivamente en el catálogo MySQL; no se eliminan ni mueven carpetas de Drive. El registro interno no es una copia de seguridad de los archivos de Google.</p>
 <p>En el visor, los pallets muestran patines y tablas, las gavetas tienen frente abierto y las estanterías conservan sus apoyos. Las cajas son ilustrativas: solo aparecen con ocupación confirmada y su número no representa unidades. Los travesaños se conservan también en niveles sin mercancía a contar. Las bandas y cajas indican el resultado autorizado: verde correcto, rojo faltante, ámbar sobrante y naranja diferencias mixtas. Las etiquetas pueden activarse con Mostrar etiquetas; por defecto se destaca la posición seleccionada.</p>
 <p>El mapa 3D ayuda a localizar posiciones. Verifica físicamente la ubicación y el SKU antes de contar. La presencia de otro usuario en el mapa es información de coordinación; no sustituye la asignación del líder.</p>
+<p>En el inventario, los racks se dibujan desde el suelo hasta el nivel más alto solicitado de cada columna. Si se cuenta G04-5, no aparecen niveles vacíos 6 o 7. Entre columnas solicitadas se conserva la estructura intermedia del catálogo, sin añadir mercancía ni líneas al conteo.</p>
+<p><strong>Vista lineal</strong> dispone los tramos en una sola línea para consultar las posiciones. Conserva códigos, niveles y resultados. Es una vista esquemática; no representa distancias ni calles del almacén. Pulsa <strong>Volver al plano</strong> para recuperar la distribución anterior. Buscar, seleccionar o cambiar la vista no registra cantidades.</p>
 </section>
 <section id="conteo"><span class="num">07 / Captura</span><h2>Registrar C1, C2 y C3</h2>
 <ol class="steps"><li>Busca por SKU, EAN o posición, según los controles de la vista. Comprueba descripción y ubicación: el mismo SKU puede estar en varias posiciones.</li><li>Identifica la etapa habilitada: <strong>C1</strong> es el primer conteo; <strong>C2</strong> y <strong>C3</strong> son reconteos cuando correspondan.</li><li>Cuenta físicamente e ingresa la cantidad. Registra <strong>0</strong> solo cuando confirmaste que no existen unidades. Un campo vacío significa que falta registrar.</li><li>Guarda y espera la confirmación. Verifica que la etapa muestre el valor registrado antes de continuar.</li><li>Si detectas un error después de guardar, informa al líder con inventario, SKU, posición y etapa. No agregues una captura ficticia para compensarlo.</li></ol>
@@ -149,6 +151,6 @@
 </section>
 </main>
 </div>
-<footer class="foot">ITSANET IMS · Manual de usuario · Edición 1.2 · 8 de diciembre de 2026. Documento autónomo para consulta, capacitación e impresión.</footer>
+<footer class="foot">ITSANET IMS · Manual de usuario · Edición 1.3 · 8 de diciembre de 2026. Documento autónomo para consulta, capacitación e impresión.</footer>
 </body>
 </html>

@@ -3291,7 +3291,7 @@ function validarCSVSinFiltroCliente(csvData) {
       - DUPLICADO_INTRA     → misma fila ya estaba en este mismo archivo
       - SKU_VACIO           → campo SKU sin valor
       - CANTIDAD_INVALIDA   → cantidad alfanumérica o NaN
-      - CANTIDAD_CERO       → cantidad es 0 (conteo no realizado)
+      - Cero numérico se conserva; no equivale a ausencia de captura.
       - ERROR_ABRIR_ARCHIVO → archivo no accesible
 
    4. MODOS DE EJECUCIÓN:
@@ -4143,13 +4143,9 @@ function _consolidarNucleo(opciones) {
             return;
           }
           numCant = esNumeroValido(v) ? parseFloat(String(v).replace(",", ".")) : 0;
-          if (esNumeroValido(v) && numCant === 0) {
-            exc++; conteoMotivos["CANTIDAD_CERO"] = (conteoMotivos["CANTIDAD_CERO"]||0) + 1;
-            erroresDetalle.push([ent.cliente, ent.id, linkArchivo, filaOrigen,
-              columnLetter(colCant + 1), "0", "CANTIDAD_CERO",
-              "EXCLUIDA (conteo no realizado)", "MEDIA"]);
-            return;
-          }
+          // Cero es un resultado válido. La entrega decide la inclusión;
+          // no inferir ausencia de conteo a partir de su cantidad.
+
         }
 
         // ── Check 4: Deduplicación intra-archivo
@@ -9617,7 +9613,7 @@ function actualizarReporteExistente(cliente, fileId, filaHistorial, hHist) {
    la consolidación global (v8.17). Aplica:
    - Normalización de fechas con displayValues + TZ del archivo origen
    - Deduplicación intra-archivo (mismo hash → excluida)
-   - Validación: SKU vacío, cantidad inválida, fila vacía, cantidad cero
+   - Validación: SKU vacío, cantidad inválida, fila vacía. El cero se conserva
    - Devuelve estadísticas de incidencias para reportar al usuario
    - Headers normalizados con displayValues del primer archivo
 
@@ -9704,7 +9700,7 @@ function obtenerDatosConsolidadosCliente(cliente) {
         return;
       }
 
-      // Check 3: cantidad inválida o cero
+      // Check 3: cantidad inválida (el cero es válido)
       if (colCantFinal !== null && colCantFinal >= 0) {
         var v = row[colCantFinal];
         if (valueNotEmpty(v) && !esNumeroValido(v)) {
@@ -9717,16 +9713,9 @@ function obtenerDatosConsolidadosCliente(cliente) {
           });
           return;
         }
-        var numCant = esNumeroValido(v) ? parseFloat(String(v).replace(",", ".")) : 0;
-        if (esNumeroValido(v) && numCant === 0) {
-          incidencias.push({
-            archivo: id, fila: filaOrigen,
-            columna: columnLetter(colCantFinal + 1),
-            valor: "0", motivo: "CANTIDAD_CERO",
-            severidad: "MEDIA", accion: "EXCLUIDA (conteo no realizado)"
-          });
-          return;
-        }
+        // Conservar cero y vacío tal como llegan del inventario entregado.
+        // La cantidad sola no permite determinar si se realizó una captura.
+
       }
 
       // Check 4: deduplicación intra-archivo (misma fila repetida)
@@ -9780,7 +9769,8 @@ function obtenerDatosConsolidadosCliente(cliente) {
 
 /**
  * Ejecuta la actualización de todos los archivos existentes.
- * Se recomienda programar este activador para las 01:00 AM.
+ * El instalador programa una ejecución diaria en la franja de las 18:00
+ * de la zona horaria del proyecto (Apps Script puede variar el minuto).
  */
 
 function instalarActivador() {
@@ -9792,7 +9782,7 @@ function instalarActivador() {
     }
   }
   ScriptApp.newTrigger('actualizarTodosLosReportesMensuales').timeBased().everyDays(1).atHour(18).create();
-  SpreadsheetApp.getUi().alert("Activador diario instalado (Día 1, 6:00 AM).");
+  SpreadsheetApp.getUi().alert("Activador diario instalado (franja de las 18:00, zona horaria del proyecto).");
 }
 
 function instalarActivadorMetricas() {

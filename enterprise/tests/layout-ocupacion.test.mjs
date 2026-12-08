@@ -70,3 +70,21 @@ test('escáner acumula unidades, confirma totales exactos y fuerza una unidad po
  for(const cantidadEntrada of ['99','0','','1'])assert.deepEqual(politicaLectura({serie:'SN-001',cantidadEntrada,anterior:'9'}),{cantidad:'1',guardar:true,serie:true});
  assert.equal(politicaLectura({serie:'N/A',anterior:'2'}).cantidad,'3');assert.throws(()=>politicaLectura({cantidadEntrada:''}));assert.throws(()=>politicaLectura({cantidadEntrada:'-1'}));
 });
+
+test('rack de inventario conserva niveles inferiores y columnas intermedias sin torres superiores',async()=>{
+ const {marcosParaInventario,layoutLineal}=await import('../public/layout-fisico.mjs'),rows=[];
+ for(let c=4;c<=11;c++)for(let n=1;n<=7;n++)rows.push({POSICION_COD:'BM-G-'+String(c).padStart(2,'0')+'-'+n,BODEGA:'BM',CALLE:'G',COLUMNA:String(c).padStart(2,'0'),NIVEL:String(n),TIPO_POS:'RACK',LARGO:'120',ANCHO:'100',ALTO:'135'});
+ const m=aplicarLayoutFisico(modelo(rows)),antes=JSON.stringify(m),ps=m.posiciones.filter(p=>['BM-G-04-5','BM-G-11-4'].includes(p.posicion)),[rack]=marcosParaInventario(m,ps);
+ assert.equal(rack.columnas.length,8);assert.equal(rack.columnas[0].alto,6.75);assert.deepEqual(rack.columnas[0].niveles,[0,1.35,2.7,4.050000000000001,5.4]);assert.equal(rack.columnas.at(-1).alto,5.4);assert.ok(rack.columnas.slice(1,-1).every(c=>c.contextual&&c.alto===5.4&&c.niveles.length===4));assert.equal(JSON.stringify(m),antes);
+ const l=layoutLineal(m,ps);assert.ok(l.marcos.every(m=>m.eje==='X'&&m.y===0));assert.ok(l.posiciones.filter(p=>ps.some(s=>s.id===p.id)).every(p=>p.y===0));assert.deepEqual(l.posiciones.filter(p=>ps.some(s=>s.id===p.id)).map(p=>[p.posicion,p.z,p.dz]),ps.map(p=>[p.posicion,p.z,p.dz]));assert.equal(JSON.stringify(m),antes);assert.equal(l.plano,null);
+});
+test('vista lineal une columnas separadas por calles y conserva alturas y códigos en eje Y',async()=>{
+ const {layoutLineal}=await import('../public/layout-fisico.mjs'),rows=[];
+ for(let c=1;c<=15;c++)rows.push({POSICION_COD:'BM-G-'+String(c).padStart(2,'0')+'-4',BODEGA:'BM',CALLE:'G',COLUMNA:String(c).padStart(2,'0'),NIVEL:'4',TIPO_POS:'RACK',LARGO:'120',ANCHO:'100',ALTO:'135'});
+ const m=aplicarLayoutFisico(modelo(rows)),lineal=layoutLineal(m,m.posiciones),cs=lineal.marcos[0].columnas;
+ assert.equal(cs.length,15);for(let i=1;i<cs.length;i++)assert.ok(Math.abs(cs[i].inicio-cs[i-1].inicio-cs[i-1].ancho)<1e-8);
+ assert.equal(lineal.posiciones.length,15);assert.ok(lineal.posiciones.every(p=>p.y===0&&p.z===4.050000000000001));
+ const y=aplicarLayoutFisico(modelo(rows),{...perfil,racks:[{nave:'BM',literal:'G',piso:1,x:10,y:20,eje:'Y'}]}),yl=layoutLineal(y,y.posiciones);
+ assert.equal(y.marcos[0].eje,'Y');assert.equal(yl.marcos[0].eje,'X');assert.equal(yl.posiciones.length,15);
+ assert.deepEqual(yl.posiciones.map(p=>p.posicion),y.posiciones.map(p=>p.posicion));assert.ok(yl.posiciones.every(p=>p.y===0&&p.z===4.050000000000001));
+});
