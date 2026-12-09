@@ -691,3 +691,11 @@ test('planillas permiten líder y operador asignado sin otorgar exportación glo
  await pool.execute('UPDATE ims_nat_inventario SET mostrar_depot=1 WHERE inventario_id=?',[r.inventarioId]);assert.ok((await solicitar(r.inventarioId)).trabajoId);await assert.rejects(()=>solicitar(ajeno.inventarioId));
  await pool.execute("UPDATE ims_cm_perfil SET rol='AUDITOR' WHERE actor_id=?",[f.actor]);await assert.rejects(()=>solicitar(r.inventarioId));
 });
+
+test('planilla esperando no queda detrás de sincronizaciones recién encoladas',async t=>{
+ const {seleccionarTrabajoPendiente}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),ids=[randomUUID(),randomUUID()];
+ for(const [i,tipo]of ['PLANILLA_GOOGLE','CONTEOS_GOOGLE'].entries())await pool.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,?,'{}','{}')",[ids[i],f.actor,tipo]);
+ const aislado={execute:sql=>runtime.execute(sql.replace("WHERE estado='PENDIENTE'","WHERE actor_id=? AND estado='PENDIENTE'"),[f.actor])};assert.equal((await seleccionarTrabajoPendiente(aislado)).id,ids[1]);
+ await pool.execute('UPDATE ims_cm_trabajo SET creado_en=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 2 MINUTE) WHERE id=?',[ids[0]]);
+ assert.equal((await seleccionarTrabajoPendiente(aislado)).id,ids[0]);
+});

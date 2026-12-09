@@ -47,6 +47,8 @@ export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOpe
  for(const inventario of (r.tipo==='CONSOLIDADO_PROCESO'?parse(r.resultado).inventarios:parse(r.parametros).inventarios)){const [[i]]=await c.execute('SELECT i.sede FROM ims_op_inventario i WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=i.id AND NOT EXISTS(SELECT 1 FROM ims_op_permiso p WHERE p.inventario_id=ic.inventario_id AND p.cliente_id=ic.cliente_id AND p.actor_id=?))',[inventario,p.actorId]);exigir(i&&pf.sedes.includes(i.sede),'SIN_PERMISO','Se revocó el acceso al inventario del reporte.');}
  const [bs]=await c.execute('SELECT contenido FROM ims_cm_archivo WHERE trabajo_id=? ORDER BY parte',[id]);exigir(bs.length,'SOLICITUD_INVALIDA','El reporte ya expiró. Solicita una nueva descarga.');return Buffer.concat(bs.map(b=>b.contenido));
  });}
+// La sincronización conserva prioridad corta; un trabajo antiguo no queda postergado indefinidamente.
+export async function seleccionarTrabajoPendiente(pool){const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY (creado_en<=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 1 MINUTE)) DESC,(tipo='CONTEOS_GOOGLE') DESC,creado_en,id LIMIT 1");return job;}
 export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,clienteHojas,clienteCentro,intervalo=3000}){
  const enviarAgenda=async(config,e)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await lideresRecordatorio(pool,e.id);exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien líderes de Calendar.');asistentes=us.map(u=>u.correo);}return google(config,{...e,asistentes});};
  const correo=async mensaje=>enviar?enviar(await obtenerConector(pool,'SMTP',clave),mensaje):enviarCorreoConfigurado(pool,clave,mensaje);
@@ -59,7 +61,7 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
   // OAuth tiene su propio vencimiento y consumo de un solo uso en el retorno.
   // TIMESTAMP se compara y escribe con la hora de la misma sesión MySQL.
   await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE tipo<>'GOOGLE_OAUTH' AND estado='EJECUTANDO' AND actualizado_en<DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 15 MINUTE)",[JSON.stringify({mensaje:'No se confirmó este trabajo. Revisa el resultado antes de repetir un envío.'})]);
-  const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY (tipo='CONTEOS_GOOGLE') DESC,creado_en,id LIMIT 1");if(!job)return;
+  const job=await seleccionarTrabajoPendiente(pool);if(!job)return;
   const [claim]=await pool.execute("UPDATE ims_cm_trabajo SET estado='EJECUTANDO',actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=? AND estado='PENDIENTE'",[job.id]);if(claim.affectedRows!==1)return;const p={actorId:job.actor_id},s=parse(job.parametros);let r;
   try{
    if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});

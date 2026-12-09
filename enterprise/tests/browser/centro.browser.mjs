@@ -555,3 +555,14 @@ test('rack solicitado conserva G04 a G11, limita alturas y alterna vista lineal 
  await p.locator('#almacen-modo-progreso').click();assert.equal(await p.locator('#mapa-canvas').getAttribute('data-columnas-visibles'),'8');assert.equal(await p.locator('#mapa-lineal').isDisabled(),false);
 
 });
+
+test('planilla pendiente consulta el mismo trabajo y no solicita otra copia',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});let posts=0,gets=0;
+ await p.route('**/api/centro/documentos-inventario?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({conteoCiego:false})}));
+ await p.route('**/api/centro/trabajos',route=>{posts++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({trabajoId:'trabajo-sintetico'})})});
+ await p.route('**/api/centro/trabajos/trabajo-sintetico',route=>{gets++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(gets<=120?{estado:'PENDIENTE',resultado:{}}:{estado:'COMPLETO',resultado:{url:'https://docs.google.com/spreadsheets/d/copia_sintetica/edit'}})})});
+ await p.goto(ERP_ORIGIN+'/operacion?inventario='+r.inventarioId);await p.locator('#op-analisis').waitFor({state:'visible'});await p.locator('#op-analisis').click();await p.getByRole('button',{name:'Crear planilla en Google Sheets',exact:true}).waitFor();
+ await p.evaluate(()=>{const original=window.setTimeout;window.setTimeout=(fn,ms,...args)=>original(fn,ms===1000?0:ms,...args)});
+ await p.getByRole('button',{name:'Crear planilla en Google Sheets',exact:true}).click();await p.getByRole('button',{name:'Consultar creación pendiente',exact:true}).waitFor();assert.equal(posts,1);assert.match(await p.locator('#op-aviso').textContent(),/Estado: PENDIENTE/);
+ await p.getByRole('button',{name:'Consultar creación pendiente',exact:true}).click();await p.getByRole('link',{name:'Abrir planilla Google Sheets ↗',exact:true}).waitFor();assert.equal(posts,1);assert.equal(gets,121);
+});
