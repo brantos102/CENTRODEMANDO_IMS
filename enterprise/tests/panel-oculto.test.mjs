@@ -33,6 +33,17 @@ test('filasOcultasPanel no consulta nada sin sedes autorizadas',async()=>{
  assert.equal(m.size,0);assert.equal(consultas,0);
 });
 
+test('sin la tabla o sin permiso concedido el panel sigue cargando completo',async()=>{
+ for(const errno of [1146,1142]){
+  const m=await filasOcultasPanel({execute:async()=>{throw Object.assign(Error('denegado'),{errno});}},['UIO']);
+  assert.equal(m.size,0);
+ }
+});
+
+test('un fallo real de base de datos no se silencia',async()=>{
+ await assert.rejects(()=>filasOcultasPanel({execute:async()=>{throw Object.assign(Error('caida'),{errno:2013});}},['UIO']),/caida/);
+});
+
 test('solo la coordinación retira filas y el motivo debe explicar',async()=>{
  const fila={id:PANEL,cliente:'HYCITE',sede:'UIO',estado:'Pendiente',archivo_drive:'dr1'};
  assert.equal(await codigo(()=>ocultarFilaPanel(conexion({fila}),operario,'a',{panelId:PANEL,motivo:'x'.repeat(20)})),'SIN_PERMISO');

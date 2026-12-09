@@ -32,6 +32,7 @@ CM_TABLES={
  'ims_cm_evento':'SELECT, INSERT, UPDATE','ims_cm_equipo':'SELECT, INSERT, UPDATE',
  'ims_cm_vinculo':'SELECT, INSERT','ims_cm_carpeta':'SELECT, INSERT','ims_cm_documento':'SELECT, INSERT, UPDATE',
  'ims_cm_panel_google':'SELECT, INSERT, UPDATE','ims_cm_origen_google':'SELECT, INSERT, UPDATE','ims_cm_orden':'SELECT, INSERT','ims_cm_panel':'SELECT','ims_cm_codigo':'SELECT, INSERT, UPDATE','ims_cm_fuente':'SELECT','ims_cm_legado':'SELECT',
+ 'ims_cm_panel_oculto':'SELECT, INSERT, DELETE',
  'ims_cm_auditoria':'SELECT, INSERT','ims_cm_trabajo':'SELECT, INSERT, UPDATE','ims_cm_publicacion':'SELECT, INSERT, UPDATE',
  'ims_cm_linea_historica':'SELECT','ims_cm_archivo_legado':'SELECT'}
 CM_COLUMNS={'ims_cm_carpeta':['padre_id','nombre'],'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
@@ -218,7 +219,7 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
     ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text() + '\n' + (release / 'enterprise/sql/021_reportes_clientes.sql').read_text() + '\n' + (release / 'enterprise/sql/022_panel_oculto.sql').read_text()
     p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
     p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
-    for tabla in ('ims_cm_reporte_cliente', 'ims_cm_reporte_bloque', 'ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google'):
+    for tabla in ('ims_cm_reporte_cliente', 'ims_cm_reporte_bloque', 'ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google', 'ims_cm_panel_oculto'):
         p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
     p.admin_mysql(f'GRANT UPDATE (`padre_id`,`nombre`) ON `{op.DB}`.`ims_cm_carpeta` TO {op.ACCOUNT};')
 

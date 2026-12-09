@@ -8,8 +8,15 @@ import {exigir,texto} from './dominio.mjs';
 
 export async function filasOcultasPanel(c,sedes){
  if(!sedes?.length)return new Map();
- const [rs]=await c.execute('SELECT panel_id,cliente,sede,motivo,ocultado_en,actor_id FROM ims_cm_panel_oculto');
- return new Map(rs.map(r=>[String(r.panel_id),r]));
+ try{
+  const [rs]=await c.execute('SELECT panel_id,cliente,sede,motivo,ocultado_en,actor_id FROM ims_cm_panel_oculto');
+  return new Map(rs.map(r=>[String(r.panel_id),r]));
+ }catch(e){
+  /* Si la tabla aun no existe (1146) o le falta el permiso concedido (1142), el
+     panel sigue mostrando todas las filas en lugar de quedarse sin cargar. */
+  if(e?.errno===1146||e?.errno===1142)return new Map();
+  throw e;
+ }
 }
 
 export function panelVisible(panel,ocultos){
