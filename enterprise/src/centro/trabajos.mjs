@@ -1,3 +1,4 @@
+import {diagnosticoTrabajador} from './trabajador-diagnostico.mjs';
 import {sincronizarConteosGoogle} from './conteos-google.mjs';
 import {consolidadoEnProceso} from './consolidado-proceso.mjs';
 import {actualizarMetricasPanel} from './plantilla-operativa.mjs';
@@ -49,21 +50,29 @@ export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOpe
  });}
 // La sincronización conserva prioridad corta; un trabajo antiguo no queda postergado indefinidamente.
 export async function seleccionarTrabajoPendiente(pool){const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY (creado_en<=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 1 MINUTE)) DESC,(tipo='CONTEOS_GOOGLE') DESC,creado_en,id LIMIT 1");return job;}
-export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,clienteHojas,clienteCentro,intervalo=3000}){
+export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
  const enviarAgenda=async(config,e)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await lideresRecordatorio(pool,e.id);exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien líderes de Calendar.');asistentes=us.map(u=>u.correo);}return google(config,{...e,asistentes});};
  const correo=async mensaje=>enviar?enviar(await obtenerConector(pool,'SMTP',clave),mensaje):enviarCorreoConfigurado(pool,clave,mensaje);
  let ocupado=false,cerrado=false,enCurso=Promise.resolve(),ultimoPlan='',ultimoConteos=0;
+ const diagnostico=diagnosticoTrabajador(registrar);
+ const auxiliar=async(etapa,fn)=>{diagnostico.etapa(etapa);try{await fn();}catch(e){diagnostico.error(e);}};
+ diagnostico.emitir('INICIADO');
  const ejecutar=async()=>{if(ocupado||cerrado)return;ocupado=true;
  try{
-  if(actorAutomatico&&Date.now()-ultimoConteos>=15000){ultimoConteos=Date.now();await programarConteosGoogle(pool,{clave,actorId:actorAutomatico});}
-  await continuarSincronizaciones(pool,clave);
-  if(actorAutomatico){const ahora=new Date(),hoy=diaEcuador(ahora),hora=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora),minuto=hoy+' '+hora;if(minuto!==ultimoPlan){ultimoPlan=minuto;await programarServiciosCentro(pool,{clave,actorId:actorAutomatico,hoy,hora});}}
+  if(actorAutomatico&&Date.now()-ultimoConteos>=15000){ultimoConteos=Date.now();await auxiliar('PROGRAMAR_CONTEOS',()=>programarConteosGoogle(pool,{clave,actorId:actorAutomatico}));}
+  await auxiliar('CONTINUAR_SINCRONIZACIONES',()=>continuarSincronizaciones(pool,clave));
+  if(actorAutomatico){const ahora=new Date(),hoy=diaEcuador(ahora),hora=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora),minuto=hoy+' '+hora;if(minuto!==ultimoPlan){ultimoPlan=minuto;await auxiliar('PROGRAMAR_SERVICIOS',()=>programarServiciosCentro(pool,{clave,actorId:actorAutomatico,hoy,hora}));}}
+  diagnostico.etapa('RECUPERAR_INTERRUMPIDOS');
   // OAuth tiene su propio vencimiento y consumo de un solo uso en el retorno.
   // TIMESTAMP se compara y escribe con la hora de la misma sesión MySQL.
   await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE tipo<>'GOOGLE_OAUTH' AND estado='EJECUTANDO' AND actualizado_en<DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 15 MINUTE)",[JSON.stringify({mensaje:'No se confirmó este trabajo. Revisa el resultado antes de repetir un envío.'})]);
+  diagnostico.etapa('SELECCIONAR');
   const job=await seleccionarTrabajoPendiente(pool);if(!job)return;
-  const [claim]=await pool.execute("UPDATE ims_cm_trabajo SET estado='EJECUTANDO',actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=? AND estado='PENDIENTE'",[job.id]);if(claim.affectedRows!==1)return;const p={actorId:job.actor_id},s=parse(job.parametros);let r;
+  diagnostico.etapa('TOMAR_TRABAJO',job);
+  const [claim]=await pool.execute("UPDATE ims_cm_trabajo SET estado='EJECUTANDO',actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=? AND estado='PENDIENTE'",[job.id]);if(claim.affectedRows!==1)return;const p={actorId:job.actor_id};let r;
+  diagnostico.etapa('EJECUTAR',job);diagnostico.emitir('TRABAJO_INICIADO');
   try{
+   const s=parse(job.parametros);exigir(s&&typeof s==='object'&&!Array.isArray(s),'SOLICITUD_INVALIDA','El trabajo no contiene una solicitud válida.');
    if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});
    else if(job.tipo==='CENTRO_REVISION')r=await prepararMigracionCentro(pool,p,clave,job.id,{anio:s.anio,...(clienteCentro?{cliente:clienteCentro}:{})});
    else if(job.tipo==='CENTRO_APLICAR')r=await aplicarMigracionCentro(pool,p,clave,{...s,operacionId:uuidEstable('centro-aplicar-trabajo',job.id)});
@@ -106,11 +115,13 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
     else{const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);r=job.tipo==='CALENDARIO_CAMBIO'&&!cfg.sincronizarAgenda?{omitido:true,motivo:'SINCRONIZACION_AUTOMATICA_DESACTIVADA'}:await enviarAgenda(cfg,e);}
    }
    await pool.execute("UPDATE ims_cm_trabajo SET estado='COMPLETO',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify(r),job.id]);
-  }catch(e){await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify({mensaje:e.codigo?e.message:'No se pudo confirmar el trabajo. Revisa su estado antes de repetirlo.'}),job.id]);}
+   diagnostico.emitir('TRABAJO_COMPLETO');
+  }catch(e){diagnostico.error(e);await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify({mensaje:e.codigo?e.message:'No se pudo confirmar el trabajo. Revisa su estado antes de repetirlo.'}),job.id]);}
+  diagnostico.etapa('LIMPIAR_ARCHIVOS');
   await pool.execute("DELETE a FROM ims_cm_archivo a JOIN ims_cm_trabajo t ON t.id=a.trabajo_id WHERE t.creado_en<DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 7 DAY) AND (t.tipo<>'GOOGLE_DELTA' OR JSON_EXTRACT(t.parametros,'$.aplicado') IS NULL)");
- }catch{/* No registra consultas, respuestas externas ni secretos. */}finally{ocupado=false;}
+ }catch(e){diagnostico.error(e);}finally{diagnostico.etapa('ESPERA');ocupado=false;}
  };
- const tick=()=>{if(!ocupado&&!cerrado)enCurso=ejecutar();return enCurso;};
+ const tick=()=>{if(ocupado)diagnostico.comprobarDemora();else if(!cerrado)enCurso=ejecutar();return enCurso;};
  const timer=setInterval(tick,intervalo);timer.unref();void tick();
  return {ejecutar:tick,cerrar:()=>{cerrado=true;clearInterval(timer);return enCurso;}};
 }

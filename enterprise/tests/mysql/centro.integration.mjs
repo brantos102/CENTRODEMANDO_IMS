@@ -17,6 +17,29 @@ import {consultarCierreOperativo} from '../../src/centro/cierre-operativo.mjs';
 import {readFile} from 'node:fs/promises';
 if(process.env.IMS_MYSQL_PRUEBAS!=='1'||!/^centromando_ims_pruebas(?:_[a-z0-9]+)?$/.test(process.env.MYSQL_DATABASE||''))throw Error('Solo datos sintéticos.');
 let pool,root,runtime;
+test('trabajador procesa una solicitud autorizada aunque fallen el actor automático y la continuación',async t=>{
+ const {solicitarTrabajo,iniciarTrabajadorCentro,consultarTrabajo}=await import('../../src/centro/trabajos.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),automatico=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),clave='c'.repeat(64);
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({cuenta:'cola@sintetico.invalid',lecturaProgramada:true,hojasLectura:true,reportesSheets:true},clave),f.actor]);
+ t.after(()=>pool.execute("DELETE FROM ims_cm_conector WHERE tipo='GOOGLE_CALENDAR'"));
+ const job=await solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'CALENDARIO',eventoId:r.eventoId});
+ await pool.execute('UPDATE ims_op_actor SET activo=0 WHERE id=?',[automatico.actor]);
+ const aislado={getConnection:()=>runtime.getConnection(),async execute(sql,args){
+  if(sql.startsWith('SELECT id,actor_id,tipo,parametros,resultado'))throw Object.assign(Error('respuesta privada sintética'),{code:'ER_LOCK_WAIT_TIMEOUT'});
+  if(sql.startsWith('SELECT * FROM ims_cm_trabajo'))return runtime.execute(sql.replace("WHERE estado='PENDIENTE'","WHERE id=? AND estado='PENDIENTE'"),[job.trabajoId]);
+  if(sql.startsWith("SELECT id FROM ims_cm_trabajo WHERE tipo='CONTEOS_GOOGLE'"))return [[]];
+  return runtime.execute(sql,args);
+ }};
+ const eventos=[],enviados=[],w=iniciarTrabajadorCentro({pool:aislado,clave,actorAutomatico:automatico.actor,intervalo:99999999,registrar:x=>eventos.push(x),google:async(_,e)=>{enviados.push(e.id);return {sincronizado:true};}});
+ try{
+  await w.ejecutar();assert.equal((await consultarTrabajo(runtime,p,job.trabajoId)).estado,'COMPLETO');assert.deepEqual(enviados,[r.eventoId]);
+  assert.ok(eventos.some(e=>e.etapa==='PROGRAMAR_CONTEOS'&&e.codigo==='SIN_PERMISO'));
+  assert.ok(eventos.some(e=>e.etapa==='CONTINUAR_SINCRONIZACIONES'&&e.codigo==='ER_LOCK_WAIT_TIMEOUT'));
+  assert.ok(eventos.some(e=>e.evento==='TRABAJO_COMPLETO'&&e.trabajoId===job.trabajoId));
+  assert.ok(!JSON.stringify(eventos).includes('privada'));await w.ejecutar();assert.equal(enviados.length,1);
+ }finally{await w.cerrar();}
+});
 test('programación de plantilla encola una copia por inventario autorizado y deja errores para revisión',async t=>{
  const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs');
  const f=await fixtureCentro(pool,t,{apiPool:runtime}),otro=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
