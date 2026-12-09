@@ -108,7 +108,7 @@ function archivos(){
    }
   }
   if(p.archivo_drive)archivos.append(enlace('Referencia original','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.archivo_drive)));
-  const estadoCelda=nodo('div',p.estado);for(const i of invs.filter(i=>i.nativo&&['EN_PROCESO','EN_VALIDACION','ENTREGADO'].includes(i.estado)))if(ctx.perfil.permisos.crear)estadoCelda.append(boton('Estado ▾ '+i.codigo,()=>gestionarEstadoInventario(i)));const lider=nodo('div');
+  const estadoCelda=nodo('div',p.estado);for(const i of invs.filter(i=>i.nativo&&['EN_PROCESO','EN_VALIDACION','ENTREGADO'].includes(i.estado)))if(ctx.perfil.permisos.crear)estadoCelda.append(boton('Estado ▾ '+i.codigo,()=>gestionarEstadoInventario(i)));if(!invs.length&&ctx.perfil.permisos.crear&&['ADMIN','COORDINADOR'].includes(ctx.perfil.rol))estadoCelda.append(boton('Retirar del panel',()=>retirarFilaPanel(p)));const lider=nodo('div');
   for(const u of equipo.values())lider.append(nodo('div',u.nombre),nodo('small',u.correo));
   for(const e of datos.eventos.filter(e=>ctx.perfil.permisos.crear&&['ADMIN','COORDINADOR','LIDER'].includes(ctx.perfil.rol)&&e.inventarios.some(v=>invs.some(i=>i.id===v.inventario_id))))lider.append(boton('Asignar responsable ▾',()=>asignarResponsable(e)));const fila=[p.cliente,p.sede,archivos,fechaOrden(p.fecha_inicio,fmt(p.fecha_inicio)+' / '+fmt(p.fecha_fin)),estadoCelda,lider.childElementCount?lider:p.responsable||'—',orden.childElementCount?orden:'—',p.unidades==null?'—':formatearCantidad(p.unidades),formatearCantidad(p.referencias),formatearCantidad(p.posiciones)];
   if(ctx.perfil.permisos.exportar)for(const [j,k] of indicadores.entries()){
@@ -119,6 +119,18 @@ function archivos(){
  }));
  for(const [n,tr]of [...$('panel-archivos').querySelectorAll('tbody tr')].entries()){const p=panel[n],v=indicadores.map((k,j)=>p.inventarios?.find(i=>i.kpis?.[k]!=null)?.kpis[k]??p.efectividadPanel?.[j]);const ns=v.map(x=>x==null||x===''?null:Number(String(x).replace('%','').trim().replace(',','.')));tr.dataset.efectividad=ns.some(x=>x!==null&&Number.isFinite(x)&&x!==100)?'revision':ns.every(x=>x===100)?'completo':'sin-dato';}
  $('panel-archivos').querySelector('table').dataset.sinBusqueda='true';
+ const retiradas=datos.panelOcultos||[];
+ if(retiradas.length&&ctx.perfil.permisos.crear){
+  const caja=nodo('details'),res=nodo('summary',retiradas.length+(retiradas.length===1?' fila retirada del panel':' filas retiradas del panel'));
+  caja.className='panel-retiradas';caja.append(res);
+  for(const o of retiradas){
+   const linea=nodo('div');
+   linea.append(nodo('span',[o.cliente||'(sin cliente)',o.sede,o.motivo].filter(Boolean).join(' · ')));
+   if(['ADMIN','COORDINADOR'].includes(ctx.perfil.rol))linea.append(boton('Restaurar',()=>restaurarFilaPanel(o)));
+   caja.append(linea);
+  }
+  $('panel-archivos').append(caja);
+ }
  $('ver-mas-panel').hidden=panel.length<=panelLimite;
 }
 function tendencia(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 170');svg.setAttribute('role','img');svg.setAttribute('aria-label','Inventarios entregados por mes');const max=Math.max(1,...datos.indicadores.tendencia.map(x=>x.entregados));for(const [i,r] of datos.indicadores.tendencia.entries()){const b=document.createElementNS(ns,'rect');b.setAttribute('x',String(i*59+12));b.setAttribute('y',String(140-r.entregados*110/max));b.setAttribute('width','35');b.setAttribute('height',String(r.entregados*110/max));const t=document.createElementNS(ns,'text');t.setAttribute('x',String(i*59+15));t.setAttribute('y','158');t.textContent=String(r.mes).padStart(2,'0');const v=document.createElementNS(ns,'text');v.setAttribute('x',String(i*59+15));v.setAttribute('y',String(133-r.entregados*110/max));v.textContent=r.entregados;svg.append(b,t,v);}$('tendencia').replaceChildren(svg);}
@@ -368,6 +380,29 @@ $('inventarios-nav').onclick=ampliarInventarios;$('inventarios-ampliar').onclick
 
 function estadoAuditoria(t){return nodo('span',t.replaceAll('_',' '),'audit-pill '+(['CONFIRMADO','CONSOLIDADO'].includes(t)?'confirmado':t==='INCIDENCIA'?'error':'pendiente'));}
 async function abrirAuditoriaInventarios(){try{const r=await api('/api/centro/auditoria-inventarios'),d=nodo('div');d.append(nodo('p',r.nota));const box=nodo('div');tabla(box,['Sede','Cliente','Inventario','Estado','Consolidación IMS','Incidencias','Sheets','Última confirmación','Explicación / acción'],r.inventarios.map(i=>[i.sede,i.cliente,enlace(i.codigo,'/ims?inventario='+i.id+'&vista=analisis'),estadoAuditoria(i.estado),estadoAuditoria(i.consolidacion),i.incidencias,estadoAuditoria(i.sheets),i.sheetsFecha||i.publicadoEn||'—',i.explicacion]));d.append(box);detalle('Auditoría de consolidación por inventario',d);}catch(e){fallo(e);}}
+/* Retira una fila del panel sin borrarla: queda marcada y se puede restaurar.
+   El servidor rechaza la fila si respalda inventarios no cancelados, incluidos los
+   nativos, que esta vista no muestra; por eso el motivo del rechazo se lee aqui. */
+function retirarFilaPanel(p){
+ const d=nodo('dialog'),form=nodo('form'),txt=nodo('textarea'),err=nodo('p');
+ const guardar=boton('Retirar del panel',()=>{}),cerrar=boton('Cancelar',()=>d.close());
+ d.className='ajuste-dialog';
+ txt.setAttribute('aria-label','Motivo del retiro');
+ txt.placeholder='Explica por que se retira esta fila del panel';
+ txt.required=true;txt.minLength=10;txt.maxLength=500;
+ guardar.type='submit';
+ form.append(nodo('h2','Retirar '+(p.cliente||'fila')+' del panel'),
+  nodo('p','La fila no se borra: queda retirada de la vista y se puede restaurar desde el panel.'),
+  txt,err,guardar,cerrar);
+ form.onsubmit=async e=>{e.preventDefault();guardar.disabled=true;
+  try{await mutar('/api/centro/ocultar-panel',{panelId:p.id,motivo:txt.value});d.close();aviso('Fila retirada del panel. Puedes restaurarla desde la lista de filas retiradas.');await actualizar();}
+  catch(e){err.textContent=e.message;}finally{guardar.disabled=false;}};
+ d.append(form);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+}
+async function restaurarFilaPanel(o){
+ await mutar('/api/centro/ocultar-panel',{panelId:o.panel_id,restaurar:true});
+ aviso('Fila restaurada en el panel.');await actualizar();
+}
 function observarInventario(i){const d=nodo('dialog'),form=nodo('form'),h=nodo('h2','Seguimiento de '+i.codigo),txt=nodo('textarea'),responsable=nodo('input'),guardar=boton('Guardar observación',()=>{}),cerrar=boton('Cancelar',()=>d.close()),err=nodo('p');d.className='ajuste-dialog';txt.setAttribute('aria-label','Observación del inventario');txt.placeholder='Explica la diferencia o por qué queda pendiente el ajuste';txt.required=true;txt.minLength=10;txt.maxLength=4000;txt.value=i.observacion?.observacion||'';responsable.setAttribute('aria-label','Responsable del seguimiento');responsable.placeholder='Responsable del seguimiento';responsable.required=true;responsable.maxLength=255;responsable.value=i.observacion?.responsable||'';guardar.type='submit';form.append(h,txt,responsable,err,guardar,cerrar);form.onsubmit=async e=>{e.preventDefault();guardar.disabled=true;try{await mutar('/api/centro/observacion-inventario',{inventarioId:i.id,version:i.observacion?.version||'',observacion:txt.value,responsable:responsable.value});d.close();await actualizar();}catch(e){err.textContent=e.message;}finally{guardar.disabled=false;}};d.append(form);d.onclose=()=>d.remove();document.body.append(d);d.showModal();}
 
 const auditarInventarios=boton('Auditoría de consolidación',()=>void abrirAuditoriaInventarios());$('inventarios-ampliar').after(auditarInventarios);document.addEventListener('ims:sesion',()=>{auditarInventarios.hidden=!ctx?.perfil?.permisos.exportar;});
