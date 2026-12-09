@@ -680,3 +680,14 @@ test('programador de conteos requiere integración autorizada y no duplica un ci
  await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado)",[cifrar({hojasLectura:true,lecturaProgramada:true,reportesSheets:false},clave),f.actor]);assert.equal(await programarConteosGoogle(runtime,{clave,actorId:f.actor,ahora:15000}),undefined);
  await pool.execute("UPDATE ims_cm_conector SET cifrado=? WHERE tipo='GOOGLE_CALENDAR'",[cifrar({hojasLectura:true,lecturaProgramada:true,reportesSheets:true,cuenta:'sintetica'},clave)]);const primero=await programarConteosGoogle(runtime,{clave,actorId:f.actor,ahora:15000});assert.ok(primero.trabajoId);assert.equal(await programarConteosGoogle(runtime,{clave,actorId:f.actor,ahora:30000}),undefined);const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='CONTEOS_GOOGLE'");assert.equal(Number(n.n),1);
 });
+
+
+test('planillas permiten líder y operador asignado sin otorgar exportación global ni stock ciego',async t=>{
+ const {solicitarTrabajo}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),otro=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),ajeno=await crearDesdeCentro({pool:runtime,principal:{actorId:otro.actor},solicitud:otro.solicitud});
+ const solicitar=(id,tipo='PLANILLA_GOOGLE')=>solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo,inventarioId:id,inventarios:[id]});
+ await pool.execute("UPDATE ims_cm_perfil SET rol='LIDER' WHERE actor_id=?",[f.actor]);assert.ok((await solicitar(r.inventarioId)).trabajoId);await assert.rejects(()=>solicitar(ajeno.inventarioId));await assert.rejects(()=>solicitar(r.inventarioId,'ZIP'));
+ await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO' WHERE actor_id=?",[f.actor]);await pool.execute("UPDATE ims_nat_perfil SET rol='OPERADOR' WHERE actor_id=? AND inventario_id=?",[f.actor,r.inventarioId]);await pool.execute('UPDATE ims_nat_inventario SET mostrar_depot=0 WHERE inventario_id=?',[r.inventarioId]);await assert.rejects(()=>solicitar(r.inventarioId),/ciego/);
+ await pool.execute('UPDATE ims_nat_inventario SET mostrar_depot=1 WHERE inventario_id=?',[r.inventarioId]);assert.ok((await solicitar(r.inventarioId)).trabajoId);await assert.rejects(()=>solicitar(ajeno.inventarioId));
+ await pool.execute("UPDATE ims_cm_perfil SET rol='AUDITOR' WHERE actor_id=?",[f.actor]);await assert.rejects(()=>solicitar(r.inventarioId));
+});

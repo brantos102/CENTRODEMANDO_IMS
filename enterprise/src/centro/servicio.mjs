@@ -19,7 +19,7 @@ export async function perfilCentro(c,p,bloquear=false){
  exigir(r,'SIN_PERMISO','Tu cuenta aún no tiene un perfil del Centro de Mando.');
  if(p.autenticacion==='GOOGLE')r.cambiar_clave=0;
  const [as]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=?',[p.actorId]);
- const {politica,version}=await leerPoliticaUI(c),modulos=modulosEfectivos(politica,r.rol,p.actorId),per=permisos(r.rol);for(const [k,m]of Object.entries({crear:'crear',usuarios:'usuarios',analitica:'analitica',exportar:'reportes',recordatorios:'notificaciones'}))per[k]=per[k]&&modulos[m];return {...r,sedes:as.map(x=>x.sede),permisos:per,modulos,politicaVersion:version};
+ const {politica,version}=await leerPoliticaUI(c),modulos=modulosEfectivos(politica,r.rol,p.actorId),per=permisos(r.rol);for(const [k,m]of Object.entries({carpetas:'crear',planillas:'reportes',crear:'crear',usuarios:'usuarios',analitica:'analitica',exportar:'reportes',recordatorios:'notificaciones'}))per[k]=per[k]&&modulos[m];return {...r,sedes:as.map(x=>x.sede),permisos:per,modulos,politicaVersion:version};
 }
 const marcador=a=>a.map(()=>'?').join(',');
 async function cargarEventos(c,pf){

@@ -5,7 +5,7 @@ export const hash=x=>createHash('sha256').update(JSON.stringify(ordenar(x))).dig
 function ordenar(x){return Array.isArray(x)?x.map(ordenar):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordenar(x[k])])):x;}
 export const normal=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 export const RANGO={ADMIN:4,COORDINADOR:3,LIDER:2,OPERARIO:1,AUDITOR:1};
-export function permisos(rol){return {administrar:rol==='ADMIN',crear:['ADMIN','COORDINADOR','LIDER'].includes(rol),exportar:['ADMIN','COORDINADOR'].includes(rol),usuarios:['ADMIN','COORDINADOR','LIDER'].includes(rol),analitica:['ADMIN','COORDINADOR','LIDER'].includes(rol),recordatorios:['ADMIN','COORDINADOR'].includes(rol)};}
+export function permisos(rol){return {carpetas:['ADMIN','COORDINADOR','LIDER','OPERARIO'].includes(rol),planillas:['ADMIN','COORDINADOR','LIDER','OPERARIO'].includes(rol),administrar:rol==='ADMIN',crear:['ADMIN','COORDINADOR','LIDER'].includes(rol),exportar:['ADMIN','COORDINADOR'].includes(rol),usuarios:['ADMIN','COORDINADOR','LIDER'].includes(rol),analitica:['ADMIN','COORDINADOR','LIDER'].includes(rol),recordatorios:['ADMIN','COORDINADOR'].includes(rol)};}
 export function puedeCrearRol(rol,nuevo){return !!RANGO[nuevo]&&(rol==='ADMIN'||RANGO[rol]>RANGO[nuevo]);}
 export function texto(x,max=255,requerido=false){exigir(typeof x==='string'&&[...x].length<=max&&(!requerido||!!x.trim()));return x.trim();}
 export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x));return x;}

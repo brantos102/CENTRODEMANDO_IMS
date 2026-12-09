@@ -13,8 +13,11 @@ export async function editoresInventario(pool,id){
  const {politica}=await leerPoliticaUI(pool);return rs.filter(u=>modulosEfectivos(politica,u.rol,u.actor_id).conteo!==false);
 }
 export async function compartirEquipoInventario(pool,id,archivo,json,headers){
+ return compartirEditoresGoogle(archivo,await editoresInventario(pool,id),json,headers);
+}
+export async function compartirEditoresGoogle(archivo,usuarios,json,headers){
  exigir(/^[A-Za-z0-9_-]{20,120}$/.test(archivo),'SOLICITUD_INVALIDA','Archivo Google inválido.');
- const usuarios=await editoresInventario(pool,id),base='https://www.googleapis.com/drive/v3/files/'+archivo+'/permissions',existentes=[];let pagina;
+ const base='https://www.googleapis.com/drive/v3/files/'+archivo+'/permissions',existentes=[];let pagina;
  do{const r=await json(base+'?'+new URLSearchParams({fields:'permissions(id,type,role,emailAddress,deleted),nextPageToken',supportsAllDrives:'true',pageSize:'100',...(pagina?{pageToken:pagina}:{})}),{method:'GET',headers});existentes.push(...(r.permissions||[]));pagina=r.nextPageToken;exigir(existentes.length<=10000,'GOOGLE_PERMISOS_LIMITE','Revisa los permisos de esta planilla.');}while(pagina);
  let concedidos=0,conservados=0;
  for(const u of usuarios){const email=u.correo.trim().toLowerCase(),prev=existentes.find(p=>!p.deleted&&p.type==='user'&&p.emailAddress?.toLowerCase()===email);if(prev&&['writer','owner','organizer','fileOrganizer'].includes(prev.role)){conservados++;continue;}

@@ -1,3 +1,4 @@
+import {compartirEditoresGoogle} from './equipo-google.mjs';
 import {CARPETAS_INVENTARIOS} from './origen-drive.mjs';
 import {obtenerConector,cifrar,descifrar} from './conectores.mjs';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
@@ -12,7 +13,7 @@ export async function clienteCarpetasDrive(config,{fetchImpl=fetch}={}){
  async function json(url,opciones){const r=await fetchImpl(url,{...opciones,redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok){try{exigir(false,'GOOGLE_CARPETA_NO_DISPONIBLE','No se confirmó la operación en Drive. Revisa los permisos y recupera el guardado si estaba creando una carpeta.');}catch(e){e.httpGoogle=r.status;throw e;}}const text=await r.text();exigir(Buffer.byteLength(text)<=2*1024*1024,'GOOGLE_RESPUESTA_GRANDE');return JSON.parse(text);}
  const t=await json('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:config.clienteId,client_secret:config.clienteSecreto,refresh_token:config.refreshToken})});exigir(typeof t.access_token==='string','CONEXION_RECHAZADA');
  const headers={Authorization:'Bearer '+t.access_token};
- return {reservar:async()=>{const r=await json('https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive&type=files',{method:'GET',headers});exigir(ID.test(r.ids?.[0]),'GOOGLE_CARPETA_NO_DISPONIBLE');return r.ids[0];},crear:async datos=>json('https://www.googleapis.com/drive/v3/files?'+new URLSearchParams({fields,supportsAllDrives:'true'}),{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(datos)}),carpeta:async id=>{exigir(ID.test(id),'SOLICITUD_INVALIDA');return json('https://www.googleapis.com/drive/v3/files/'+id+'?'+new URLSearchParams({fields,supportsAllDrives:'true'}),{method:'GET',headers});},hijas:async(id,pagina)=>json('https://www.googleapis.com/drive/v3/files?'+new URLSearchParams({q:"'"+id+"' in parents and trashed = false and mimeType = '"+FOLDER+"'",fields:'nextPageToken,incompleteSearch,files('+fields+')',pageSize:'100',orderBy:'name',supportsAllDrives:'true',includeItemsFromAllDrives:'true',...(pagina?{pageToken:pagina}:{})}),{method:'GET',headers})};
+ return {compartir:(id,usuarios)=>compartirEditoresGoogle(id,usuarios,json,{...headers,'Content-Type':'application/json'}),reservar:async()=>{const r=await json('https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive&type=files',{method:'GET',headers});exigir(ID.test(r.ids?.[0]),'GOOGLE_CARPETA_NO_DISPONIBLE');return r.ids[0];},crear:async datos=>json('https://www.googleapis.com/drive/v3/files?'+new URLSearchParams({fields,supportsAllDrives:'true'}),{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(datos)}),carpeta:async id=>{exigir(ID.test(id),'SOLICITUD_INVALIDA');return json('https://www.googleapis.com/drive/v3/files/'+id+'?'+new URLSearchParams({fields,supportsAllDrives:'true'}),{method:'GET',headers});},hijas:async(id,pagina)=>json('https://www.googleapis.com/drive/v3/files?'+new URLSearchParams({q:"'"+id+"' in parents and trashed = false and mimeType = '"+FOLDER+"'",fields:'nextPageToken,incompleteSearch,files('+fields+')',pageSize:'100',orderBy:'name',supportsAllDrives:'true',includeItemsFromAllDrives:'true',...(pagina?{pageToken:pagina}:{})}),{method:'GET',headers})};
 }
 export async function comprobarCarpetaDrive(api,sede,id){
  exigir(CARPETAS_INVENTARIOS[sede]&&ID.test(id),'SOLICITUD_INVALIDA','Selecciona una carpeta de la sede.');
@@ -32,13 +33,13 @@ export function validarSeleccionDrive(token,clave,{actorId,sede,ahora=Date.now()
  return {id:d.id,sede:d.sede,ruta:d.ruta,nodos:d.nodos,cuenta:d.cuenta};
 }
 export async function consultarCarpetasDrive(pool,p,clave,{sede,padre,pagina},{cliente=clienteCarpetasDrive}={}){
- const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));exigir(pf.permisos.crear&&pf.sedes.includes(sede),'SIN_PERMISO','No tienes permiso para crear inventarios en esa sede.');
+ const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));exigir(pf.permisos.carpetas&&pf.sedes.includes(sede),'SIN_PERMISO','No tienes permiso para gestionar carpetas en esa sede.');
  exigir(!pagina||typeof pagina==='string'&&pagina.length<=2048,'SOLICITUD_INVALIDA');
  const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),api=await cliente(cfg),actual=await comprobarCarpetaDrive(api,sede,padre||CARPETAS_INVENTARIOS[sede]),r=await api.hijas(actual.id,pagina);
  exigir(!r.incompleteSearch&&Array.isArray(r.files)&&r.files.length<=100,'GOOGLE_LECTURA_INCOMPLETA','No se confirmó la lista de carpetas. Actualiza y vuelve a intentar.');
  const sellar=f=>({...f,seleccion:f.puedeCrear?cifrar({...f,formato:'ims-destino-drive-v1',actorId:p.actorId,cuenta:cfg.cuenta,expira:Date.now()+60*60*1000},clave):null});
  const carpetas=r.files.map(f=>{exigir(ID.test(f.id)&&f.mimeType===FOLDER&&!f.trashed&&f.parents?.includes(actual.id),'GOOGLE_CARPETA_NO_AUTORIZADA');return sellar({id:f.id,sede,ruta:[...actual.ruta,String(f.name||'Carpeta').slice(0,255)],nombre:String(f.name||'Carpeta').slice(0,255),nodos:[...actual.nodos,{id:f.id,nombre:String(f.name||'Carpeta').slice(0,255)}],puedeCrear:f.capabilities?.canAddChildren===true});});
- await transaccionOperativa(pool,p,async c=>{const vigente=await perfilCentro(c,p);exigir(vigente.permisos.crear&&vigente.sedes.includes(sede),'SIN_PERMISO');await replicarRutaDrive(c,actual);for(const f of carpetas)await replicarRutaDrive(c,f);});
+ await transaccionOperativa(pool,p,async c=>{const vigente=await perfilCentro(c,p);exigir(vigente.permisos.carpetas&&vigente.sedes.includes(sede),'SIN_PERMISO');await replicarRutaDrive(c,actual);for(const f of carpetas)await replicarRutaDrive(c,f);});
  return {actual:sellar(actual),carpetas,siguiente:r.nextPageToken||null,consultadoEn:new Date().toISOString()};
 }
 
@@ -47,7 +48,7 @@ export async function crearCarpetaDrive(pool,p,clave,s,{cliente=clienteCarpetasD
  uuid(s.operacionId);const nombre=String(s.nombre||'').trim();
  exigir(nombre.length>0&&nombre.length<=120&&!/[\\/\x00-\x1f]/.test(nombre)&&!['.','..'].includes(nombre),'SOLICITUD_INVALIDA','Escribe un nombre de carpeta de 1 a 120 caracteres, sin barras.');
  const digest=hash({sede:s.sede,nombre,seleccionPadre:s.seleccionPadre});
- async function autorizar(c){const pf=await perfilCentro(c,p);exigir(pf.permisos.crear&&pf.sedes.includes(s.sede),'SIN_PERMISO','No tienes permiso para crear carpetas en esa sede.');}
+ async function autorizar(c){const pf=await perfilCentro(c,p);exigir(pf.permisos.carpetas&&pf.sedes.includes(s.sede),'SIN_PERMISO','No tienes permiso para crear carpetas en esa sede.');}
  const prev=await transaccionOperativa(pool,p,async c=>{await autorizar(c);const [[r]]=await c.execute('SELECT tipo,hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);if(r)exigir(r.tipo==='drive-carpeta'&&r.hash===digest,'OPERACION_REUTILIZADA');return r?JSON.parse(r.resultado):null;});
  const destino=prev?.padre??validarSeleccionDrive(s.seleccionPadre,clave,{actorId:p.actorId,sede:s.sede});
  const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);exigir(cfg.cuenta===destino.cuenta,'GOOGLE_CARPETA_NO_AUTORIZADA','La cuenta Google cambió. Revisa el guardado antes de crear otra carpeta.');
@@ -63,5 +64,10 @@ export async function crearCarpetaDrive(pool,p,clave,s,{cliente=clienteCarpetasD
  exigir(f.id===reserva.id&&f.name===nombre&&f.mimeType===FOLDER&&!f.trashed&&f.parents?.length===1&&f.parents[0]===padre.id&&f.appProperties?.imsOperacion===s.operacionId&&f.appProperties?.imsActor===p.actorId,'GOOGLE_CARPETA_NO_AUTORIZADA','La carpeta reservada cambió. Revisa el guardado antes de continuar.');
  const nueva={id:f.id,sede:s.sede,nombre,ruta:[...padre.ruta,nombre],nodos:[...padre.nodos,{id:f.id,nombre}],puedeCrear:f.capabilities?.canAddChildren===true};
  const espejo=await transaccionOperativa(pool,p,async c=>{await autorizar(c);const espejo=await replicarRutaDrive(c,nueva);await c.execute("INSERT IGNORE INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,'drive-carpeta-confirmada',?,?,'null',?)",[p.actorId,uuidEstable('cm-drive-confirmacion',[s.operacionId]),digest,JSON.stringify({...reserva,estado:'CONFIRMADO',...espejo}),JSON.stringify(nueva)]);return espejo;});
- return {carpeta:{...nueva,seleccion:nueva.puedeCrear?cifrar({...nueva,formato:'ims-destino-drive-v1',actorId:p.actorId,cuenta:cfg.cuenta,expira:Date.now()+3600000},clave):null},...espejo,estado:'CONFIRMADO',drive:true,servidor:true};
+ let permisosGoogle;
+ try{
+  const [usuarios]=await pool.execute(`SELECT DISTINCT u.correo FROM ims_auth_usuario u JOIN ims_op_actor a ON a.id=u.actor_id AND a.activo=1 JOIN ims_cm_perfil cp ON cp.actor_id=u.actor_id JOIN ims_cm_acceso ac ON ac.actor_id=u.actor_id AND ac.sede=? WHERE cp.rol IN ('ADMIN','COORDINADOR','LIDER','OPERARIO')`,[s.sede]);
+  exigir(typeof api.compartir==='function','GOOGLE_PERMISOS_PENDIENTES');permisosGoogle=await api.compartir(f.id,usuarios);
+ }catch(e){permisosGoogle={pendiente:true,codigo:e.codigo||'GOOGLE_PERMISOS_PENDIENTES',mensaje:'Carpeta creada en Drive e IMS; faltan permisos de editor por confirmar. No crees otra carpeta.'};}
+ return {permisosGoogle,carpeta:{...nueva,seleccion:nueva.puedeCrear?cifrar({...nueva,formato:'ims-destino-drive-v1',actorId:p.actorId,cuenta:cfg.cuenta,expira:Date.now()+3600000},clave):null},...espejo,estado:'CONFIRMADO',drive:true,servidor:true};
 }
