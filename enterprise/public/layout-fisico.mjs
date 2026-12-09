@@ -30,7 +30,7 @@ function prepararProvisionales(grupos,plano,anclas){
  }
  return resultado;
 }
-// Corrección visual del mezzanine: conserva su envolvente, A contra pared y
+// Corrección visual del mezzanine: mantiene A contra pared y
 // parejas B-C, D-E… en ambos pisos. MZJV y MZ pertenecen a la misma secuencia.
 // El ancho calculado del pasillo no sustituye una medición física.
 function anclasMezzanine(plano,grupos,anclas,avisos){
@@ -47,14 +47,15 @@ function anclasMezzanine(plano,grupos,anclas,avisos){
   });
   const conocidas=profundidades.filter(p=>p>0);if(!conocidas.length)continue;
   const estimada=Math.max(...conocidas),prof=profundidades.map(p=>p||estimada);
-  const extremo=racks.at(-1)[trans]+prof.at(-1),ancho=extremo-a[trans],pasillos=Math.floor(racks.length/2),pasillo=(ancho-prof.reduce((n,p)=>n+p,0))/pasillos;
-  if(!Number.isFinite(pasillo)||pasillo<=0){avisos.push({piso,codigo:'MEZZANINE_SIN_ESPACIO_PARA_PASILLOS'});continue;}
+  const extremo=racks.at(-1)[trans]+prof.at(-1),ancho=extremo-a[trans],pasillos=Math.floor(racks.length/2),pasilloCalculado=(ancho-prof.reduce((n,p)=>n+p,0))/pasillos;
+  const pasillo=Math.max(1.2,pasilloCalculado);
+  if(!Number.isFinite(pasilloCalculado)||pasilloCalculado<=0){avisos.push({piso,codigo:'MEZZANINE_SIN_ESPACIO_PARA_PASILLOS'});continue;}
   let posicion=a[trans];
   for(const [i,r]of racks.entries()){
    if(i)posicion+=prof[i-1]+(i%2===1?pasillo:0);
    anclas.set([r.nave,r.literal,piso].join(':'),{...r,[trans]:posicion,frenteSigno:i%2===0?1:-1,distribucionMezzanine:true,pasilloVisualCm:pasillo*100});
   }
-  avisos.push({piso,codigo:'MEZZANINE_PASILLOS_VISUALES',pasilloCm:pasillo*100,profundidadesEstimadas:profundidades.some(p=>!p)});
+  avisos.push({piso,codigo:'MEZZANINE_PASILLOS_VISUALES',pasilloCm:pasillo*100,ampliacionVisual:pasillo>pasilloCalculado,profundidadesEstimadas:profundidades.some(p=>!p)});
  }
 }
 export function aplicarLayoutFisico(modelo,perfil=null){
@@ -80,6 +81,17 @@ export function aplicarLayoutFisico(modelo,perfil=null){
    const altoMarco=['MZ','MZJV'].includes(ref.nave)?Math.min(limitePiso,alturas.reduce((a,b)=>a+b,0)):alturas.reduce((a,b)=>a+b,0);medidasCol.push({codigo:c,inicio:cols.get(c),ancho:w,alto:altoMarco,niveles:bases.filter(z=>z<altoMarco-.001)});
   }
   marcos.push({id:key,nave:ref.nave,literal:ref.literalBase,piso:ref.piso,seguridad:ref.seguridad,x:a.x,y:a.y,z:zBase,eje:a.eje,ancho:total,profundidad:baseProf,alto:max(medidasCol,r=>r.alto),columnas:medidasCol,tipo:rows.every(p=>p.tipoVisual==='SIN_ASIGNAR_TIPO')?'SIN_ASIGNAR_TIPO':rows.every(p=>p.tipoVisual==='PISO')?'PISO':est?'ESTANTERIA':ligero?'RACK_LIVIANO':'RACK',provisional:!anclado});
+ }
+ // Extiende solo las plataformas visuales de mezzanine que contenían estas
+ // anclas. El plano guardado se conserva; el recorrido sigue la geometría dibujada.
+ for(const zona of zonas.filter(z=>/MEZZ|JAULA/i.test(z.nombre))){
+  const original={...zona};
+  for(const m of marcos.filter(m=>m.piso===2&&['MZ','MZJV'].includes(m.nave))){
+   const a=plano?.racks.find(r=>r.nave===m.nave&&r.literal===m.literal&&r.piso===m.piso);
+   if(!a||!anclas.get([m.nave,m.literal,m.piso].join(':'))?.distribucionMezzanine||a.x<original.x||a.y<original.y||a.x>original.x+original.ancho||a.y>original.y+original.fondo)continue;
+   zona.ancho=Math.max(zona.ancho,m.x+(m.eje==='X'?m.ancho:m.profundidad)+.6-zona.x);
+   zona.fondo=Math.max(zona.fondo,m.y+(m.eje==='Y'?m.ancho:m.profundidad)+.6-zona.y);
+  }
  }
  const incompatibles=ps.filter(p=>p.incompatibleHueco||p.incompatibleAltura),pasoX=max(incompatibles,p=>p.dx)+.3,pasoY=max(incompatibles,p=>p.dy)+.3;let fuera=0;for(const p of incompatibles){p.x=(plano?.ancho||25)+8+(fuera%12)*pasoX;p.y=(plano?.fondo||100)+8+Math.floor(fuera/12)*pasoY;p.z=0;p.layoutGrupo='GAVETAS_PARA_REVISION';p.origenGeometria='DISTRIBUCION_PROVISIONAL_CM';fuera++;}
  // Una ubicación sin tipo físico no permite inferir una estructura vertical de su código.

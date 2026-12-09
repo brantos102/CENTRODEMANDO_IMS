@@ -91,7 +91,7 @@ test('vista lineal une columnas separadas por calles y conserva alturas y códig
  assert.deepEqual(yl.posiciones.map(p=>p.posicion),y.posiciones.map(p=>p.posicion));assert.ok(yl.posiciones.every(p=>p.y===0&&p.z===4.050000000000001));
 });
 
-test('mezzanine conserva envolvente: A-pasillo-BC-pasillo-DE, continuo entre MZJV y MZ en piso 2',async()=>{
+test('mezzanine amplía pasillos: A-pasillo-BC-pasillo-DE, continuo entre MZJV y MZ en piso 2',async()=>{
  const {frentePosicion,obstaculosEstructuras}=await import('../public/navegacion-almacen.mjs');
  const racks=[],filas=[];
  for(const piso of [1,2])for(let i=0;i<16;i++){
@@ -99,11 +99,12 @@ test('mezzanine conserva envolvente: A-pasillo-BC-pasillo-DE, continuo entre MZJ
   racks.push({nave,literal,piso,x:47,y:21.2+i*.95,eje:'X'});
   filas.push({POSICION_COD:`${nave}-${piso}${literal}-01-1`,BODEGA:nave,CALLE:`${piso}${literal}`,COLUMNA:'01',NIVEL:'1',TIPO_POS:'RACK_LIVIANO',LARGO:'60',ANCHO:'240',ALTO:'60'});
  }
- const plano={...perfil,ancho:70,racks},antes=structuredClone(plano),entrada=modelo(filas),original=structuredClone(entrada),m=aplicarLayoutFisico(entrada,plano);
+ const plano={...perfil,ancho:70,racks,zonas:[{nombre:'Mezzanine',x:46,y:20,ancho:5,fondo:16}]},antes=structuredClone(plano),entrada=modelo(filas),original=structuredClone(entrada),m=aplicarLayoutFisico(entrada,plano);
  assert.deepEqual(plano,antes);assert.deepEqual(entrada,original);
  for(const piso of [1,2]){
   const ps=m.posiciones.filter(p=>p.piso===piso).sort((a,b)=>a.literalBase.localeCompare(b.literalBase)),gap=ps[1].y-ps[0].y-ps[0].dy;
-  assert.ok(gap>.6);assert.equal(ps[0].y,21.2);assert.ok(Math.abs(ps.at(-1).y-(21.2+15*.95))<1e-8);
+  assert.ok(Math.abs(gap-1.2)<1e-8);assert.equal(ps[0].y,21.2);assert.ok(ps.at(-1).y>21.2+15*.95);
+  if(piso===2)assert.ok(m.zonas[0].y+m.zonas[0].fondo>ps.at(-1).y+ps.at(-1).dy);
   for(let i=1;i<ps.length;i++)assert.ok(Math.abs((ps[i].y-ps[i-1].y-ps[i-1].dy)-(i%2?gap:0))<1e-8);
   const obs=obstaculosEstructuras(m,ps[0]);
   for(const [i,p]of ps.entries()){

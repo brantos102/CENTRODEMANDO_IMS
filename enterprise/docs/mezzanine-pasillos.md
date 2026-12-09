@@ -5,9 +5,10 @@ Alcance: MZ/MZJV en el perfil UIO/CD_QUITO1, pisos 1 y 2.
 
 La secuencia es A junto a pared, pasillo, B-C, pasillo, D-E y sucesivas.
 MZJV A-D y MZ E-P forman una sola secuencia en piso 2; no se reinicia en E.
-La primera ancla y el extremo final se conservan. Las profundidades proceden
+La primera ancla se conserva. El extremo final se amplía cuando el pasillo
+calculado no llega al mínimo visual de 1,20 m. Las profundidades proceden
 del catálogo; para anclas sin filas se usa la mayor profundidad conocida del
-piso. El espacio restante se reparte entre pasillos: es una representación
+piso. El espacio restante se reparte entre pasillos con mínimo de 1,20 m: es una representación
 visual pendiente de medición, identificada en la ficha y los avisos del modelo.
 No se modifica el JSON original del plano ni la base de datos.
 
@@ -18,7 +19,8 @@ El avatar prefiere el frente exterior de cada pareja, con separación ajustada
 al ancho del pasillo para no colocarse dentro del rack opuesto.
 
 Validación: 367 pruebas Node aprobadas, incluidas regresiones con 16 literales
-en ambos pisos y coordenadas compartidas por el usuario, continuidad D-E entre
+en ambos pisos y coordenadas compartidas por el usuario, ancho mínimo y ampliación de plataforma,
+continuidad D-E entre
 naves, frentes transitables, inmutabilidad y protección de BM/espacio insuficiente.
 Pendiente revisión visual en el servidor y confirmar ancho real de pasillos.
 
@@ -36,3 +38,7 @@ Revisión móvil: acceso /centro e /ims carga en Chromium emulado a 360 y 390 px
 sin errores JavaScript ni desbordamiento, con sesión/configuración simuladas.
 No se ha validado el acceso OAuth real ni un dispositivo físico. En esta base
 no hay APK, proyecto iOS ni manifiesto PWA. La oferta actual es web adaptable.
+
+Revisión de amplitud: instalador admite 8a4b5ca como origen. Las plataformas
+visuales se amplían con las estanterías para permitir recorrido en piso 2.
+El ancho es esquemático, no una certificación de medidas o seguridad física.
