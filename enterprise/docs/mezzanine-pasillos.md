@@ -22,6 +22,17 @@ en ambos pisos y coordenadas compartidas por el usuario, continuidad D-E entre
 naves, frentes transitables, inmutabilidad y protección de BM/espacio insuficiente.
 Pendiente revisión visual en el servidor y confirmar ancho real de pasillos.
 
-No instalado ni publicado. Antes de desplegar comparar revisión activa con la
+Publicado en mejoras/mezzanine-pasillos; instalación en servidor pendiente.
+Antes de desplegar comparar revisión activa con la
 base para preservar cambios de otros colaboradores. La mejora de permisos a
 líderes (8e55936) está en otra rama y no se incorpora mediante este cambio.
+
+Instalador: se acepta expresamente ed0e252 como origen, cubierto por 13 pruebas
+de despliegue aprobadas. Suite Python general: 183 de 184 aprobadas; una prueba
+de traslado se detuvo por menos de 1 GiB libre en este entorno local, sin cambiar
+el umbral de seguridad. El instalador vuelve a ejecutar la suite en el servidor.
+
+Revisión móvil: acceso /centro e /ims carga en Chromium emulado a 360 y 390 px,
+sin errores JavaScript ni desbordamiento, con sesión/configuración simuladas.
+No se ha validado el acceso OAuth real ni un dispositivo físico. En esta base
+no hay APK, proyecto iOS ni manifiesto PWA. La oferta actual es web adaptable.
