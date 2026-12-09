@@ -12,7 +12,10 @@ export function puedeCaminar(p,obstaculos,suelos,radio=.18){
 }
 export function frentePosicion(p,obstaculos,plano){
  if(p.frenteEstructura&&!p.incompatibleAltura&&!p.incompatibleHueco)p={...p,...p.frenteEstructura};
- const z=pisoPosicion(p,plano),suelos=suelosAlmacen(Array.isArray(obstaculos)?obstaculos:[p],plano),ys=[{x:p.x+p.dx/2,y:p.y-.6,z,angulo:0},{x:p.x+p.dx/2,y:p.y+p.dy+.6,z,angulo:Math.PI}],xs=[{x:p.x-.6,y:p.y+p.dy/2,z,angulo:Math.PI/2},{x:p.x+p.dx+.6,y:p.y+p.dy/2,z,angulo:-Math.PI/2}],candidatos=p.ejeEstructura==='Y'?[...xs,...ys]:[...ys,...xs];
+ const distancia=p.distribucionMezzanine?Math.min(.6,p.pasilloVisualCm/200):.6,z=pisoPosicion(p,plano),suelos=suelosAlmacen(Array.isArray(obstaculos)?obstaculos:[p],plano),ys=[{x:p.x+p.dx/2,y:p.y-distancia,z,angulo:0},{x:p.x+p.dx/2,y:p.y+p.dy+distancia,z,angulo:Math.PI}],xs=[{x:p.x-distancia,y:p.y+p.dy/2,z,angulo:Math.PI/2},{x:p.x+p.dx+distancia,y:p.y+p.dy/2,z,angulo:-Math.PI/2}],candidatos=p.ejeEstructura==='Y'?[...xs,...ys]:[...ys,...xs];
+ // En mezzanine el frente de A mira al pasillo, y las parejas miran hacia fuera.
+ const frente=p.ejeEstructura==='Y'?xs:ys;
+ if(p.frenteSigno){const preferido=frente[p.frenteSigno>0?1:0];if(puedeCaminar(preferido,obstaculos,suelos))return preferido;}
  return candidatos.find(c=>puedeCaminar(c,obstaculos,suelos))||null;
 }
 export function avanzarAvatar(origen,dx,dy,obstaculos,suelos){

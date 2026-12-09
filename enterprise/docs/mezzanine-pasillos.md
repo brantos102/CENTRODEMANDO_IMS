@@ -1,0 +1,27 @@
+# Corrección visual de mezzanine
+
+Base: ed0e25227bd4aa3891b61fca76a9ce505c4d6f3d (revisión activa indicada por el usuario).
+Alcance: MZ/MZJV en el perfil UIO/CD_QUITO1, pisos 1 y 2.
+
+La secuencia es A junto a pared, pasillo, B-C, pasillo, D-E y sucesivas.
+MZJV A-D y MZ E-P forman una sola secuencia en piso 2; no se reinicia en E.
+La primera ancla y el extremo final se conservan. Las profundidades proceden
+del catálogo; para anclas sin filas se usa la mayor profundidad conocida del
+piso. El espacio restante se reparte entre pasillos: es una representación
+visual pendiente de medición, identificada en la ficha y los avisos del modelo.
+No se modifica el JSON original del plano ni la base de datos.
+
+Se conserva el comportamiento anterior si no hay A, faltan literales en las
+anclas, existen alineaciones distintas o las profundidades no dejan espacio.
+Se conserva BM, geometría explícita, códigos, dimensiones originales y conteos.
+El avatar prefiere el frente exterior de cada pareja, con separación ajustada
+al ancho del pasillo para no colocarse dentro del rack opuesto.
+
+Validación: 367 pruebas Node aprobadas, incluidas regresiones con 16 literales
+en ambos pisos y coordenadas compartidas por el usuario, continuidad D-E entre
+naves, frentes transitables, inmutabilidad y protección de BM/espacio insuficiente.
+Pendiente revisión visual en el servidor y confirmar ancho real de pasillos.
+
+No instalado ni publicado. Antes de desplegar comparar revisión activa con la
+base para preservar cambios de otros colaboradores. La mejora de permisos a
+líderes (8e55936) está en otra rama y no se incorpora mediante este cambio.

@@ -90,3 +90,33 @@ test('vista lineal une columnas separadas por calles y conserva alturas y códig
  assert.equal(y.marcos[0].eje,'Y');assert.equal(yl.marcos[0].eje,'X');assert.equal(yl.posiciones.length,15);
  assert.deepEqual(yl.posiciones.map(p=>p.posicion),y.posiciones.map(p=>p.posicion));assert.ok(yl.posiciones.every(p=>p.y===0&&p.z===4.050000000000001));
 });
+
+test('mezzanine conserva envolvente: A-pasillo-BC-pasillo-DE, continuo entre MZJV y MZ en piso 2',async()=>{
+ const {frentePosicion,obstaculosEstructuras}=await import('../public/navegacion-almacen.mjs');
+ const racks=[],filas=[];
+ for(const piso of [1,2])for(let i=0;i<16;i++){
+  const literal=String.fromCharCode(65+i),nave=piso===2&&i<4?'MZJV':'MZ';
+  racks.push({nave,literal,piso,x:47,y:21.2+i*.95,eje:'X'});
+  filas.push({POSICION_COD:`${nave}-${piso}${literal}-01-1`,BODEGA:nave,CALLE:`${piso}${literal}`,COLUMNA:'01',NIVEL:'1',TIPO_POS:'RACK_LIVIANO',LARGO:'60',ANCHO:'240',ALTO:'60'});
+ }
+ const plano={...perfil,ancho:70,racks},antes=structuredClone(plano),entrada=modelo(filas),original=structuredClone(entrada),m=aplicarLayoutFisico(entrada,plano);
+ assert.deepEqual(plano,antes);assert.deepEqual(entrada,original);
+ for(const piso of [1,2]){
+  const ps=m.posiciones.filter(p=>p.piso===piso).sort((a,b)=>a.literalBase.localeCompare(b.literalBase)),gap=ps[1].y-ps[0].y-ps[0].dy;
+  assert.ok(gap>.6);assert.equal(ps[0].y,21.2);assert.ok(Math.abs(ps.at(-1).y-(21.2+15*.95))<1e-8);
+  for(let i=1;i<ps.length;i++)assert.ok(Math.abs((ps[i].y-ps[i-1].y-ps[i-1].dy)-(i%2?gap:0))<1e-8);
+  const obs=obstaculosEstructuras(m,ps[0]);
+  for(const [i,p]of ps.entries()){
+   assert.deepEqual(p.dimensionesCm,[60,240,60]);assert.equal(p.z,piso===1?0:2.1);
+   const frente=frentePosicion(p,obs,m.plano);assert.ok(frente);
+   assert.ok(i%2===0?frente.y>p.y+p.dy:frente.y<p.y);
+  }
+ }
+ assert.equal(m.avisos.filter(a=>a.codigo==='MEZZANINE_PASILLOS_VISUALES').length,2);
+});
+test('corrección de mezzanine conserva BM y no inventa pasillos cuando las dimensiones no caben',()=>{
+ const filas=[{POSICION_COD:'BM-A-01-1',BODEGA:'BM',CALLE:'A',COLUMNA:'01',NIVEL:'1',TIPO_POS:'RACK',LARGO:'120',ANCHO:'100',ALTO:'100'},...['A','B'].map(l=>({POSICION_COD:`MZ-1${l}-01-1`,BODEGA:'MZ',CALLE:`1${l}`,COLUMNA:'01',NIVEL:'1',TIPO_POS:'RACK_LIVIANO',LARGO:'60',ANCHO:'240',ALTO:'60'}))];
+ const plano={...perfil,racks:[{nave:'BM',literal:'A',piso:1,x:3,y:4,eje:'Y'},{nave:'MZ',literal:'A',piso:1,x:5,y:8,eje:'X'},{nave:'MZ',literal:'B',piso:1,x:5,y:8.4,eje:'X'}]};
+ const m=aplicarLayoutFisico(modelo(filas),plano),bm=m.posiciones.find(p=>p.nave==='BM');assert.equal(bm.x,3);assert.equal(bm.y,4);assert.equal(bm.distribucionMezzanine,undefined);
+ assert.equal(m.posiciones.find(p=>p.literalBase==='B').y,8.4);assert.ok(m.avisos.some(a=>a.codigo==='MEZZANINE_SIN_ESPACIO_PARA_PASILLOS'));
+});
