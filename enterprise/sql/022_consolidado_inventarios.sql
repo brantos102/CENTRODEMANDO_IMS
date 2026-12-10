@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS ims_consolidado_inventarios (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Carga inicial de cortes ya guardados; filas existentes no se sobrescriben.
-INSERT IGNORE INTO ims_consolidado_inventarios (`FECHA INICIO`, `FECHA FINAL`, `ID`, `N de línea`, `CLIENTE`, `ABC`, `PRODUCTO`, `DESCRIPCIÓN DEL PRODUCTO`, `SERIE`, `LOTE`, `N DESPACHO`, `N PARTIDA`, `CAT_LOG`, `EST_MER`, `POSICIÓN`, `UNI`, `DEPOT`, `CONTEO FISICO`, `DESFASE`, `RESULTADO UNIDADES`, `RESULTADO SERIES`, `CONTEO No. 1`, `CONTEO No. 2`, `CONTEO FINAL`, `AJUSTE`, `MOTIVO`, `JUSTIFICACION`, `OBSERVACION`, `NUEVA POSICION`, `ACTUALIZACION DEPOT`,cliente_id_ims,fila_consolidado,consolidado_en,firma_corte)
+INSERT INTO ims_consolidado_inventarios (`FECHA INICIO`, `FECHA FINAL`, `ID`, `N de línea`, `CLIENTE`, `ABC`, `PRODUCTO`, `DESCRIPCIÓN DEL PRODUCTO`, `SERIE`, `LOTE`, `N DESPACHO`, `N PARTIDA`, `CAT_LOG`, `EST_MER`, `POSICIÓN`, `UNI`, `DEPOT`, `CONTEO FISICO`, `DESFASE`, `RESULTADO UNIDADES`, `RESULTADO SERIES`, `CONTEO No. 1`, `CONTEO No. 2`, `CONTEO FINAL`, `AJUSTE`, `MOTIVO`, `JUSTIFICACION`, `OBSERVACION`, `NUEVA POSICION`, `ACTUALIZACION DEPOT`,cliente_id_ims,fila_consolidado,consolidado_en,firma_corte)
 SELECT j.c0, j.c1, j.c2, j.c3, j.c4, j.c5, j.c6, j.c7, j.c8, j.c9, j.c10, j.c11, j.c12, j.c13, j.c14, j.c15, j.c16, j.c17, j.c18, j.c19, j.c20, j.c21, j.c22, j.c23, j.c24, j.c25, j.c26, j.c27, j.c28, j.c29,r.cliente_id,b.numero*200+j.orden,
  COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.metadatos,'$.consolidadoEn')),''),r.firma
 FROM ims_cm_reporte_cliente r JOIN ims_cm_reporte_bloque b
@@ -74,4 +74,6 @@ CROSS JOIN JSON_TABLE(b.contenido,'$[*]' COLUMNS (
  c27 LONGTEXT PATH '$[27]' NULL ON EMPTY ERROR ON ERROR,
  c28 LONGTEXT PATH '$[28]' NULL ON EMPTY ERROR ON ERROR,
  c29 LONGTEXT PATH '$[29]' NULL ON EMPTY ERROR ON ERROR
-)) j WHERE r.estado='ENTREGADO';
+)) j WHERE r.estado='ENTREGADO'
+AND NOT EXISTS (SELECT 1 FROM ims_consolidado_inventarios t
+ WHERE t.cliente_id_ims=r.cliente_id AND t.fila_consolidado=b.numero*200+j.orden);
