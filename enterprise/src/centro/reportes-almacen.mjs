@@ -1,3 +1,4 @@
+import {guardarConsolidadoTabular} from './consolidado-tabular.mjs';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
 import {exigir,hash} from './dominio.mjs';
@@ -13,6 +14,7 @@ export async function guardarCorteReporte(pool,p,id,estado,filas,meta){
   await c.execute('INSERT INTO ims_cm_reporte_cliente(cliente_id,estado,firma,metadatos) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE firma=VALUES(firma),metadatos=VALUES(metadatos)',[id,estado,firma,JSON.stringify(metadatos)]);
   await c.execute('DELETE FROM ims_cm_reporte_bloque WHERE cliente_id=? AND estado=?',[id,estado]);
   for(let n=0;n<filas.length;n+=200)await c.execute('INSERT INTO ims_cm_reporte_bloque VALUES (?,?,?,?)',[id,estado,n/200,JSON.stringify(filas.slice(n,n+200))]);
+  if(estado==='ENTREGADO')await guardarConsolidadoTabular(c,id,filas,consolidadoEn,firma);
   return {firma,...metadatos};
  });
 }

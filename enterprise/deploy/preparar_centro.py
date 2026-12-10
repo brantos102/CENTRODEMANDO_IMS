@@ -18,6 +18,7 @@ _validacion=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(_val
 validar_zip,normal=_validacion.validar_zip,_validacion.normal
 
 CM_TABLES={
+ 'ims_consolidado_inventarios':'SELECT, INSERT, DELETE',
  'ims_cm_reporte_cliente':'SELECT, INSERT, UPDATE','ims_cm_reporte_bloque':'SELECT, INSERT, DELETE',
  'ims_auth_google':'SELECT, INSERT','ims_auth_google_sesion':'SELECT, INSERT',
  'ims_cm_evidencia':'SELECT, INSERT','ims_cm_drive_objeto':'SELECT, INSERT, UPDATE',
@@ -98,7 +99,7 @@ def preparar(repo,datos,revision):
     preparar_estado_sin_consolidar()
     cfg=configuracion(datos);sol=json.loads(p.privado(datos/'piloto/solicitud.json').read_text());actor=sol['lector']['actorId']
     # DDL aditivo en la base propia; no cambia tablas operativas existentes.
-    sql=(repo/'enterprise/sql/013_centro_mando.sql').read_text()+'\n'+(repo/'enterprise/sql/015_layout_ocupacion.sql').read_text()+'\n'+(repo/'enterprise/sql/016_evidencias_drive.sql').read_text()+'\n'+(repo/'enterprise/sql/017_administracion_ui.sql').read_text()+'\n'+(repo/'enterprise/sql/018_orden_inventario.sql').read_text()+'\n'+(repo/'enterprise/sql/019_origen_google.sql').read_text()+'\n'+(repo/'enterprise/sql/020_acceso_google.sql').read_text()+'\n'+(repo/'enterprise/sql/021_reportes_clientes.sql').read_text()
+    sql=(repo/'enterprise/sql/013_centro_mando.sql').read_text()+'\n'+(repo/'enterprise/sql/015_layout_ocupacion.sql').read_text()+'\n'+(repo/'enterprise/sql/016_evidencias_drive.sql').read_text()+'\n'+(repo/'enterprise/sql/017_administracion_ui.sql').read_text()+'\n'+(repo/'enterprise/sql/018_orden_inventario.sql').read_text()+'\n'+(repo/'enterprise/sql/019_origen_google.sql').read_text()+'\n'+(repo/'enterprise/sql/020_acceso_google.sql').read_text()+'\n'+(repo/'enterprise/sql/021_reportes_clientes.sql').read_text()+'\n'+(repo/'enterprise/sql/022_consolidado_inventarios.sql').read_text()
     p.exigir(all(t.startswith('ims_cm_') or t in ('ims_auth_google','ims_auth_google_sesion') for t in re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)',sql)),'Esquema incompatible.')
     p.admin_mysql('USE `'+op.DB+'`;\n'+sql)
     archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
@@ -224,10 +225,10 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
             p.escribir(destino, contenido)
     validar_entorno(datos, revision)
     erp.validar_entorno(release, datos, revision, creacion=True)
-    ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text() + '\n' + (release / 'enterprise/sql/021_reportes_clientes.sql').read_text()
+    ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text() + '\n' + (release / 'enterprise/sql/021_reportes_clientes.sql').read_text() + '\n' + (release / 'enterprise/sql/022_consolidado_inventarios.sql').read_text()
     p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
     p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
-    for tabla in ('ims_cm_reporte_cliente', 'ims_cm_reporte_bloque', 'ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google'):
+    for tabla in ('ims_consolidado_inventarios', 'ims_cm_reporte_cliente', 'ims_cm_reporte_bloque', 'ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google'):
         p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')
     p.admin_mysql(f'GRANT UPDATE (`padre_id`,`nombre`) ON `{op.DB}`.`ims_cm_carpeta` TO {op.ACCOUNT};')
 
