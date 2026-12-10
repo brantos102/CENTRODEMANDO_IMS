@@ -29,7 +29,7 @@ function textoOpcional(obj,key,maxBytes){
 }
 export function normalizarSolicitud(actorId,input){
   exigir(input&&typeof input==='object'&&!Array.isArray(input),'SOLICITUD_INVALIDA','Falta la solicitud.');
-  const allowed=new Set(['operacionId','inventarioId','lineaId','etapa','versionEsperada','cantidad','observacion','nuevaPosicion']);
+  const allowed=new Set(['operacionId','inventarioId','lineaId','etapa','versionEsperada','cantidad','observacion','nuevaPosicion','serieEscaneada']);
   exigir(Object.keys(input).every(k=>allowed.has(k)),'SOLICITUD_INVALIDA','La solicitud contiene campos no permitidos.');
   const v=input.versionEsperada;
   exigir((typeof v==='string'&&/^(0|[1-9]\d{0,19})$/.test(v))||
@@ -42,6 +42,11 @@ export function normalizarSolicitud(actorId,input){
     etapa:input.etapa,versionEsperada:String(v),cantidad:cantidadExacta(input.cantidad),
     observacion:textoOpcional(input,'observacion',32768),nuevaPosicion:textoOpcional(input,'nuevaPosicion',1020)
   };
+  if(input.serieEscaneada!==undefined){
+    exigir(typeof input.serieEscaneada==='string'&&input.serieEscaneada.trim().length>0&&input.serieEscaneada.length<=255&&!['0','N/A'].includes(input.serieEscaneada.trim().toUpperCase()),'SOLICITUD_INVALIDA','Serie escaneada inválida.');
+    exigir(payload.cantidad==='1.000000000','SOLICITUD_INVALIDA','Una serie escaneada equivale obligatoriamente a una unidad.');
+    payload.serieEscaneada=input.serieEscaneada.trim().toUpperCase();
+  }
   return {payload,hash:createHash('sha256').update(JSON.stringify(payload)).digest('hex')};
 }
 

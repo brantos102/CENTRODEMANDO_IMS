@@ -722,3 +722,31 @@ test('planilla esperando no queda detrás de sincronizaciones recién encoladas'
  await pool.execute('UPDATE ims_cm_trabajo SET creado_en=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 2 MINUTE) WHERE id=?',[ids[0]]);
  assert.equal((await seleccionarTrabajoPendiente(aislado)).id,ids[0]);
 });
+
+test('series y adicionales auditados llegan a sus hojas y los entregados completan auxiliares sin cambiar conteos',async t=>{
+ const {ejecutarOperacion}=await import('../../src/mysql/operacion-nativa.mjs'),{sincronizarConteosGoogle}=await import('../../src/centro/conteos-google.mjs'),{datosReporteAutorizado}=await import('../../src/centro/reportes.mjs'),{googleAuxiliares,celdaAux}=await import('../fixtures/auxiliares-google.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,filas:[{...f.solicitud.filas[0],serie:'000009',depot:'1'}]}}),archivo='archivo_auxiliar_sintetico_123456789';
+ await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,asunto) VALUES (?,?,?,?)',[r.inventarioId,archivo,'En Proceso','']);
+ const [[linea]]=await pool.execute('SELECT id,version FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);
+ const {guardarConteo}=await import('../../src/mysql/conteos.mjs');
+ const escaneo={operacionId:randomUUID(),inventarioId:r.inventarioId,lineaId:linea.id,versionEsperada:String(linea.version),etapa:1,cantidad:'1',serieEscaneada:'000009'};
+ const guardado=await guardarConteo({pool:runtime,principal:p,solicitud:escaneo,soloNativos:true});assert.equal((await guardarConteo({pool:runtime,principal:p,solicitud:escaneo,soloNativos:true})).repetida,true);
+ await assert.rejects(guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{...escaneo,operacionId:randomUUID(),etapa:2,versionEsperada:guardado.version,serieEscaneada:'NO-ES-LA-SERIE'}}),e=>e.codigo==='SERIE_DISCORDANTE');
+ const [[capturasSerie]]=await pool.execute('SELECT COUNT(*) n FROM ims_nat_serie WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(capturasSerie.n),1);
+ const datos={sku:'000AD',descripcion:'Adicional sintético',posicion:'OTRA',lote:'L1',cantidad:'1',observacion:'Encontrado',justificacion:'Revisión'};
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'serie',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,serie:'EXTRA0001',hallazgo:datos,confirmarSimilar:false}});
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'hallazgo',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,datos:{...datos,cantidad:'3',sku:'OTROAD'}}});
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado)",[cifrar({hojasLectura:true,reportesSheets:true,lecturaProgramada:true,cuenta:'sintetica'},'c'.repeat(64)),f.actor]);
+ const c=await runtime.getConnection();let d;try{d=await datosReporteAutorizado(c,p,r.inventarioId);}finally{c.release();}
+ const g=googleAuxiliares(),principal={properties:{sheetId:7,title:'PLANILLA DE CONTEO FISICO',gridProperties:{rowCount:d.tabla.length,columnCount:30}},rows:d.tabla.map(row=>row.map(v=>celdaAux(v&&typeof v==='object'?v.numero??'':v)))};g.hojas.push(principal);principal.rows[1][21]=celdaAux('');
+ const ejecutar=()=>sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl:g.fetchImpl,controlLectura:{regular:async()=>{}}});
+ let a=await ejecutar();assert.equal(a.inventarios[0].error,undefined,JSON.stringify(a));assert.equal(a.inventarios[0].auxiliares.seriesConfirmadas,2);assert.equal(a.inventarios[0].auxiliares.adicionalesConfirmados,2);assert.equal(a.inventarios[0].auxiliares.pendientes,0);
+ assert.deepEqual(g.series.rows.slice(1).map(row=>row[1]?.effectiveValue.stringValue).sort(),['000009','EXTRA0001']);assert.equal(g.alterna.rows.length,3);assert.equal(principal.rows[1][21].effectiveValue.numberValue,1);
+ const lotes=g.lotes.length;a=await ejecutar();assert.equal(a.inventarios[0].auxiliares.pendientes,0);assert.equal(g.lotes.length,lotes);
+ // Captura todavía no publicada al producirse la entrega: solo auxiliar, nunca importar W=99.
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'hallazgo',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,datos:{...datos,cantidad:'2',sku:'ULTIMO'}}});
+ await pool.execute("UPDATE ims_op_inventario SET estado='ENTREGADO' WHERE id=?",[r.inventarioId]);principal.rows[1][22]=celdaAux('99');
+ a=await ejecutar();assert.equal(a.inventarios[0].error,undefined,JSON.stringify(a));assert.equal(a.inventarios[0].auxiliares.adicionalesConfirmados,3);assert.equal(a.inventarios[0].importadas,0);assert.equal(a.inventarios[0].publicadas,0);
+ const [[fin]]=await pool.execute('SELECT l.conteo_1,l.conteo_2,i.estado FROM ims_op_linea l JOIN ims_op_inventario i ON i.id=l.inventario_id WHERE l.id=?',[linea.id]);assert.equal(fin.conteo_1,'1.000000000');assert.equal(fin.conteo_2,null);assert.equal(fin.estado,'ENTREGADO');
+ assert.equal((await ejecutar()).inventarios.length,0);
+});

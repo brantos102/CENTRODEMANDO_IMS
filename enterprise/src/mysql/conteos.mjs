@@ -58,6 +58,14 @@ export async function guardarConteo({pool,principal,solicitud,soloNativos=false,
       }
       if(soloNativos){const [[prevNative]]=await c.execute('SELECT operacion_id FROM ims_nat_evento WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,p.operacionId]);exigir(!prevNative,'OPERACION_REUTILIZADA','El identificador ya pertenece a otra operación.');}
       exigir(inv.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','El inventario no está abierto para conteo.');
+      let serieFisica=null,detalleSerie;
+      if(p.serieEscaneada){
+        await exigirCapturaNativa(c,principal,p.inventarioId,linea.cliente_id);
+        [[detalleSerie]]=await c.execute('SELECT serie,posicion FROM ims_op_detalle_linea WHERE linea_id=?',[p.lineaId]);
+        exigir(detalleSerie?.serie?.trim().toUpperCase()===p.serieEscaneada,'SERIE_DISCORDANTE','La serie escaneada no corresponde a la existencia seleccionada.');
+        [[serieFisica]]=await c.execute('SELECT id,linea_id FROM ims_nat_serie WHERE inventario_id=? AND cliente_id=? AND serie=? FOR SHARE',[p.inventarioId,linea.cliente_id,p.serieEscaneada]);
+        exigir(!serieFisica||serieFisica.linea_id===p.lineaId,'SERIE_DUPLICADA','Esta serie ya está registrada en otra existencia del cliente.');
+      }
       const {antes,despues,target}=prepararCambio(linea,p);
       const resultado={ok:true,operacionId:p.operacionId,inventarioId:p.inventarioId,lineaId:p.lineaId,
         clienteId:linea.cliente_id,sku:linea.sku,etapa:p.etapa,cantidad:p.cantidad,version:despues.version};
@@ -69,6 +77,11 @@ export async function guardarConteo({pool,principal,solicitud,soloNativos=false,
         [p.actorId,p.operacionId,p.inventarioId,p.lineaId,hash,JSON.stringify(resultado)]);
       await c.execute('INSERT INTO ims_op_auditoria (id,actor_id,operacion_id,antes,despues) VALUES (?,?,?,?,?)',
         [randomUUID(),p.actorId,p.operacionId,JSON.stringify(antes),JSON.stringify(despues)]);
+      if(p.serieEscaneada&&!serieFisica){
+        const serieId=randomUUID(),evento={inventarioId:p.inventarioId,clienteId:linea.cliente_id,serie:p.serieEscaneada,serieId,lineaId:p.lineaId,cantidad:'1.000000000',etapa:p.etapa,origen:'ESCANER_TABLA'};
+        await c.execute("INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,'serie',?,?,?,'null',?)",[p.actorId,p.operacionId,p.inventarioId,hash,JSON.stringify(evento),JSON.stringify(evento)]);
+        await c.execute('INSERT INTO ims_nat_serie(id,inventario_id,cliente_id,actor_id,operacion_id,serie,posicion,linea_id,hallazgo_id) VALUES (?,?,?,?,?,?,?,?,NULL)',[serieId,p.inventarioId,linea.cliente_id,p.actorId,p.operacionId,p.serieEscaneada,detalleSerie.posicion||'',p.lineaId]);
+      }
       if(!conexion){confirmando=true;await c.commit();confirmando=false;abierta=false;}
       return {...resultado,repetida:false};
     }catch(error){

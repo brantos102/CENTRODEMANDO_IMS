@@ -511,6 +511,9 @@ test('escáner acumula SKU hasta masivo, total digitado confirma y serie siempre
  [[l]]=await pool.execute("SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=? AND sku='SKU-UNIDADES'",[r.inventarioId]);assert.deepEqual(l,{conteo_1:'3.000000000',conteo_2:'7.000000000'});
  await p.locator('#ims-scan-cantidad').fill('99');await p.locator('#ims-scan-codigo').fill('SN-00001');await p.locator('#ims-scan-codigo').press('Enter');await p.waitForFunction(()=>[...document.querySelectorAll('#lineas tr')].some(tr=>tr.textContent.includes('SKU-SERIE')&&tr.querySelector('td:nth-child(3)')?.textContent==='1'));
  const [[serial]]=await pool.execute("SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=? AND sku='SKU-SERIE'",[r.inventarioId]);assert.equal(serial.conteo_1,'1.000000000');assert.equal(serial.conteo_2,null);
+ const [[fisica]]=await pool.execute('SELECT COUNT(*) n,MIN(serie) serie FROM ims_nat_serie WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(fisica.n),1);assert.equal(fisica.serie,'SN-00001');
+ await p.locator('#ims-scan-codigo').fill('SN-00001');await p.locator('#ims-scan-codigo').press('Enter');await p.waitForFunction(()=>[...document.querySelectorAll('#lineas tr')].some(tr=>tr.textContent.includes('SKU-SERIE')&&tr.querySelector('td:nth-child(4)')?.textContent==='1'));
+ const [[recuento]]=await pool.execute('SELECT COUNT(*) n FROM ims_nat_serie WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(recuento.n),1);
 });
 test('búsqueda SKU y serie muestra lista, resalta mapa y permite elegir ubicación sin capturar',async t=>{
  const f=await fixture(t),p=f.page,{csvPosiciones}=await import('../fixtures/catalogos-csv.mjs'),{importarCatalogo}=await import('../../src/centro/catalogos.mjs');
