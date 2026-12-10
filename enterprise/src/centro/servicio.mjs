@@ -288,7 +288,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    else{const filas=codigosDesdeFilas(s.filas,s.mes);
    for(const f of filas){const [[old]]=await c.execute('SELECT meses FROM ims_cm_codigo WHERE sede=? AND cliente=? AND sku=? FOR UPDATE',[s.sede,cliente,f.sku]);const meses=[...new Set([...(old?parse(old.meses):[]).filter(x=>!filas.mesesAfectados.includes(x)),...f.meses])].sort((a,b)=>a-b);await c.execute(`INSERT INTO ims_cm_codigo(id,sede,cliente,sku,abc,meses,origen) VALUES (?,?,?,?,?,?,'NATIVO') ON DUPLICATE KEY UPDATE abc=VALUES(abc),meses=VALUES(meses),origen='NATIVO'`,[randomUUID(),s.sede,cliente,f.sku,f.abc,JSON.stringify(meses)]);}resultado={cargados:filas.length};}
   }else exigir(false);
-  if(['evento','accion','vincular'].includes(tipo)&&resultado.eventoId)await encolarCambioCalendario(c,resultado.eventoId,claveCentro);
+  if(['evento','accion','vincular','responsable'].includes(tipo)&&resultado.eventoId)await encolarCambioCalendario(c,resultado.eventoId,claveCentro);
   await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,?,?)',[p.actorId,s.operacionId,tipo,digest,JSON.stringify(resultado),JSON.stringify(antes),JSON.stringify(despues)]);
   return {...resultado,repetida:false};
  });

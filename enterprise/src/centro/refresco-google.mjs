@@ -11,6 +11,7 @@ export async function refrescarGoogle(pool,p,clave,jobId,{anio,cliente=clienteHo
  const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),api=await cliente(cfg);
  const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));exigir(pf.rol==='ADMIN','SIN_PERMISO');
  const panel=await api.panel(),src=pf.sedes.includes('UIO')?interpretarCentroGoogle(await api.centro(anio),anio):{eventos:[],incidencias:[]};
+ src.eventos=src.eventos.filter(e=>pf.sedes.includes(e.sede));
  exigir(hash(panel)===hash(await api.panel()),'GOOGLE_FUENTE_CAMBIO','El panel cambió durante la consulta.');
  return transaccionOperativa(pool,p,async c=>{
   const actual=await perfilCentro(c,p);exigir(actual.rol==='ADMIN'&&pf.sedes.every(s=>actual.sedes.includes(s)),'SIN_PERMISO');

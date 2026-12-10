@@ -31,6 +31,7 @@ function porcentaje(ok,total){
   const x=(n*2n+d)/(d*2n);return (negativo&&x!==0n?'-':'')+(x/10n)+'.'+String(x%10n);
 }
 export function acumuladorWms(){
+  const faltantes={u:0n,refs:new Set(),pos:new Set()},sobrantes={u:0n,refs:new Set(),pos:new Set()};
   let total=0n,correctas=0n,validadas=0n,lineas=0,contadas=0;
   const refs=new Set(),pos=new Set(),rc=new Set(),pc=new Set(),rok=new Set(),pok=new Set(),re=new Set(),pe=new Set();
   return {
@@ -40,13 +41,14 @@ export function acumuladorWms(){
       const q=decimal(r.depot)??0n,f=fisicoWms(r),estado=resultadoWms(r).resultado;
       lineas++;refs.add(sku);pos.add(p);total+=q;
       if(estado==='PENDIENTE')return;
+      const d=resultadoWms(r),dest=d.resultado==='FALTANTE'?faltantes:d.resultado==='SOBRANTE'?sobrantes:null;if(dest){const dif=decimal(d.desfase);dest.u+=dif<0n?-dif:dif;dest.refs.add(sku);dest.pos.add(p);}
       contadas++;rc.add(sku);pc.add(p);validadas+=q;
       if(estado==='CORRECTO'){correctas+=f;rok.add(sku);pok.add(p);}
       else {re.add(sku);pe.add(p);correctas+=estado==='SOBRANTE'?q:f;}
     },
     terminar(){
       for(const k of re)rok.delete(k);for(const k of pe)pok.delete(k);
-      return {referencia:'ITSANET_IMS_WMS_V124',kpis:{
+      return {referencia:'ITSANET_IMS_WMS_V124',detalleEfectividad:{unidades:{total:textoDecimal(total),validadas:textoDecimal(validadas),conDiferencia:textoDecimal(faltantes.u+sobrantes.u),faltantes:textoDecimal(faltantes.u),sobrantes:textoDecimal(sobrantes.u)},referencias:{total:refs.size,validadas:rc.size,conDiferencia:re.size,faltantes:faltantes.refs.size,sobrantes:sobrantes.refs.size},posiciones:{total:pos.size,validadas:pc.size,conDiferencia:pe.size,faltantes:faltantes.pos.size,sobrantes:sobrantes.pos.size}},kpis:{
         efectividadUnidades:porcentaje(correctas,total),efectividadRef:porcentaje(BigInt(rok.size),BigInt(rc.size)),
         efectividadPos:porcentaje(BigInt(pok.size),BigInt(pc.size)),uniValidadas:textoDecimal(validadas),uniTotal:textoDecimal(total),
         refValidadas:rc.size,refTotal:refs.size,posValidadas:pc.size,posTotal:pos.size},

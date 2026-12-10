@@ -5,7 +5,9 @@ import {actualizarMetricasPanel} from './plantilla-operativa.mjs';
 import {crearPlanillaGoogle} from './planilla-google.mjs';
 import {refrescarGoogle} from './refresco-google.mjs';
 import {leerPoliticaUI} from './politica-ui.mjs';
-import {contenidoRecordatorio,lideresRecordatorio} from './recordatorios.mjs';
+import {sincronizarCronogramaGoogle} from './cronograma-google.mjs';
+import {actualizarAvanceAgenda} from './avance-agenda.mjs';
+import {contenidoRecordatorio,equipoRecordatorio} from './recordatorios.mjs';
 import {eventoCerradoSinConsolidar} from './agenda-automatica.mjs';
 import {prepararMigracionCentro,aplicarMigracionCentro} from './migracion-centro.mjs';
 import {publicarReportesClientes} from './reportes-google.mjs';
@@ -35,7 +37,7 @@ export async function solicitarTrabajo(pool,p,s){
   if(s.referencia){const url=URL.canParse(s.referencia)?new URL(s.referencia):null;exigir(url?.protocol==='https:'&&!url.username&&!url.password&&s.referencia.length<=2048,'SOLICITUD_INVALIDA','Usa un enlace HTTPS al correo.');}
  }
  if(['RECORDATORIO','REPORTE'].includes(s.tipo))exigir(Array.isArray(s.destinatarios)&&s.destinatarios.length>0&&s.destinatarios.length<=30&&s.destinatarios.every(c=>correoCanonico(c)===c),'SOLICITUD_INVALIDA','Revisa los correos destinatarios.');
- if(s.tipo==='RECORDATORIO'){const permitidos=new Set((await lideresRecordatorio(c,s.eventoId)).map(u=>u.correo));exigir(new Set(s.destinatarios).size===s.destinatarios.length&&s.destinatarios.every(c=>permitidos.has(c)),'SIN_PERMISO','Los recordatorios solo se envían a líderes de conteo activos asignados a la tarea.');}
+ if(s.tipo==='RECORDATORIO'){const permitidos=new Set((await equipoRecordatorio(c,s.eventoId)).map(u=>u.correo));exigir(new Set(s.destinatarios).size===s.destinatarios.length&&s.destinatarios.every(c=>permitidos.has(c)),'SIN_PERMISO','Los recordatorios solo se envían al equipo activo autorizado y asignado a la tarea.');}
  if(s.tipo==='CALENDARIO_LOTE'){exigir((!s.sede||pf.sedes.includes(s.sede))&&/^\d{4}-\d{2}-\d{2}$/.test(s.desde||'')&&/^\d{4}-\d{2}-\d{2}$/.test(s.hasta||'')&&s.hasta>=s.desde,'SOLICITUD_INVALIDA','Revisa la sede y las fechas de la agenda.');}
  if(['ZIP','REPORTE'].includes(s.tipo)){exigir(Array.isArray(s.inventarios)&&s.inventarios.length>0&&s.inventarios.length<=50);s.inventarios.forEach(uuid);}
  const id=randomUUID(),resultado={trabajoId:id,estado:'PENDIENTE'};await c.execute('INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,?,?,\'{}\')',[id,p.actorId,s.tipo,JSON.stringify(s)]);await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',\'null\')',[p.actorId,s.operacionId,'trabajo:'+s.tipo,d,JSON.stringify(resultado)]);return resultado;
@@ -50,8 +52,8 @@ export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOpe
  });}
 // La sincronización conserva prioridad corta; un trabajo antiguo no queda postergado indefinidamente.
 export async function seleccionarTrabajoPendiente(pool){const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY (creado_en<=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 1 MINUTE)) DESC,(tipo='CONTEOS_GOOGLE') DESC,creado_en,id LIMIT 1");return job;}
-export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
- const enviarAgenda=async(config,e)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await lideresRecordatorio(pool,e.id);exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien líderes de Calendar.');asistentes=us.map(u=>u.correo);}return google(config,{...e,asistentes});};
+export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,cronograma=sincronizarCronogramaGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
+ const enviarAgenda=async(config,e,publicarCronograma=false)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await equipoRecordatorio(pool,e.id);exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien asistentes de Calendar.');asistentes=us.map(u=>u.correo);}if(!publicarCronograma)return google(config,{...e,asistentes});const resultados=await Promise.allSettled([google(config,{...e,asistentes}),cronograma(config,e)]);for(const r of resultados)if(r.status==='rejected')throw r.reason;return {...resultados[0].value,cronograma:resultados[1].value};};
  const correo=async mensaje=>enviar?enviar(await obtenerConector(pool,'SMTP',clave),mensaje):enviarCorreoConfigurado(pool,clave,mensaje);
  let ocupado=false,cerrado=false,enCurso=Promise.resolve(),ultimoPlan='',ultimoConteos=0;
  const diagnostico=diagnosticoTrabajador(registrar);
@@ -59,7 +61,7 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
  diagnostico.emitir('INICIADO');
  const ejecutar=async()=>{if(ocupado||cerrado)return;ocupado=true;
  try{
-  if(actorAutomatico&&Date.now()-ultimoConteos>=15000){ultimoConteos=Date.now();await auxiliar('PROGRAMAR_CONTEOS',()=>programarConteosGoogle(pool,{clave,actorId:actorAutomatico}));}
+  if(actorAutomatico&&Date.now()-ultimoConteos>=15000){ultimoConteos=Date.now();await auxiliar('ACTUALIZAR_AVANCE_AGENDA',()=>actualizarAvanceAgenda(pool,{actorId:actorAutomatico},clave));await auxiliar('PROGRAMAR_CONTEOS',()=>programarConteosGoogle(pool,{clave,actorId:actorAutomatico}));}
   await auxiliar('CONTINUAR_SINCRONIZACIONES',()=>continuarSincronizaciones(pool,clave));
   if(actorAutomatico){const ahora=new Date(),hoy=diaEcuador(ahora),hora=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora),minuto=hoy+' '+hora;if(minuto!==ultimoPlan){ultimoPlan=minuto;await auxiliar('PROGRAMAR_SERVICIOS',()=>programarServiciosCentro(pool,{clave,actorId:actorAutomatico,hoy,hora}));}}
   diagnostico.etapa('RECUPERAR_INTERRUMPIDOS');
@@ -111,8 +113,8 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
    }else{
     const e=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.permisos.recordatorios,'SIN_PERMISO','Permiso revocado.');const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');return e;});
     const date=x=>x instanceof Date?x.toISOString().slice(0,10):x;e.fecha_inicio=date(e.fecha_inicio);e.fecha_fin=date(e.fecha_fin);
-    if(job.tipo==='RECORDATORIO'){exigir(!await eventoCerradoSinConsolidar(pool,e.id),'INVENTARIO_NO_EDITABLE','Esta tarea solo tiene inventarios cerrados sin consolidar; no requiere recordatorio.');const permitidos=new Set((await lideresRecordatorio(pool,e.id)).map(u=>u.correo)),destinatarios=[...new Set(s.destinatarios)].filter(x=>permitidos.has(x));exigir(!e.eliminado,'SOLICITUD_INVALIDA','El evento fue eliminado.');const cfgCorreo=(await leerPoliticaUI(pool)).politica.correo,asunto=cfgCorreo.asunto.replace(/\{(cliente|sede|fecha)\}/g,(_,k)=>({cliente:e.cliente,sede:e.sede,fecha:e.fecha_inicio})[k]).replace(/[\r\n]/g,' ').slice(0,240);r=destinatarios.length?await correo({id:job.id,destinatarios,asunto,...await contenidoRecordatorio(e,cfgCorreo.introduccion)}):{enviado:false,omitido:true,motivo:'SIN_LIDERES_ASIGNADOS_ACTIVOS'};}
-    else{const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);r=job.tipo==='CALENDARIO_CAMBIO'&&!cfg.sincronizarAgenda?{omitido:true,motivo:'SINCRONIZACION_AUTOMATICA_DESACTIVADA'}:await enviarAgenda(cfg,e);}
+    if(job.tipo==='RECORDATORIO'){exigir(!await eventoCerradoSinConsolidar(pool,e.id),'INVENTARIO_NO_EDITABLE','Esta tarea solo tiene inventarios cerrados sin consolidar; no requiere recordatorio.');const permitidos=new Set((await equipoRecordatorio(pool,e.id)).map(u=>u.correo)),destinatarios=e.estado==='Entregado'?[]:[...new Set(s.destinatarios)].filter(x=>permitidos.has(x));exigir(!e.eliminado,'SOLICITUD_INVALIDA','El evento fue eliminado.');const cfgCorreo=(await leerPoliticaUI(pool)).politica.correo,asunto=cfgCorreo.asunto.replace(/\{(cliente|sede|fecha)\}/g,(_,k)=>({cliente:e.cliente,sede:e.sede,fecha:e.fecha_inicio})[k]).replace(/[\r\n]/g,' ').slice(0,240);r=destinatarios.length?await correo({id:job.id,destinatarios,asunto,...await contenidoRecordatorio(e,cfgCorreo.introduccion)}):{enviado:false,omitido:true,motivo:'SIN_EQUIPO_ASIGNADO_ACTIVO'};}
+    else{const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);r=job.tipo==='CALENDARIO_CAMBIO'&&!cfg.sincronizarAgenda?{omitido:true,motivo:'SINCRONIZACION_AUTOMATICA_DESACTIVADA'}:await enviarAgenda(cfg,e,job.tipo==='CALENDARIO_CAMBIO');}
    }
    await pool.execute("UPDATE ims_cm_trabajo SET estado='COMPLETO',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify(r),job.id]);
    diagnostico.emitir('TRABAJO_COMPLETO');
@@ -146,8 +148,8 @@ export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuado
  }
  if(hora>='18:00'&&(cfg?.reportesSheets||cfg?.hojasLectura))await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-reportes-clientes',[hoy,cfg.cuenta]),tipo:'REPORTES_CLIENTES'});
  if(hora<'08:00'||hora>='17:30')return;let correo=null;try{correo=(await cuentaCorreo(pool,clave)).config;}catch{}if(!correo?.automaticos)return;
- const avisoDias=(await leerPoliticaUI(pool)).politica.correo.dias;const es=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);if(!pf.permisos.recordatorios||!pf.sedes.length)return [];const [rs]=await c.execute("SELECT id,sede FROM ims_cm_evento WHERE eliminado=0 AND estado<>'Entregado' AND fecha_inicio BETWEEN ? AND ? AND sede IN ("+pf.sedes.map(()=>'?').join(',')+") ORDER BY fecha_inicio,id LIMIT 200",[hoy,sumarDias(hoy,avisoDias),...pf.sedes]);return rs;});
- for(const e of es){if(await eventoCerradoSinConsolidar(pool,e.id))continue;const us=await lideresRecordatorio(pool,e.id);for(const u of us)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-recordatorio-persona',[hoy,e.id,u.actor_id]),tipo:'RECORDATORIO',eventoId:e.id,destinatarios:[u.correo],automatico:true});}
+ const avisoDias=(await leerPoliticaUI(pool)).politica.correo.dias;const es=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);if(!pf.permisos.recordatorios||!pf.sedes.length)return [];const [rs]=await c.execute("SELECT id,sede FROM ims_cm_evento WHERE eliminado=0 AND estado<>'Entregado' AND fecha_inicio BETWEEN ? AND ? AND sede IN ("+pf.sedes.map(()=>'?').join(',')+") ORDER BY fecha_inicio,id LIMIT 200",[sumarDias(hoy,-30),sumarDias(hoy,avisoDias),...pf.sedes]);return rs;});
+ for(const e of es){if(await eventoCerradoSinConsolidar(pool,e.id))continue;const us=await equipoRecordatorio(pool,e.id);for(const u of us)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-recordatorio-persona',[hoy,e.id,u.actor_id]),tipo:'RECORDATORIO',eventoId:e.id,destinatarios:[u.correo],automatico:true});}
 }
 
 // Conserva la continuación si el proceso se reinicia después de confirmar una lectura.
