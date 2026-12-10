@@ -67,7 +67,7 @@ export async function consolidarCentro(pool,p,s){
   if(origen?.conflictos)incidencias.push({inventarioId:i.id,motivo:'CONFLICTOS_GOOGLE_PENDIENTES',consolidado:true});
   const {inventario,filas}=await filasInventario(c,p,i.id,{administrativo:true}),a=acumuladorWms();let listo=true;
   for(const r of filas){if(r.depot===null)listo=false;a.agregar(r);}const out=a.terminar();
-  if(!listo){incidencias.push({inventarioId:i.id,motivo:'STOCK_HISTORICO_SIN_PROYECCION_EXACTA',consolidado:true});for(const k of ['efectividadUnidades','efectividadRef','efectividadPos','uniTotal','uniValidadas'])out.kpis[k]=null;out.stockPendiente=true;}
+  if(!listo){delete out.detalleEfectividad;incidencias.push({inventarioId:i.id,motivo:'STOCK_HISTORICO_SIN_PROYECCION_EXACTA',consolidado:true});for(const k of ['efectividadUnidades','efectividadRef','efectividadPos','uniTotal','uniValidadas'])out.kpis[k]=null;out.stockPendiente=true;}
   out.auditoria={conflictosGoogle:Number(origen?.conflictos||0),lineasPendientes:filas.filter(f=>f.conteo_1===null).length};
   const firma=hash(filas.map(r=>[r.id,r.version,r.depot,r.ajuste,r.conteo_1,r.conteo_2,r.conteo_final,r.posicion,r.categoria]));resultados.push({inventarioId:i.id,codigo:inventario.codigo_operativo,resultado:out});
   if(s.publicar===true)await c.execute(`INSERT INTO ims_cm_publicacion(inventario_id,firma,resultado,publicado_por) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE firma=VALUES(firma),resultado=VALUES(resultado),publicado_por=VALUES(publicado_por),publicado_en=CURRENT_TIMESTAMP(6)`,[i.id,firma,JSON.stringify(out),p.actorId]);

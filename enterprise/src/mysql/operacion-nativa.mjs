@@ -252,6 +252,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    if(reapertura){await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=NULL WHERE inventario_id=?',[n.id]);if(legadoCentro){await c.execute("UPDATE ims_cm_evento e JOIN ims_cm_vinculo v ON v.evento_id=e.id SET e.estado='En curso',e.fecha_fin=NULL,e.version=e.version+1 WHERE v.inventario_id=?",[n.id]);await c.execute("UPDATE ims_cm_equipo q JOIN ims_cm_vinculo v ON v.evento_id=q.evento_id SET q.estado='ACTIVO' WHERE v.inventario_id=? AND q.estado='FINALIZADO'",[n.id]);}}
    if(legadoCentro&&cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
    if(legadoCentro&&s.estado==='ENTREGADO')await entregarCronograma(c,{inventarioId:n.id,actorId:p.actorId,operacionId:s.operacionId});
+   if(legadoCentro&&!cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
    result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?evidenciaEntrega(s):{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
   }
   const salida={ok:true,operacionId:s.operacionId,...result};
