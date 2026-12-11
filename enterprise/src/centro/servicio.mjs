@@ -53,6 +53,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const cuentas=await cuentasOperacion(c,pf.sedes);
   const {jobs,incorporacionGoogle}=await leerEstadoGoogle(c,{hoy:diaEcuador(),sedes:pf.sedes});const utc=v=>v instanceof Date?v.toISOString():v?String(v).replace(' ','T')+'Z':null;return {incorporacionGoogle:{...incorporacionGoogle,cuentasOperacion:Object.fromEntries(Object.entries(cuentas).map(([k,v])=>[k,Number(v||0)]))},operaciones:jobs.map(j=>{let d={};try{d=parse(j.resultado);}catch{}return {tipo:j.tipo,estado:j.estado,ultimoIntento:utc(j.actualizado_en),ultimaConfirmacion:utc(j.ultima_confirmacion),incidencias:d.incidencias?.length||0,conflictos:(d.grupos||[]).reduce((n,g)=>n+Number(g.conflictos||0),0),gruposAplicables:(d.grupos||[]).filter(g=>g.aplicable).length,archivosConfirmados:d.archivosConfirmados??null,capturasAgregadas:d.capturasAgregadas??null};}),nota:'Leer no equivale a incorporar. Las capturas nuevas de Sheets requieren revisar y aplicar sus grupos; se conservan las capturas locales.'};
  }
+ if(recurso==='trazabilidad-inventario')return leerConsolidado(c,pf,query,{actorId:p.actorId,inventario:query.inventario});
  if(recurso==='consolidado-mysql')return leerConsolidado(c,pf,query);
  if(recurso==='cierre'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','El informe de cierre corresponde al administrador.');

@@ -1,4 +1,4 @@
-import './tablas.mjs';
+import {abrirTrazabilidad} from './tablas.mjs';
 import './ingreso-google.mjs';
 import {etiquetaEstado,resumenConteo} from './presentacion-conteo.mjs';
 import {abrirEvidencias,cerrarEvidencias} from './evidencias-ui.mjs';
@@ -438,3 +438,5 @@ function pintarRevisionBorradores(){let d=$('ims-revision-borradores');if(!d){d=
 setInterval(()=>{if(document.hidden||!state.inv||!state.usuario||state.formulario||state.scanOcupado||state.cargandoLineas||state.guardandoMasivo||borradores.size||edicionesCantidad.size||state.pendientes.length||document.querySelector('dialog[open]')||document.activeElement?.closest('input,textarea,select'))return;document.dispatchEvent(new Event('ims:actualizar-capturas'));},10000);
 
 document.addEventListener('ims:politica-ui',e=>{const anterior=state.modulosUI?.conteo??true;state.modulosUI=e.detail?.modulos||{};if(state.inv&&anterior!==(state.modulosUI.conteo??true))pintarLineas();});
+
+const trazabilidadBoton=document.createElement('button');trazabilidadBoton.type='button';trazabilidadBoton.textContent='Revisar trazabilidad';trazabilidadBoton.onclick=()=>{if(state.inv)abrirTrazabilidad({inventario:state.inv.id,api,buscarInicial:$('ims-scan-codigo')?.value||''});};$('ims-tabs').append(trazabilidadBoton);

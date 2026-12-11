@@ -8,7 +8,7 @@ test('consolidado aplica sede y filtro en SQL antes de paginar sin interpolar va
  const r=await leerConsolidado(c,pf,{columna:'POSICIÓN',buscar:"BM-E-42-5' OR 1=1"});
  assert.equal(r.filas.length,100);assert.equal(r.total,105);assert.equal(r.cursor,id);assert.equal(r.columnas.length,30);
  for(const x of calls){assert.match(x.sql,/sede IN \(\?\)/);assert.match(x.sql,/LOCATE\(\?,`POSICIÓN`\)>0/);assert.doesNotMatch(x.sql,/OR 1=1/);assert.deepEqual(x.args,['UIO',"BM-E-42-5' OR 1=1"]);assert.match(x.sql,/^SELECT /);}
- assert.match(calls[1].sql,/ORDER BY linea_id_ims LIMIT 101$/);
+ assert.match(calls[1].sql,/ORDER BY linea_id_ims LIMIT 101 OFFSET 0$/);
 });
 test('consolidado rechaza operarios, columnas arbitrarias y cambio de corte',async()=>{
  const c={execute:async()=>[[{total:1,corte:'nuevo'}]]};
@@ -34,4 +34,10 @@ test('consolidado combina filtros de encabezado y excluye correctos en el servid
  await leerConsolidado(c,pf,{columnas:JSON.stringify({'PRODUCTO':'000123','POSICIÓN':'BM-E-42-5'}),novedades:'1'});
  for(const x of calls){assert.match(x.sql,/LOCATE\(\?,`PRODUCTO`\)>0/);assert.match(x.sql,/LOCATE\(\?,`POSICIÓN`\)>0/);assert.match(x.sql,/RESULTADO UNIDADES/);assert.deepEqual(x.args,['UIO','000123','BM-E-42-5']);}
  await assert.rejects(leerConsolidado(c,pf,{columnas:'{"PRODUCTO` OR 1=1":"x"}'}));
+});
+
+test('orden del consolidado solo admite columnas conocidas y cursores de página válidos',async()=>{
+ const calls=[],c={execute:async(sql,args)=>{calls.push(sql);return sql.includes('COUNT(*)')?[[{total:1,corte:'c'}]]:[[]];}};
+ await leerConsolidado(c,pf,{ordenar:'DEPOT',direccion:'DESC',cursor:'p:100'});assert.match(calls.at(-1),/DECIMAL\(65,9\)/);assert.match(calls.at(-1),/DESC,linea_id_ims LIMIT 101 OFFSET 100/);
+ await assert.rejects(leerConsolidado(c,pf,{ordenar:'ID; DROP TABLE x'}));await assert.rejects(leerConsolidado(c,pf,{ordenar:'ID',direccion:'DESC; DROP'}));await assert.rejects(leerConsolidado(c,pf,{ordenar:'ID',cursor:'p:-1'}));
 });

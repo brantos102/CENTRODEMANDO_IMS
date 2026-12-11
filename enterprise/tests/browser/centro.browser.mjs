@@ -604,3 +604,14 @@ test('filtros de encabezados permiten elegir y escribir y ocultan correctos al a
  await s.locator('tbody tr').nth(1).locator('td').nth(1).evaluate(td=>td.textContent='CORRECTO');await p.waitForFunction(()=>document.querySelectorAll('#tabla-prueba-viva tbody tr:not([hidden])').length===1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
  await s.getByLabel('Solo novedades · ocultar correctos').uncheck();assert.equal(await s.locator('tbody tr:visible').count(),3);
 });
+
+
+test('trazabilidad abre desde conteo, filtra por SKU, ordena en servidor y abre histórico de solo lectura',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud}),historico=crypto.randomUUID(),calls=[];
+ await p.route('**/api/centro/trazabilidad-inventario?*',async route=>{const q=new URL(route.request().url()).searchParams;calls.push(q);await route.fulfill({json:{columnas:['FECHA INICIO','FECHA FINAL','ID','PRODUCTO','POSICIÓN','DESFASE'],filas:[{'FECHA INICIO':'2026-11-01','FECHA FINAL':'2026-11-02',ID:'HISTORICO-TEST',PRODUCTO:'000123','POSICIÓN':'BM-E-42-5',DESFASE:'-1',inventario_id_ims:historico}],total:1,corte:'2026-12-11 05:00:00',cursor:null}});});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('body.ims-seleccionado').waitFor();await p.locator('#ims-tabs').getByRole('button',{name:'Revisar trazabilidad',exact:true}).click();const modal=p.getByRole('dialog',{name:'Trazabilidad histórica del inventario'});
+ await modal.getByLabel('Código o posición histórica',{exact:true}).fill('000123');await modal.getByRole('button',{name:'Buscar antecedentes',exact:true}).click();await modal.getByRole('cell',{name:'2026-11-01',exact:true}).waitFor();assert.equal(calls.at(-1).get('inventario'),r.inventarioId);assert.equal(calls.at(-1).get('buscar'),'000123');
+ const orden=p.waitForResponse(res=>res.url().includes('/trazabilidad-inventario?')&&new URL(res.url()).searchParams.get('ordenar')==='PRODUCTO');await modal.getByRole('button',{name:'PRODUCTO ↕',exact:true}).click();await orden;assert.equal(calls.at(-1).get('direccion'),'ASC');
+ await modal.getByRole('button',{name:'Abrir inventario HISTORICO-TEST',exact:true}).click();const detalle=p.getByRole('dialog',{name:'Trazabilidad histórica del inventario'}).last();await detalle.getByRole('cell',{name:'2026-11-01',exact:true}).waitFor();assert.equal(calls.at(-1).get('historico'),historico);assert.equal(calls.at(-1).get('buscar'),'');assert.equal(await detalle.getByRole('button',{name:/Guardar|Ajustar|Anular/}).count(),0);
+ await detalle.getByRole('button',{name:'Cerrar',exact:true}).click();await p.waitForFunction(()=>document.querySelectorAll('.trazabilidad-modal').length===1);
+});
