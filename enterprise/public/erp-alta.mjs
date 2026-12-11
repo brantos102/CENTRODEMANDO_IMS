@@ -8,11 +8,12 @@ export async function iniciarAltaERP(sesion,actualizar){
  const listar=cs=>{$('lista').replaceChildren(...cs.map(c=>{const li=document.createElement('li');li.textContent=c.sede+' · '+c.clienteNombre+' · '+c.codigosCliente.join(', ');return li;}));};listar(contexto.conexiones);
  const invalidar=()=>{revision++;prueba=null;$('guardar').disabled=true;};
  form.addEventListener('input',invalidar);
- form.addEventListener('submit',async e=>{e.preventDefault();if(ocupado)return;invalidar();const version=revision;ocupado=true;$('campos').disabled=true;aviso.textContent='Validando acceso y código del cliente en Depot…';
+ form.addEventListener('submit',async e=>{e.preventDefault();if(ocupado)return;invalidar();const version=revision;ocupado=true;$('campos').disabled=true;$('detalle').hidden=true;$('diagnostico').textContent='';aviso.textContent='Validando acceso y código del cliente en Depot…';
   try{const body={};
    for(const k of ['sede','clienteNombre','codigo','userid','password'])body[k]=$(k).value;
    let r=await api('/probar',body);$('password').value='';
    while(r.estado==='VALIDANDO'){await new Promise(resolve=>setTimeout(resolve,1500));if(version!==revision)return;r=await api('/'+r.pruebaId);}
+   if(r.diagnostico){$('detalle').hidden=false;$('diagnostico').textContent=JSON.stringify(r.diagnostico,null,2);}
    if(r.estado!=='VALIDADA')throw Error(r.mensaje||'No se confirmó la conexión.');
    if(version!==revision)return;prueba=r.pruebaId;$('guardar').disabled=false;aviso.textContent=`Validación correcta: ${r.cliente} · ${r.sede} · código ${r.codigo} · ${r.filas} filas. Pulsa Registrar conexión para habilitarla.`;
   }catch(e){aviso.textContent=e.message;}finally{ocupado=false;$('campos').disabled=false;}

@@ -27,6 +27,8 @@ test('alta cifrada por sede, permisos, duplicados, reintentos y recuperación tr
   for(const [id,rol] of [[actor,'ADMIN'],[otro,'LIDER']]){await pool.execute('INSERT INTO ims_op_actor(id,activo) VALUES (?,1)',[id]);await pool.execute('INSERT INTO ims_cm_perfil(actor_id,rol) VALUES (?,?)',[id,rol]);await pool.execute("INSERT INTO ims_cm_acceso(actor_id,sede) VALUES (?,'UIO')",[id]);}
   await assert.rejects(admin.probar({actorId:otro},datos),/administrador/);
   await assert.rejects(admin.probar(p,{...datos,sede:'GYE'}),/administrador/);
+  const fallido=crearAltaAdminERP({pool,clave,base,gestor,inspeccionar:async()=>{throw Object.assign(Error('TOKEN_PRIVADO'),{etapaERP:'AUTENTICACION',httpERP:401});}});
+  const fallo=await fallido.probar(p,datos);await new Promise(r=>setImmediate(r));const detalle=await fallido.consultar(p,fallo.pruebaId);assert.equal(detalle.diagnostico.http,401);assert.match(detalle.mensaje,/rechazó/);assert.ok(!JSON.stringify(detalle).includes('TOKEN_PRIVADO'));await assert.rejects(fallido.guardar(p,fallo.pruebaId));
   const j=await admin.probar(p,datos);await new Promise(r=>setImmediate(r));assert.equal((await admin.consultar(p,j.pruebaId)).estado,'VALIDADA');
   await assert.rejects(admin.consultar({actorId:otro},j.pruebaId));
   const a=await admin.guardar(p,j.pruebaId);clientes.push(a.clienteId);assert.equal(a.existenciasModificadas,false);assert.equal(gestor.listar(['UIO']).length,2);
