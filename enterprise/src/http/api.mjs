@@ -1,3 +1,4 @@
+import {diagnosticarAgenda} from '../centro/agenda-diagnostico.mjs';
 import {consultarCarpetasDrive,crearCarpetaDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
 import {exportarCliente} from '../centro/exportar-cliente.mjs';
 import {crearIngresoGoogle,RETORNO_GOOGLE} from '../auth/google.mjs';
@@ -207,6 +208,7 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         if(req.method==='GET'&&ruta==='google/configuracion'){const r=await consultarConectores(pool,principal,claveCentro);return json(res,200,{...r,callback:callbackGoogle(origin)});}
         if(req.method==='POST'&&ruta==='google/iniciar'){const b=await leerJson(req);if(Object.keys(b).length)throw new ErrorAuth('SOLICITUD_INVALIDA','La cuenta se elige en Conexiones.',400);return json(res,200,await iniciarGoogleOAuth(pool,principal,claveCentro,origin));}
         if(req.method==='POST'&&ruta==='codigo-origen'){const body=await leerJson(req);if(Object.keys(body).length)throw new ErrorAuth('SOLICITUD_INVALIDA','Los proyectos permitidos ya están registrados.',400);return json(res,200,await resguardarCodigoOrigen(pool,principal,claveCentro,{fetchImpl:fetchGoogle}));}
+        if(req.method==='GET'&&ruta==='agenda-diagnostico')return json(res,200,await diagnosticarAgenda(pool,principal,url.searchParams.get('evento'),claveCentro,{fetchImpl:fetchGoogle}));
         if(req.method==='GET'&&ruta==='conexiones')return json(res,200,await consultarConectores(pool,principal,claveCentro));
         if(req.method==='POST'&&ruta==='conexiones')return json(res,200,await guardarConector(pool,principal,await leerJson(req,65536),claveCentro));
         if(req.method==='POST'&&ruta==='trabajos')return json(res,202,await solicitarTrabajo(pool,principal,await leerJson(req)));
@@ -226,8 +228,8 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
           const r=await reporteInventario(pool,principal,reporte[1],reporte[2]);res.writeHead(200,{'Content-Type':r.tipo,'Content-Disposition':'attachment; filename="'+r.nombre+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(r.contenido);
         }
         if(req.method==='POST'&&ruta==='google/sede-archivo')return json(res,200,await definirSedeArchivoGoogle(pool,principal,claveCentro,await leerJson(req)));
-        if(req.method==='GET'&&['conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
-          const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja']);return json(res,200,await consultarCentro(pool,principal,ruta,q));
+        if(req.method==='GET'&&['consolidado-mysql','conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
+          const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja','columna','cursor','corte','estado_inventario','origen']);return json(res,200,await consultarCentro(pool,principal,ruta,q));
         }
         if(req.method==='POST'&&ruta==='inventarios'){
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);

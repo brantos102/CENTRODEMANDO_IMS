@@ -579,3 +579,14 @@ test('planilla completa encuentra BM-E-42-5 fuera de las primeras 50 filas y vue
  const {guardarConteo}=await import('../../src/mysql/conteos.mjs');await p.getByLabel('Buscar discrepancias',{exact:true}).fill('PRUEBA');await guardarConteo({pool,principal:{actorId:f.actor},soloNativos:true,solicitud:{operacionId:crypto.randomUUID(),inventarioId:r.inventarioId,lineaId:ls[154].id,versionEsperada:'0',etapa:1,cantidad:'2000.125'}});await p.waitForFunction(()=>document.querySelector('.ims-efectividades section dd:nth-of-type(2)')?.textContent==='2.000,125',{},{timeout:20000});assert.equal(await p.getByLabel('Buscar discrepancias',{exact:true}).inputValue(),'PRUEBA');
  await p.setViewportSize({width:390,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 });
+
+test('modal consolidado consulta páginas remotas y conserva encabezados Sheets',async t=>{
+ const f=await fixture(t),p=f.page;
+ const columnas=['FECHA INICIO','ID','CLIENTE','PRODUCTO','POSICIÓN','RESULTADO UNIDADES'];let consultas=[];
+ await p.route('**/api/centro/consolidado-mysql?*',async route=>{const q=new URL(route.request().url()).searchParams;consultas.push(q);await route.fulfill({json:{columnas,filas:[{'FECHA INICIO':'2026-12-11',ID:'261209_HYCITE',CLIENTE:'HYCITE',PRODUCTO:'C04620','POSICIÓN':q.get('cursor')?'BM-E-43-5':'BM-E-42-5','RESULTADO UNIDADES':'CORRECTO'}],total:112708,corte:'2026-12-11 05:04:08.881505',cursor:q.get('cursor')?null:'00000000-0000-4000-8000-000000000001'}});});
+ await p.locator('#abrir-consolidado-mysql').click();const modal=p.getByRole('dialog',{name:'Consolidado diario de inventarios'});await modal.getByText('BM-E-42-5',{exact:true}).waitFor();
+ assert.equal(await modal.locator('thead th').count(),9);assert.equal(await modal.locator('.tabla-herramientas').count(),0);
+ await modal.getByRole('button',{name:'Siguiente',exact:true}).click();await modal.getByText('BM-E-43-5',{exact:true}).waitFor();assert.ok(consultas.at(-1).get('cursor'));
+ await modal.getByLabel('Columna para filtrar',{exact:true}).selectOption('POSICIÓN');await modal.getByLabel('Texto a buscar en todo el consolidado').fill('BM-E-42-5');await modal.getByRole('button',{name:'Aplicar filtros'}).click();await modal.getByText('BM-E-42-5',{exact:true}).waitFor();assert.equal(consultas.at(-1).get('cursor'),null);assert.equal(consultas.at(-1).get('buscar'),'BM-E-42-5');
+ await modal.getByRole('button',{name:'Cerrar',exact:true}).click();await modal.waitFor({state:'detached'});assert.equal(await p.locator('.consolidado-modal').count(),0);
+});

@@ -55,7 +55,7 @@ def validar_privilegios(admin=p.admin_mysql,completo=False):
     globales=admin(f"SELECT PRIVILEGE_TYPE FROM information_schema.USER_PRIVILEGES WHERE GRANTEE={grantee};")
     esquemas=admin(f"SELECT TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE={grantee};")
     todos=admin(f'SHOW GRANTS FOR {op.ACCOUNT};')
-    p.exigir(globales==[['USAGE']] and not esquemas and all(('`'+op.DB+'`.') in r[0] or r[0].startswith('GRANT USAGE ON *.*') for r in todos),'Privilegios fuera de la base propia.')
+    p.exigir(globales==[['USAGE']] and not esquemas and all(('`'+op.DB+'`.') in r[0] or r[0].startswith('GRANT USAGE ON *.*') or re.fullmatch(r"GRANT SELECT ON `ims_indicadores`\.`inventarios_consolidado` TO [`']ims_cm_operacion[`']@[`']127\.0\.0\.1[`']",r[0]) for r in todos),'Privilegios fuera de la base propia.')
 
 def estados_restriccion(clausula):
     # CHECK_CLAUSE puede escapar las dos comillas de cada literal y añadir
@@ -159,6 +159,8 @@ INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
 ORIGENES_CONTEO = (
+    'bb9f4c65e32692046b7b640053ea06d02673e14f',
+    'd5f65bd2381ddca3ff4b46faa44f3bdde94c05eb',
     '695bc3b93263cb6404df948d1e4d43ea6382bb77',
     '6e4bbbbb7e78b6f8b33d13618f86b84986ff505f',
     '2277ed06e88d98da92c5ecb5ea5d14ce42e3e8d2',

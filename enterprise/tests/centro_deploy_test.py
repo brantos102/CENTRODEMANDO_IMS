@@ -49,6 +49,14 @@ class CentroDeployTest(unittest.TestCase):
    with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
   a,tablas,_=self.datos(True);tablas.remove(['ims_op_linea','SELECT']);tablas.append(['ims_consolidado_inventarios','SELECT'])
   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
+ def test_indicadores_admite_solo_select_en_tabla_concreta(self):
+  a,_,_=self.datos(True)
+  for grant,permitido in [("GRANT SELECT ON `ims_indicadores`.`inventarios_consolidado` TO `ims_cm_operacion`@`127.0.0.1`",True),("GRANT SELECT, INSERT ON `ims_indicadores`.`inventarios_consolidado` TO `ims_cm_operacion`@`127.0.0.1`",False),("GRANT SELECT ON `ims_indicadores`.* TO `ims_cm_operacion`@`127.0.0.1`",False)]:
+   def admin(sql):
+    return a(sql)+[[grant]] if sql.startswith('SHOW GRANTS') else a(sql)
+   if permitido:cm.validar_privilegios(admin,completo=True)
+   else:
+    with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(admin,completo=True)
  def test_entorno_del_centro_solo_se_agrega_a_unidad_propia_y_conserva_limites(self):
   base=Path('/home/enicolalde/bryan/centro_mando_ims_datos');rev='a'*40
   u=up.unidad_release(base/'releases'/rev,base/'piloto',rev,operacion=True,erp=True,centro=True)

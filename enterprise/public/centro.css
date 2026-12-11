@@ -107,3 +107,5 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
 
 /* Diagnóstico de stock y creación rápida de apoyo. */
 #stock-diagnostico pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:12px;border:1px solid var(--borde,#cddafa);border-radius:10px}#stock-diagnostico .check{align-items:flex-start}#stock-diagnostico textarea{min-height:180px;width:100%}
+
+.consolidado-modal{width:96vw;max-width:96vw;height:90vh;max-height:90vh;padding:18px}.consolidado-hoja{overflow:auto;max-height:65vh;border:1px solid #ccd7e5}.consolidado-hoja table{border-collapse:collapse;white-space:nowrap;font-size:12px}.consolidado-hoja th{position:sticky;top:0;background:#220f91;color:white;z-index:1;padding:9px}.consolidado-hoja td{padding:6px 10px;border:1px solid #e2e8f0;max-width:420px;overflow:hidden;text-overflow:ellipsis}.consolidado-hoja tr:nth-child(even){background:#edf3f8}.consolidado-hoja td.consolidado-correcto{background:#ecffb8;color:#136b36}.consolidado-hoja td.consolidado-diferencia{background:#fff1b8;color:#8e3500}

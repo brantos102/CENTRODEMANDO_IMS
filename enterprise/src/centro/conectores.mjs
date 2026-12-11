@@ -42,3 +42,14 @@ export async function sincronizarEventoGoogle(config,e,fetchImpl=fetch){
  else if(prev.status===404){if(!e.eliminado){const r=await google(config,'/events?sendUpdates='+aviso,{method:'POST',body:JSON.stringify(body)},fetchImpl);exigir(r.ok,'CONEXION_RECHAZADA','No se confirmó la creación del evento en el calendario.');}}
  else exigir(false,'CONEXION_RECHAZADA','No se pudo consultar el calendario.');return {sincronizado:true};
 }
+
+// Consulta remota: no crea eventos, invitaciones ni recordatorios.
+export async function verificarEventoGoogle(config,eventoId,esperados,fetchImpl=fetch){
+ uuid(eventoId);
+ const r=await google(config,'/events/ims'+eventoId.replaceAll('-',''),{},fetchImpl);
+ if(r.status===404)return {encontrado:false,http:404,invitados:[],faltantes:esperados};
+ exigir(r.ok,'CONEXION_RECHAZADA','Google no permitió comprobar el evento.');
+ const d=await r.json();exigir(d.extendedProperties?.private?.imsEvento===eventoId,'CONEXION_RECHAZADA','El evento de Google no corresponde a IMS.');
+ const invitados=(d.attendees||[]).map(a=>({correo:a.email,respuesta:a.responseStatus||'needsAction'}));
+ return {encontrado:true,cancelado:d.status==='cancelled',actualizadoEn:d.updated||null,invitados,faltantes:esperados.filter(x=>!invitados.some(a=>a.correo?.toLowerCase()===x.toLowerCase()))};
+}
