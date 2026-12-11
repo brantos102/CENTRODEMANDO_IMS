@@ -615,3 +615,17 @@ test('trazabilidad abre desde conteo, filtra por SKU, ordena en servidor y abre 
  await modal.getByRole('button',{name:'Abrir inventario HISTORICO-TEST',exact:true}).click();const detalle=p.getByRole('dialog',{name:'Trazabilidad histórica del inventario'}).last();await detalle.getByRole('cell',{name:'2026-11-01',exact:true}).waitFor();assert.equal(calls.at(-1).get('historico'),historico);assert.equal(calls.at(-1).get('buscar'),'');assert.equal(await detalle.getByRole('button',{name:/Guardar|Ajustar|Anular/}).count(),0);
  await detalle.getByRole('button',{name:'Cerrar',exact:true}).click();await p.waitForFunction(()=>document.querySelectorAll('.trazabilidad-modal').length===1);
 });
+
+
+test('cantidad manual conserva foco al ordenar tabla y guarda 44 solo con Enter',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('#ims-tabs [data-vista=conteo]').click();await p.locator('#lineas tr[data-linea]').waitFor();
+ const tabla=p.locator('table').filter({has:p.locator('#lineas')});await tabla.locator('thead .tabla-orden').first().click();
+ const cantidad=p.locator('#lineas input[data-borrador]').first();await cantidad.focus();await p.keyboard.type('4');assert.equal(await cantidad.evaluate(e=>document.activeElement===e),true);
+ // Una actualización ajena no debe retirar ni mover la casilla que se está editando.
+ await p.locator('#lineas').evaluate(e=>e.closest('table').dispatchEvent(new Event('ims:filas')));
+ await p.keyboard.type('4');assert.equal(await cantidad.inputValue(),'44');assert.equal(await cantidad.evaluate(e=>document.activeElement===e),true);
+ let [[l]]=await pool.execute('SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);assert.equal(l.conteo_1,null);
+ await p.keyboard.press('Enter');await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='44');
+ [[l]]=await pool.execute('SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);assert.equal(l.conteo_1,'44.000000000');assert.equal(l.conteo_2,null);
+});
