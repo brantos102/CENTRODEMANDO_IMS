@@ -1,0 +1,128 @@
+-- Fuente exclusiva MySQL. No escribe tablas operativas ni consulta Google.
+CREATE DATABASE IF NOT EXISTS ims_indicadores CHARACTER SET utf8mb4;
+CREATE TABLE IF NOT EXISTS ims_indicadores.inventarios_consolidado (
+`FECHA INICIO` LONGTEXT NULL,
+`FECHA FINAL` LONGTEXT NULL,
+`ID` LONGTEXT NULL,
+`N de línea` LONGTEXT NULL,
+`CLIENTE` LONGTEXT NULL,
+`ABC` LONGTEXT NULL,
+`PRODUCTO` LONGTEXT NULL,
+`DESCRIPCIÓN DEL PRODUCTO` LONGTEXT NULL,
+`SERIE` LONGTEXT NULL,
+`LOTE` LONGTEXT NULL,
+`N DESPACHO` LONGTEXT NULL,
+`N PARTIDA` LONGTEXT NULL,
+`CAT_LOG` LONGTEXT NULL,
+`EST_MER` LONGTEXT NULL,
+`POSICIÓN` LONGTEXT NULL,
+`UNI` LONGTEXT NULL,
+`DEPOT` LONGTEXT NULL,
+`CONTEO FISICO` LONGTEXT NULL,
+`DESFASE` LONGTEXT NULL,
+`RESULTADO UNIDADES` LONGTEXT NULL,
+`RESULTADO SERIES` LONGTEXT NULL,
+`CONTEO No. 1` LONGTEXT NULL,
+`CONTEO No. 2` LONGTEXT NULL,
+`CONTEO FINAL` LONGTEXT NULL,
+`AJUSTE` LONGTEXT NULL,
+`MOTIVO` LONGTEXT NULL,
+`JUSTIFICACION` LONGTEXT NULL,
+`OBSERVACION` LONGTEXT NULL,
+`NUEVA POSICION` LONGTEXT NULL,
+`ACTUALIZACION DEPOT` LONGTEXT NULL,
+linea_id_ims CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+inventario_id_ims CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+cliente_id_ims CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+sede VARCHAR(50) NOT NULL,
+estado_inventario VARCHAR(30) NOT NULL,
+origen VARCHAR(10) NOT NULL,
+consolidado_en DATETIME(6) NOT NULL,
+PRIMARY KEY(linea_id_ims),
+KEY ix_estado_cliente(estado_inventario,cliente_id_ims),
+KEY ix_inventario(inventario_id_ims)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='IMS_CONSOLIDADO_MYSQL_V1';
+
+DELIMITER $$
+CREATE PROCEDURE IF NOT EXISTS ims_indicadores.actualizar_consolidado_v1()
+SQL SECURITY DEFINER
+COMMENT 'IMS_CONSOLIDADO_MYSQL_V1'
+BEGIN
+ DECLARE v_lock INT DEFAULT 0;
+ DECLARE v_corte DATETIME(6);
+ DECLARE v_marca TEXT;
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION
+ BEGIN
+  ROLLBACK;
+  IF v_lock=1 THEN DO RELEASE_LOCK('ims_indicadores.consolidado_v1'); END IF;
+  RESIGNAL;
+ END;
+ SELECT GET_LOCK('ims_indicadores.consolidado_v1',0) INTO v_lock;
+ IF COALESCE(v_lock,0)<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ya existe una consolidacion MySQL en ejecucion'; END IF;
+ SELECT TABLE_COMMENT INTO v_marca FROM information_schema.TABLES
+ WHERE TABLE_SCHEMA='ims_indicadores' AND TABLE_NAME='inventarios_consolidado';
+ IF COALESCE(v_marca,'')<>'IMS_CONSOLIDADO_MYSQL_V1' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Tabla existente no pertenece a este consolidado; no se modifica'; END IF;
+ SET v_corte=UTC_TIMESTAMP(6);
+ SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+ START TRANSACTION;
+ DELETE FROM ims_indicadores.inventarios_consolidado;
+ INSERT INTO ims_indicadores.inventarios_consolidado (`FECHA INICIO`,`FECHA FINAL`,`ID`,`N de línea`,`CLIENTE`,`ABC`,`PRODUCTO`,`DESCRIPCIÓN DEL PRODUCTO`,`SERIE`,`LOTE`,`N DESPACHO`,`N PARTIDA`,`CAT_LOG`,`EST_MER`,`POSICIÓN`,`UNI`,`DEPOT`,`CONTEO FISICO`,`DESFASE`,`RESULTADO UNIDADES`,`RESULTADO SERIES`,`CONTEO No. 1`,`CONTEO No. 2`,`CONTEO FINAL`,`AJUSTE`,`MOTIVO`,`JUSTIFICACION`,`OBSERVACION`,`NUEVA POSICION`,`ACTUALIZACION DEPOT`,`linea_id_ims`,`inventario_id_ims`,`cliente_id_ims`,`sede`,`estado_inventario`,`origen`,`consolidado_en`)
+ WITH base AS (
+ SELECT COALESCE(h.fecha_inicio,n.fecha_inicio) AS `FECHA INICIO`,
+COALESCE(h.fecha_fin,n.fecha_entrega) AS `FECHA FINAL`,
+i.codigo_operativo AS `ID`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.numero')),CAST(l.fila_origen AS CHAR)) ELSE CAST(x.numero AS CHAR) END AS `N de línea`,
+cli.nombre AS `CLIENTE`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.abc')),'') ELSE x.abc END AS `ABC`,
+l.sku AS `PRODUCTO`,
+d.descripcion AS `DESCRIPCIÓN DEL PRODUCTO`,
+d.serie AS `SERIE`,
+d.lote AS `LOTE`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.despacho')),'') ELSE x.despacho END AS `N DESPACHO`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.partida')),'') ELSE x.partida END AS `N PARTIDA`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.categoria')),'') ELSE x.categoria END AS `CAT_LOG`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.estado_mercancia')),'') ELSE x.estado_mercancia END AS `EST_MER`,
+d.posicion AS `POSICIÓN`,
+d.unidad AS `UNI`,
+CASE WHEN x.linea_id IS NULL THEN h.depot ELSE x.depot END AS `DEPOT`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.resultado_series')),'') ELSE '' END AS `RESULTADO SERIES`,
+l.conteo_1 AS `CONTEO No. 1`,
+l.conteo_2 AS `CONTEO No. 2`,
+l.conteo_final AS `CONTEO FINAL`,
+CASE WHEN x.linea_id IS NULL THEN h.ajuste ELSE x.ajuste END AS `AJUSTE`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.motivo')),'') ELSE x.motivo END AS `MOTIVO`,
+CASE WHEN x.linea_id IS NULL THEN COALESCE(JSON_UNQUOTE(JSON_EXTRACT(h.datos,'$.justificacion')),'') ELSE x.justificacion END AS `JUSTIFICACION`,
+l.observacion AS `OBSERVACION`,
+l.nueva_posicion AS `NUEVA POSICION`,
+'' AS `ACTUALIZACION DEPOT`,
+l.id AS linea_id_ims,
+i.id AS inventario_id_ims,
+l.cliente_id AS cliente_id_ims,
+i.sede,
+i.estado AS estado_inventario,
+IF(n.inventario_id IS NULL,'HISTORICO','NATIVO') AS origen
+ FROM centromando_ims_ensayo.ims_op_inventario i
+ JOIN centromando_ims_ensayo.ims_op_linea l ON l.inventario_id=i.id
+ JOIN centromando_ims_ensayo.ims_op_cliente cli ON cli.id=l.cliente_id
+ LEFT JOIN centromando_ims_ensayo.ims_nat_inventario n ON n.inventario_id=i.id
+ LEFT JOIN centromando_ims_ensayo.ims_nat_linea x ON x.linea_id=l.id
+ LEFT JOIN centromando_ims_ensayo.ims_op_detalle_linea d ON d.linea_id=l.id
+ LEFT JOIN centromando_ims_ensayo.ims_cm_linea_historica h ON h.linea_id=l.id
+ WHERE COALESCE(n.borrador,0)=0
+ AND i.estado IN ('ENTREGADO','EN_PROCESO','EN_VALIDACION')
+ ), fisicos AS (
+ SELECT base.*,CASE WHEN `CONTEO No. 1` IS NULL THEN NULL
+ ELSE (CASE WHEN `CONTEO No. 2` IS NULL OR `CONTEO FINAL` IS NULL OR `CONTEO No. 1`=`CONTEO No. 2`
+ THEN `CONTEO No. 1` ELSE `CONTEO FINAL` END)+COALESCE(`AJUSTE`,0) END AS fisico FROM base
+ ), resultados AS (
+ SELECT fisicos.*,CASE WHEN fisico IS NULL OR DEPOT IS NULL THEN NULL ELSE fisico-DEPOT END AS desfase FROM fisicos
+ ) SELECT `FECHA INICIO`,`FECHA FINAL`,`ID`,`N de línea`,`CLIENTE`,`ABC`,`PRODUCTO`,`DESCRIPCIÓN DEL PRODUCTO`,`SERIE`,`LOTE`,`N DESPACHO`,`N PARTIDA`,`CAT_LOG`,`EST_MER`,`POSICIÓN`,`UNI`,`DEPOT`,fisico,desfase,CASE WHEN desfase IS NULL THEN 'PENDIENTE' WHEN desfase=0 THEN 'CORRECTO' WHEN desfase>0 THEN 'SOBRANTE' ELSE 'FALTANTE' END,`RESULTADO SERIES`,`CONTEO No. 1`,`CONTEO No. 2`,`CONTEO FINAL`,`AJUSTE`,`MOTIVO`,`JUSTIFICACION`,`OBSERVACION`,`NUEVA POSICION`,`ACTUALIZACION DEPOT`,linea_id_ims,inventario_id_ims,cliente_id_ims,sede,estado_inventario,origen,v_corte FROM resultados;
+ COMMIT;
+ DO RELEASE_LOCK('ims_indicadores.consolidado_v1');
+ SET v_lock=0;
+ SELECT origen,estado_inventario,COUNT(DISTINCT inventario_id_ims) AS inventarios,
+ COUNT(*) AS filas,MAX(consolidado_en) AS corte_utc
+ FROM ims_indicadores.inventarios_consolidado GROUP BY origen,estado_inventario;
+END$$
+DELIMITER ;
+CALL ims_indicadores.actualizar_consolidado_v1();
