@@ -3,6 +3,18 @@
 <main>
 <p><a href="/centro">← Centro de Mando Integral</a> · <a href="/crear">Crear y vincular inventario</a></p><h1>Stock por cuentas, productos o posiciones</h1><p id="erp-usuario"></p><p id="erp-aviso" role="status">Consultando acceso…</p>
 <section id="erp-contenido" hidden><p class="tarjeta" id="erp-alcance">Solo consulta. Esta pantalla no crea inventarios ni modifica existencias. La operación vigente continúa en su sistema actual.</p>
+<details id="erp-alta" class="tarjeta" hidden><summary>Administrar conexiones ERP · Nuevo cliente</summary>
+<p>Registra una conexión Depot por sede. Primero se comprueba el acceso y después se habilita la cuenta. El registro no importa stock ni crea inventarios.</p>
+<form id="alta-form" autocomplete="off"><fieldset id="alta-campos"><legend>Nueva conexión Depot</legend>
+<label for="alta-sede">Sede</label><select id="alta-sede" name="sede" required></select>
+<label for="alta-clienteNombre">Nombre del cliente en IMS</label><input id="alta-clienteNombre" name="clienteNombre" maxlength="255" placeholder="MIRGOR" required>
+<label for="alta-codigo">Código exacto del cliente en Depot</label><input id="alta-codigo" name="codigo" maxlength="255" placeholder="MIRGOR" required>
+<label for="alta-userid">Usuario Depot de esta sede</label><input id="alta-userid" name="userid" maxlength="8192" autocomplete="off" required>
+<label for="alta-password">Contraseña Depot</label><input id="alta-password" name="password" type="password" maxlength="8192" autocomplete="new-password" required>
+<button type="submit">Probar conexión</button></fieldset></form>
+<p id="alta-aviso" role="status" aria-live="polite"></p><button type="button" id="alta-guardar" disabled>Registrar conexión validada</button>
+<p>Para conectar el mismo cliente en otra sede, registra y valida esa sede por separado. Las conexiones actuales se conservan.</p>
+<ul id="alta-lista"></ul></details>
 <form id="erp-form" class="tarjeta"><fieldset id="erp-controles"><legend>Elegir stock para revisar</legend>
 <label for="erp-sede">Sede</label><select id="erp-sede" required></select>
 <label for="erp-modo">Criterio de conteo</label><select id="erp-modo"><option value="SKU">Por código de producto (SKU)</option><option value="POSICIONES">Por posiciones de la sede</option></select>

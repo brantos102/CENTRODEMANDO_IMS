@@ -105,14 +105,14 @@ export async function leerStockERP({sede,userid,password},{fetchImpl=fetch}={}){
 }
 /** Diagnóstico de lectura: solo devuelve códigos de cliente y recuentos.
  * No aplica equivalencias de clientes, no crea stock ni exporta filas. */
-export async function inspeccionarCodigosERP({sede,userid,password},{fetchImpl=fetch}={}){
+export async function inspeccionarCodigosERP({sede,userid,password},{fetchImpl=fetch,onProgreso=()=>{}}={}){
  exigir(Object.hasOwn(BASE,sede)&&typeof userid==='string'&&userid&&typeof password==='string'&&password&&!/[\r\n\x00]/.test(userid+password),'CONEXION_INVALIDA','Configuración ERP incompleta.');
- let etapa='AUTENTICACION';const diagnostico={http:null};
+ let etapa='AUTENTICACION';const diagnostico={http:null};onProgreso(etapa);
  try{
   const token=leerTokenERP(await obtener(fetchImpl,BASE[sede]+'/gettoken',{userid,password},65536,diagnostico),diagnostico);
-  etapa='LECTURA_STOCK';diagnostico.http=null;
+  etapa='LECTURA_STOCK';onProgreso(etapa);diagnostico.http=null;
   const body=await obtener(fetchImpl,BASE[sede]+'/getstock',{token},24*1024*1024,diagnostico);
-  etapa='FORMATO_STOCK';
+  etapa='FORMATO_STOCK';onProgreso(etapa);
   const data=body.trim()?jsonExacto(body):[];
   const rows=Array.isArray(data)?data:data?.Result??data?.result??data?.data;
   exigir(Array.isArray(rows)&&rows.length<=100000,'CONEXION_INVALIDA','Formato de stock no verificado.');
@@ -130,7 +130,7 @@ export async function inspeccionarCodigosERP({sede,userid,password},{fetchImpl=f
   return {autenticacion_verificada:true,consulta_stock_verificada:true,diagnostico_autenticacion:diagnostico.autenticacion,filas_observadas:rows.length,filas_sin_codigo:sinCodigo,codigos_observados:[...codigos].sort(([a],[b])=>a.localeCompare(b)).map(([codigo,filas])=>({codigo,filas})),previsualizacion:resumirPrevisualizacionERP(rows)};
  }catch(e){
   const error=new ErrorConteo('CONEXION_INVALIDA',e.name==='TimeoutError'?'El ERP agotó el tiempo de espera durante '+etapa+'. No confirma credenciales incorrectas.':'Consulta de códigos ERP no verificada. No se guardaron existencias ni respuestas privadas.');
-  error.etapaERP=etapa;error.httpERP=Number.isInteger(diagnostico.http)&&diagnostico.http>=100&&diagnostico.http<=599?diagnostico.http:null;
+  error.tiempoAgotadoERP=e.name==='TimeoutError';error.etapaERP=etapa;error.httpERP=Number.isInteger(diagnostico.http)&&diagnostico.http>=100&&diagnostico.http<=599?diagnostico.http:null;
   error.autenticacionERP=diagnostico.autenticacion??null;error.tipoContenidoERP=diagnostico.tipo_contenido??'SIN_TIPO';
   throw error;
  }

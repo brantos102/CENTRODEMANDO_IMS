@@ -91,7 +91,7 @@ const STATUS={GOOGLE_CARPETAS_SIN_CONEXION:409,GOOGLE_CARPETA_NO_DISPONIBLE:503,
   ACTUALIZACION_EN_CURSO:409,ERP_CONSULTA_UTILIZADA:409,ERP_CLIENTE_PENDIENTE:409,CODIGO_EXISTENTE:409};
 
 /** No instala esquema ni crea usuarios. Todas las rutas de datos exigen sesión. */
-export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false,revision,gestorERP=null,erpCreacion=false,centroHabilitado=false,claveCentro,fetchGoogle=fetch,leerOcupacion}){
+export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacionNativa=false,revision,gestorERP=null,erpCreacion=false,centroHabilitado=false,claveCentro,fetchGoogle=fetch,leerOcupacion}){
   const origin=origenPublico(publicUrl);
   if(operacionNativa&&soloLectura)throw Error('Operación nativa incompatible con solo lectura.');
   if(gestorERP&&!operacionNativa)throw Error('ERP requiere operación nativa.');
@@ -241,6 +241,18 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
       }
       if(url.pathname.startsWith('/api/erp/')){
+        if(url.pathname.startsWith('/api/erp/administracion')){
+          if(!altaERP||soloLectura)throw new ErrorAuth('SIN_PERMISO','Administración ERP no habilitada.',403);
+          if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
+          if(url.pathname==='/api/erp/administracion'&&req.method==='GET')return json(res,200,await altaERP.contexto(principal));
+          if(url.pathname==='/api/erp/administracion/probar'&&req.method==='POST')return json(res,202,await altaERP.probar(principal,await leerJson(req,24000)));
+          const alta=/^\/api\/erp\/administracion\/([a-f0-9-]{36})$/.exec(url.pathname);
+          if(alta&&req.method==='GET')return json(res,200,await altaERP.consultar(principal,alta[1]));
+          if(alta&&req.method==='POST')return json(res,200,await altaERP.guardar(principal,alta[1]));
+          return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
+        }
+        if(altaERP)await altaERP.recargar();
+
         if(!gestorERP)throw new ErrorAuth('ERP_NO_CONFIGURADO','La consulta ERP todavía no está habilitada.',403);
         if(req.method==='POST'&&url.pathname==='/api/erp/inventarios'){
           if(!erpCreacion)throw new ErrorAuth('ERP_NO_CONFIGURADO','La creación ERP todavía no está habilitada.',403);
