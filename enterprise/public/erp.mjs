@@ -41,7 +41,7 @@ function ocupado(v){state.ocupado=v;$('erp-controles').disabled=v||!!state.pendi
 async function consultar(id,epoch){
  const r=await api('/api/erp/consultas/'+id);if(epoch!==state.epoch||state.consulta!==id)return;
  if(r.consultaId!==id)throw Error('La respuesta corresponde a otra consulta.');
- $('erp-progreso').textContent='Cuentas consultadas: '+r.progreso.completadas+' de '+r.progreso.total+(r.progreso.cuentaActual?' · '+r.progreso.cuentaActual:'');
+ $('erp-progreso').textContent='Cuentas consultadas: '+r.progreso.completadas+' de '+r.progreso.total+(r.progreso.cuentaActual?' · '+r.progreso.cuentaActual:'')+(r.estado==='CONSULTANDO'?' · En proceso: esperando respuesta y validación del ERP. La lectura puede tardar hasta 90 segundos por cuenta.':'');
  if(r.estado==='CONSULTANDO'){setTimeout(()=>{consultar(id,epoch).catch(fallo);},1500);return;}
  ocupado(false);$('erp-recuperar').hidden=true;
  if(r.estado==='ERROR'){state.consulta=null;throw Error(r.error?.mensaje||'No se completó la extracción.');}
