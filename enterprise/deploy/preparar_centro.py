@@ -155,7 +155,10 @@ INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
 ORIGENES_CONTEO = (
+    '6e4bbbbb7e78b6f8b33d13618f86b84986ff505f',
+    '2277ed06e88d98da92c5ecb5ea5d14ce42e3e8d2',
     'bcff51aabb9283bd3100d2b9b9941e7fca1519fb',
+    '8a4b5ca5081d9863e0a824445cde7bc9dfb5aa4b',
     'ed0e25227bd4aa3891b61fca76a9ce505c4d6f3d',
     '4da3d7b3a1bd66cd6c3c843add4b179890cfad47',
     '24553251e3d914163b39d4e8f09ef2daf751e461',

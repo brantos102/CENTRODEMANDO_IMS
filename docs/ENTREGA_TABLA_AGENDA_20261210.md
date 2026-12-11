@@ -58,3 +58,11 @@ ORDER BY creado_en DESC LIMIT 20;
 Pruebas realizadas con datos sintéticos y transporte Google simulado. No se enviaron invitaciones ni correos reales, ni se confirmó un despliegue en el servidor apps desde esta sesión.
 
 Validación de entrega: 184 pruebas Python, 8 casos MySQL seleccionados y 3 escenarios de navegador (búsqueda/actualización del análisis, ajuste con C3, mobiliario y presencia). Suite Node completa aprobada; las pruebas de transporte Google utilizan respuestas simuladas, sin envíos reales.
+
+## Integración de la revisión activa del servidor
+
+El servidor informó como activa la revisión 6e4bbbbb7e78b6f8b33d13618f86b84986ff505f. Se integra su historial completo (a672596, 8a4b5ca y 6e4bbbb) mediante merge con la entrega 2277ed0. Se conservan las parejas A/pared, B–C, D–E del mezzanine, los pasillos visuales mínimos de 1,20 m, las plataformas ampliadas y los frentes de navegación. Se mantiene la tabla, los avatares, el análisis y la agenda de la otra rama.
+
+El instalador reconoce ambas revisiones únicamente después de integrar su código. Continúa rechazando revisiones desconocidas; no se modifica el estado del servidor para eludir la comprobación.
+
+Validación de la integración de 6e4bbbb: 384 pruebas Node, 184 pruebas Python y 3 escenarios de navegador aprobados (mezzanine WebGL, mobiliario/presencia y búsqueda BM-E-42-5 con actualización del análisis).

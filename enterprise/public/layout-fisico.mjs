@@ -30,9 +30,38 @@ function prepararProvisionales(grupos,plano,anclas){
  }
  return resultado;
 }
+// Corrección visual del mezzanine: mantiene A contra pared y
+// parejas B-C, D-E… en ambos pisos. MZJV y MZ pertenecen a la misma secuencia.
+// El ancho calculado del pasillo no sustituye una medición física.
+function anclasMezzanine(plano,grupos,anclas,avisos){
+ if(!plano)return;
+ for(const piso of [1,2]){
+  const racks=plano.racks.filter(r=>['MZ','MZJV'].includes(r.nave)&&r.piso===piso&&/^[A-Z]$/.test(r.literal)).sort((a,b)=>cmp(a.literal,b.literal));
+  if(racks.length<2||racks[0].literal!=='A')continue;
+  const a=racks[0],trans=a.eje==='X'?'y':'x',long=a.eje==='X'?'x':'y';
+  // No reinterpretar perfiles con secuencias incompletas o varias alineaciones.
+  if(racks.some((r,i)=>r.literal!==String.fromCharCode(65+i)||r.eje!==a.eje||Math.abs(r[long]-a[long])>.001))continue;
+  const profundidades=racks.map(r=>{
+   const filas=[...grupos.values()].flatMap(rs=>rs.filter(p=>p.sede===plano.sede&&p.almacen===plano.almacen&&p.nave===r.nave&&p.piso===piso&&p.literalBase===r.literal&&p.tipoVisual!=='GAVETA'&&p.tipoVisual!=='SIN_ASIGNAR_TIPO'));
+   return max(filas,p=>Math.min(...p.dimensionesCm.slice(0,2))/100);
+  });
+  const conocidas=profundidades.filter(p=>p>0);if(!conocidas.length)continue;
+  const estimada=Math.max(...conocidas),prof=profundidades.map(p=>p||estimada);
+  const extremo=racks.at(-1)[trans]+prof.at(-1),ancho=extremo-a[trans],pasillos=Math.floor(racks.length/2),pasilloCalculado=(ancho-prof.reduce((n,p)=>n+p,0))/pasillos;
+  const pasillo=Math.max(1.2,pasilloCalculado);
+  if(!Number.isFinite(pasilloCalculado)||pasilloCalculado<=0){avisos.push({piso,codigo:'MEZZANINE_SIN_ESPACIO_PARA_PASILLOS'});continue;}
+  let posicion=a[trans];
+  for(const [i,r]of racks.entries()){
+   if(i)posicion+=prof[i-1]+(i%2===1?pasillo:0);
+   anclas.set([r.nave,r.literal,piso].join(':'),{...r,[trans]:posicion,frenteSigno:i%2===0?1:-1,distribucionMezzanine:true,pasilloVisualCm:pasillo*100});
+  }
+  avisos.push({piso,codigo:'MEZZANINE_PASILLOS_VISUALES',pasilloCm:pasillo*100,ampliacionVisual:pasillo>pasilloCalculado,profundidadesEstimadas:profundidades.some(p=>!p)});
+ }
+}
 export function aplicarLayoutFisico(modelo,perfil=null){
  const plano=perfil?validarPerfilLayout(perfil):null,ps=modelo.posiciones.map(p=>({...p,...identificarEstructura(p),dimensionesCm:[...p.dimensionesCm]})),grupos=new Map(),anclas=new Map(plano?.racks.map(r=>[[r.nave,r.literal,r.piso].join(':'),r])||[]),marcos=[],zonas=plano?.zonas.map(z=>({...z}))||[],avisos=[];
  for(const p of ps){if(p.origenGeometria==='EXPLICITA')continue;const gk=JSON.stringify([p.sede,p.almacen,p.nave,p.literalBase,p.piso]);if(!grupos.has(gk))grupos.set(gk,[]);grupos.get(gk).push(p);}
+ anclasMezzanine(plano,grupos,anclas,avisos);
  const provisionales=prepararProvisionales(grupos,plano,anclas);
  for(const [key,rows]of [...grupos].sort(([a],[b])=>cmp(a,b))){const ref=rows[0],tipos=rows.filter(r=>r.tipoVisual!=='GAVETA'),ligero=['MZ','MZJV'].includes(ref.nave)||rows.some(r=>r.tipoVisual==='RACK_LIVIANO'),est=rows.every(r=>r.tipoVisual==='ESTANTERIA'),baseSpan=max(tipos,r=>Math.max(...r.dimensionesCm.slice(0,2))/100)||(ligero?2.4:est?1:1.2),baseProf=max(tipos,r=>Math.min(...r.dimensionesCm.slice(0,2))/100)||(ligero?.6:est?.4:1),h=max(tipos,r=>r.dimensionesCm[2]/100)||(ligero?.6:est?.35:1.35),columnas=[...new Set(rows.map(claveCol))].sort(cmp),anchos=new Map(),cols=new Map();
   for(const c of columnas){const rs=rows.filter(r=>claveCol(r)===c);anchos.set(c,max(rs.filter(r=>r.tipoVisual!=='GAVETA'),r=>Math.max(...r.dimensionesCm.slice(0,2))/100,baseSpan));}
@@ -46,12 +75,23 @@ export function aplicarLayoutFisico(modelo,perfil=null){
    const bases=alturas.map((_,i)=>alturas.slice(0,i).reduce((a,b)=>a+b,0));
    for(const p of cr){let span=Math.max(...p.dimensionesCm.slice(0,2))/100,prof=Math.min(...p.dimensionesCm.slice(0,2))/100,ox=0,oz=0;const nivel=p.tipoVisual==='SIN_ASIGNAR_TIPO'?1:/^\d+$/.test(p.nivel)?Math.max(1,Number(p.nivel)):1;
     if(p.tipoVisual==='GAVETA'){span=p.dimensionesCm[1]/100;prof=p.dimensionesCm[0]/100;const n=/^\d+$/.test(p.gaveta)?Math.max(1,Number(p.gaveta)):1,cap=Math.max(1,Math.floor(w/span));ox=((n-1)%cap)*span;oz=Math.floor((n-1)/cap)*p.dz;if(oz+p.dz>alturas[nivel-1]+.001){p.incompatibleHueco=true;avisos.push({posicion:p.posicion,codigo:'GAVETAS_SUPERAN_HUECO'});}}
-    const u=cols.get(c)+ox,v=0;p.ejeEstructura=a.eje;p.frenteEstructura={x:a.x+(a.eje==='X'?cols.get(c):0),y:a.y+(a.eje==='Y'?cols.get(c):0),dx:a.eje==='X'?w:baseProf,dy:a.eje==='Y'?w:baseProf};p.x=a.x+(a.eje==='X'?u:v);p.y=a.y+(a.eje==='X'?v:u);p.dx=a.eje==='X'?span:prof;p.dy=a.eje==='X'?prof:span;p.z=zBase+bases[nivel-1]+oz;p.dz=p.dimensionesCm[2]/100;if(p.tipoVisual!=='GAVETA'&&alturas[nivel-1]<p.dz-.001){p.dz=alturas[nivel-1];p.alturaHuecoVisualCm=p.dz*100;p.alturaVisualProvisional=true;avisos.push({posicion:p.posicion,codigo:'ALTURA_SUPERIOR_AJUSTADA_PROVISIONAL'});}if(['MZ','MZJV'].includes(p.nave)&&p.z+p.dz-zBase>(plano?.alturaSegundaPlanta||plano?.alturaEntrepiso||2.1)+.001){p.incompatibleAltura=true;avisos.push({posicion:p.posicion,codigo:'ALTURA_SUPERA_PISO_MEZZANINE'});}p.layoutGrupo=key;p.origenGeometria=anclado?'PLANO_PDF_CM':'DISTRIBUCION_PROVISIONAL_CM';p.contenedor=p.tipoVisual!=='GAVETA'&&cr.some(r=>r.tipoVisual==='GAVETA'&&r.nivel===p.nivel);
+    const u=cols.get(c)+ox,v=0;p.ejeEstructura=a.eje;if(a.distribucionMezzanine){p.frenteSigno=a.frenteSigno;p.distribucionMezzanine=true;p.pasilloVisualCm=a.pasilloVisualCm;}p.frenteEstructura={x:a.x+(a.eje==='X'?cols.get(c):0),y:a.y+(a.eje==='Y'?cols.get(c):0),dx:a.eje==='X'?w:baseProf,dy:a.eje==='Y'?w:baseProf};p.x=a.x+(a.eje==='X'?u:v);p.y=a.y+(a.eje==='X'?v:u);p.dx=a.eje==='X'?span:prof;p.dy=a.eje==='X'?prof:span;p.z=zBase+bases[nivel-1]+oz;p.dz=p.dimensionesCm[2]/100;if(p.tipoVisual!=='GAVETA'&&alturas[nivel-1]<p.dz-.001){p.dz=alturas[nivel-1];p.alturaHuecoVisualCm=p.dz*100;p.alturaVisualProvisional=true;avisos.push({posicion:p.posicion,codigo:'ALTURA_SUPERIOR_AJUSTADA_PROVISIONAL'});}if(['MZ','MZJV'].includes(p.nave)&&p.z+p.dz-zBase>(plano?.alturaSegundaPlanta||plano?.alturaEntrepiso||2.1)+.001){p.incompatibleAltura=true;avisos.push({posicion:p.posicion,codigo:'ALTURA_SUPERA_PISO_MEZZANINE'});}p.layoutGrupo=key;p.origenGeometria=anclado?'PLANO_PDF_CM':'DISTRIBUCION_PROVISIONAL_CM';p.contenedor=p.tipoVisual!=='GAVETA'&&cr.some(r=>r.tipoVisual==='GAVETA'&&r.nivel===p.nivel);
     if(p.tipoVisual==='PISO'){p.z=zBase;p.areaPiso=true;}
    }
    const altoMarco=['MZ','MZJV'].includes(ref.nave)?Math.min(limitePiso,alturas.reduce((a,b)=>a+b,0)):alturas.reduce((a,b)=>a+b,0);medidasCol.push({codigo:c,inicio:cols.get(c),ancho:w,alto:altoMarco,niveles:bases.filter(z=>z<altoMarco-.001)});
   }
   marcos.push({id:key,nave:ref.nave,literal:ref.literalBase,piso:ref.piso,seguridad:ref.seguridad,x:a.x,y:a.y,z:zBase,eje:a.eje,ancho:total,profundidad:baseProf,alto:max(medidasCol,r=>r.alto),columnas:medidasCol,tipo:rows.every(p=>p.tipoVisual==='SIN_ASIGNAR_TIPO')?'SIN_ASIGNAR_TIPO':rows.every(p=>p.tipoVisual==='PISO')?'PISO':est?'ESTANTERIA':ligero?'RACK_LIVIANO':'RACK',provisional:!anclado});
+ }
+ // Extiende solo las plataformas visuales de mezzanine que contenían estas
+ // anclas. El plano guardado se conserva; el recorrido sigue la geometría dibujada.
+ for(const zona of zonas.filter(z=>/MEZZ|JAULA/i.test(z.nombre))){
+  const original={...zona};
+  for(const m of marcos.filter(m=>m.piso===2&&['MZ','MZJV'].includes(m.nave))){
+   const a=plano?.racks.find(r=>r.nave===m.nave&&r.literal===m.literal&&r.piso===m.piso);
+   if(!a||!anclas.get([m.nave,m.literal,m.piso].join(':'))?.distribucionMezzanine||a.x<original.x||a.y<original.y||a.x>original.x+original.ancho||a.y>original.y+original.fondo)continue;
+   zona.ancho=Math.max(zona.ancho,m.x+(m.eje==='X'?m.ancho:m.profundidad)+.6-zona.x);
+   zona.fondo=Math.max(zona.fondo,m.y+(m.eje==='Y'?m.ancho:m.profundidad)+.6-zona.y);
+  }
  }
  const incompatibles=ps.filter(p=>p.incompatibleHueco||p.incompatibleAltura),pasoX=max(incompatibles,p=>p.dx)+.3,pasoY=max(incompatibles,p=>p.dy)+.3;let fuera=0;for(const p of incompatibles){p.x=(plano?.ancho||25)+8+(fuera%12)*pasoX;p.y=(plano?.fondo||100)+8+Math.floor(fuera/12)*pasoY;p.z=0;p.layoutGrupo='GAVETAS_PARA_REVISION';p.origenGeometria='DISTRIBUCION_PROVISIONAL_CM';fuera++;}
  // Una ubicación sin tipo físico no permite inferir una estructura vertical de su código.
