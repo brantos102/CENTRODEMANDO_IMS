@@ -15,5 +15,6 @@ test('MySQL: formato real del consolidado, sedes, cursor y filtro fuera de la pr
   const a=await leerConsolidado(adapter,pf);assert.equal(a.total,102);assert.equal(a.filas.length,100);assert.equal(a.filas[0].PRODUCTO,'000123');assert.equal(a.filas[0].DEPOT,'2000.125');
   const b=await leerConsolidado(adapter,pf,{cursor:a.cursor,corte:a.corte});assert.equal(b.filas.length,2);assert.equal(b.cursor,null);assert.equal(b.filas[1]['POSICIÓN'],'BM-E-42-5');
   const f=await leerConsolidado(adapter,pf,{buscar:'BM-E-42-5',columna:'POSICIÓN'});assert.equal(f.total,1);assert.equal(f.filas.length,1);
+  await c.execute("UPDATE prueba_modal_consolidado SET `RESULTADO UNIDADES`='CORRECTO' WHERE `POSICIÓN`='BM-E-42-5'");const pendientes=await leerConsolidado(adapter,pf,{novedades:'1'});assert.equal(pendientes.total,101);const combinado=await leerConsolidado(adapter,pf,{columnas:JSON.stringify({'PRODUCTO':'000123','POSICIÓN':'BM-E-42-5'})});assert.equal(combinado.total,1);
  }finally{await c.query('DROP TEMPORARY TABLE IF EXISTS prueba_modal_consolidado');c.release();await pool.end();}
 });

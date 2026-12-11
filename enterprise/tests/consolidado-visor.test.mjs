@@ -28,3 +28,10 @@ test('Calendar distingue ausente y origen incompatible',async()=>{
  assert.equal((await verificarEventoGoogle({calendario:'primary'},id,[],fetch)).encontrado,false);
  await assert.rejects(verificarEventoGoogle({calendario:'primary'},id,[],async url=>url.includes('oauth2')?{ok:true,json:async()=>({access_token:'test'})}:{ok:true,status:200,json:async()=>({})}));
 });
+
+test('consolidado combina filtros de encabezado y excluye correctos en el servidor',async()=>{
+ const calls=[],c={execute:async(sql,args)=>{calls.push({sql,args});return sql.includes('COUNT(*)')?[[{total:0,corte:null}]]:[[]];}};
+ await leerConsolidado(c,pf,{columnas:JSON.stringify({'PRODUCTO':'000123','POSICIÓN':'BM-E-42-5'}),novedades:'1'});
+ for(const x of calls){assert.match(x.sql,/LOCATE\(\?,`PRODUCTO`\)>0/);assert.match(x.sql,/LOCATE\(\?,`POSICIÓN`\)>0/);assert.match(x.sql,/RESULTADO UNIDADES/);assert.deepEqual(x.args,['UIO','000123','BM-E-42-5']);}
+ await assert.rejects(leerConsolidado(c,pf,{columnas:'{"PRODUCTO` OR 1=1":"x"}'}));
+});
