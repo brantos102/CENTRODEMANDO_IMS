@@ -1,3 +1,4 @@
+import {iniciarAltaERP} from './erp-alta.mjs';
 import {formatearCantidad as decimal} from './cantidades.mjs';
 const $=id=>document.getElementById(id),state={sesion:null,conexiones:[],consulta:null,resultado:null,siguiente:null,ocupado:false,epoch:0,pendiente:null,almacen:false,creadoConsulta:null,codigoSugerido:''};
 function aviso(t,error=false){$('erp-aviso').textContent=t;$('erp-aviso').className=error?'error':'nota';}
@@ -75,6 +76,7 @@ window.addEventListener('pageshow',()=>{void revisarSesion();});
 async function iniciar(){
  state.sesion=await api('/api/sesion');if(!state.sesion.erpDisponible)throw Error('La consulta ERP todavía no está habilitada.');
  const r=await api('/api/erp/conexiones');if(!Array.isArray(r.sedes)||!Array.isArray(r.conexiones))throw Error('Contexto ERP incompleto.');
+ void iniciarAltaERP(state.sesion,async()=>{const actualizado=await api('/api/erp/conexiones');state.conexiones=actualizado.conexiones;cuentas();});
  state.conexiones=r.conexiones;$('erp-sede').replaceChildren(...r.sedes.map(s=>new Option(s,s)));if(r.sedes.includes('UIO'))$('erp-sede').value='UIO';
  $('erp-usuario').textContent=state.sesion.usuario.correo;$('erp-contenido').hidden=false;cuentas();modo();aviso('Selecciona las cuentas o posiciones que vas a revisar.');
  $('erp-inicio').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());

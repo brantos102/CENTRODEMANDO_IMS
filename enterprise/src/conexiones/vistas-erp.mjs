@@ -70,6 +70,7 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
   }finally{ejecutando=false;}
  }
  return {
+  actualizarConexiones(nuevas){conexiones=nuevas;},
   listar(sedes){return metadatosConexionesERP(conexiones.filter(c=>sedes.includes(c.sede)));},
   iniciar(actor,solicitud,autorizar){
    const seleccion=seleccionERP(solicitud,conexiones),digest=createHash('sha256').update(JSON.stringify(seleccion)).digest('hex');limpiar();

@@ -53,6 +53,7 @@ const FILES={
   '/assets/comun-centro.mjs':['comun-centro.mjs','text/javascript; charset=utf-8'],
   '/assets/cantidades.mjs':['cantidades.mjs','text/javascript; charset=utf-8'],
   '/erp':['erp.html','text/html; charset=utf-8'],
+  '/assets/erp-alta.mjs':['erp-alta.mjs','text/javascript; charset=utf-8'],
   '/assets/erp.mjs':['erp.mjs','text/javascript; charset=utf-8'],
   '/operacion':['operacion.html','text/html; charset=utf-8'],
   '/plantilla-stock.csv':['plantilla-stock.csv','text/csv; charset=utf-8'],

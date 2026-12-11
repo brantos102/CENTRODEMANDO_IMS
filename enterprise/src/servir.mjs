@@ -1,3 +1,4 @@
+import {crearAltaAdminERP} from './conexiones/alta-admin.mjs';
 import {iniciarOcupacionAutomatica} from './centro/ocupacion.mjs';
 import {iniciarTrabajadorCentro} from './centro/trabajos.mjs';
 import {pathToFileURL} from 'node:url';
@@ -39,9 +40,11 @@ async function main(){
     await pool.query('SELECT linea_id FROM ims_op_detalle_linea LIMIT 0');
     if(config.operacionNativa){await pool.query('SELECT inventario_id FROM ims_nat_inventario LIMIT 0');await pool.query('SELECT id FROM ims_nat_serie LIMIT 0');await pool.query('SELECT id FROM ims_nat_hallazgo LIMIT 0');}
     const gestorERP=config.erpHabilitado?crearGestorVistasERP({conexiones:registroERPDesdeEntorno(process.env)}):null;
+    const altaERP=config.erpHabilitado&&config.centroHabilitado?crearAltaAdminERP({pool,clave:process.env.IMS_CENTRO_CLAVE,base:registroERPDesdeEntorno(process.env),gestor:gestorERP}):null;
+    if(altaERP)await altaERP.recargar();
     if(config.erpCreacion)await validarEsquemaCreacionERP(pool);
     if(config.centroHabilitado)await pool.query('SELECT actor_id FROM ims_cm_perfil LIMIT 0');
-    server=crearApi({pool,publicUrl:config.publicUrl,soloLectura:config.soloLectura,revision:config.revision,operacionNativa:config.operacionNativa,gestorERP,erpCreacion:config.erpCreacion,centroHabilitado:config.centroHabilitado,claveCentro:process.env.IMS_CENTRO_CLAVE});
+    server=crearApi({altaERP,pool,publicUrl:config.publicUrl,soloLectura:config.soloLectura,revision:config.revision,operacionNativa:config.operacionNativa,gestorERP,erpCreacion:config.erpCreacion,centroHabilitado:config.centroHabilitado,claveCentro:process.env.IMS_CENTRO_CLAVE});
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve);});
     console.log(`Centro de Mando candidato disponible en ${config.host}:${config.port}; modo ${config.soloLectura?'solo lectura':'operativo de ensayo'}.`);
     if(config.centroHabilitado)cerrarOcupacion=iniciarOcupacionAutomatica({pool,clave:process.env.IMS_CENTRO_CLAVE,actorId:process.env.IMS_CENTRO_ADMIN_ID});
