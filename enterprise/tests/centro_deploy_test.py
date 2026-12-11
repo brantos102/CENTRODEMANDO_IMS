@@ -31,6 +31,24 @@ class CentroDeployTest(unittest.TestCase):
   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
   a,_,cols=self.datos(True);cols.append(['ims_op_linea','sku','UPDATE'])
   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
+ def test_consolidado_existente_se_conserva_sin_otorgar_permisos(self):
+  for completo in (False,True):
+   a,tablas,_=self.datos(completo)
+   tablas.extend([['ims_consolidado_inventarios',g] for g in ('SELECT','INSERT','DELETE')])
+   consultas=[]
+   def lectura(sql):
+    consultas.append(sql)
+    self.assertTrue(sql.startswith(('SELECT','SHOW GRANTS')))
+    return a(sql)
+   cm.validar_privilegios(lectura,completo=completo)
+   self.assertTrue(consultas)
+  self.assertNotIn('ims_consolidado_inventarios',cm.CM_TABLES)
+ def test_consolidado_no_permite_update_ddl_ni_oculta_permisos_faltantes(self):
+  for privilegio in ('UPDATE','ALTER','DROP','TRIGGER','INDEX'):
+   a,tablas,_=self.datos(True);tablas.append(['ims_consolidado_inventarios',privilegio])
+   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
+  a,tablas,_=self.datos(True);tablas.remove(['ims_op_linea','SELECT']);tablas.append(['ims_consolidado_inventarios','SELECT'])
+  with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
  def test_entorno_del_centro_solo_se_agrega_a_unidad_propia_y_conserva_limites(self):
   base=Path('/home/enicolalde/bryan/centro_mando_ims_datos');rev='a'*40
   u=up.unidad_release(base/'releases'/rev,base/'piloto',rev,operacion=True,erp=True,centro=True)

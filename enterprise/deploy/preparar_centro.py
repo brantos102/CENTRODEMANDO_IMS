@@ -37,6 +37,9 @@ CM_TABLES={
 CM_COLUMNS={'ims_cm_carpeta':['padre_id','nombre'],'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
 CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE','ims_op_cliente':'SELECT, INSERT'}
 
+# Extensión SQL existente del consolidado. Se tolera, pero no se crea ni se otorga.
+PRIVILEGIOS_CONSOLIDADO_EXISTENTE={('ims_consolidado_inventarios',g) for g in ('SELECT','INSERT','DELETE')}
+
 def validar_privilegios(admin=p.admin_mysql,completo=False):
     grantee="CONCAT(CHAR(39),'ims_cm_operacion',CHAR(39),'@',CHAR(39),'127.0.0.1',CHAR(39))"
     original={**op.TABLES,**op.SERIES_TABLES,**op.ERP_TABLES}
@@ -44,6 +47,7 @@ def validar_privilegios(admin=p.admin_mysql,completo=False):
     ampliado={**original,**CM_BASE_OVERRIDES,**CM_TABLES}
     maximo={(t,g) for t,gs in ampliado.items() for g in gs.split(', ')}
     actual=set(map(tuple,admin(f"SELECT TABLE_NAME,PRIVILEGE_TYPE FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE={grantee} AND TABLE_SCHEMA='{op.DB}';")))
+    actual-=PRIVILEGIOS_CONSOLIDADO_EXISTENTE
     p.exigir(minimo<=actual<=maximo and (not completo or actual==maximo),'El perfil SQL contiene otros privilegios; no se modifica.')
     cols=set(map(tuple,admin(f"SELECT TABLE_NAME,COLUMN_NAME,PRIVILEGE_TYPE FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE={grantee} AND TABLE_SCHEMA='{op.DB}';")))
     mincols={(t,c,'UPDATE') for t,cs in op.COLUMNS.items() for c in cs};maxcols=mincols|{(t,c,'UPDATE') for t,cs in CM_COLUMNS.items() for c in cs}
@@ -155,6 +159,7 @@ INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
 ORIGENES_CONTEO = (
+    '695bc3b93263cb6404df948d1e4d43ea6382bb77',
     '6e4bbbbb7e78b6f8b33d13618f86b84986ff505f',
     '2277ed06e88d98da92c5ecb5ea5d14ce42e3e8d2',
     'bcff51aabb9283bd3100d2b9b9941e7fca1519fb',
