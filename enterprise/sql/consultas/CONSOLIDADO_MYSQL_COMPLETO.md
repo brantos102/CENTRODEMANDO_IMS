@@ -41,3 +41,19 @@ sudo systemctl disable --now ims-indicadores-consolidado.timer
 Permisos: no modifica cuentas ni concesiones. Quienes ya tengan SELECT en ims_indicadores.* podrán consultar la tabla. El procedimiento se instala mediante sudo mysql y lo ejecuta la unidad nueva como root local; no se guardan contraseñas. La rutina no recibe parámetros ni construye SQL dinámico. No conceder edición de esta tabla a consumidores de KPI: se reemplaza en la siguiente ejecución.
 
 Pruebas sintéticas MySQL 8.0.46: histórico y nativos, exclusión de borradores/cancelados, valores cero y nulos, SKU/serie con ceros iniciales, filas repetidas, selección C1/C2/C3, corrección posterior, carga repetida sin duplicación y reversión ante error de INSERT. El instalador se valida con bash -n; su ejecución y el timer en apps deben confirmarse con la salida del usuario.
+
+## Corrección de formato v2
+
+`actualizar_formato_consolidado_mysql.sh` instala el procedimiento v2, reconstruye el mismo consolidado y cambia únicamente la unidad propia para llamar a v2. Acepta la unidad v1 exacta o la v2; rechaza otras modificaciones. La tabla anterior y el procedimiento v1 se conservan. No cambia código, capturas, permisos ni estados de IMS.
+
+Cantidades: elimina solo ceros decimales finales, sin redondeo; 24.000000000 → 24 y 1.125000000 → 1.125. El número de línea pierde el sufijo decimal únicamente si es .0 (o varios ceros). SKU y series permanecen sin conversiones.
+
+Fechas: primero conserva fechas históricas/de inventario; si faltan en una línea histórica, busca el mismo archivo Drive y sede en el panel ya almacenado en MySQL. Solo acepta fechas únicas, no toma mínimos arbitrarios si existen valores distintos. No infiere fechas del código del inventario ni usa la fecha de la consolidación como entrega. Un NULL persistente significa falta de evidencia en esas fuentes o fechas contradictorias. Los inventarios abiertos pueden no tener fecha final. Los conteos nulos no equivalen a cero.
+
+La actualización manual tras instalar v2 es:
+
+```bash
+sudo mysql --table -e 'CALL ims_indicadores.actualizar_consolidado_v2();'
+```
+
+Pruebas v2: enteros, fracciones exactas, número de línea histórico con .0, fecha histórica faltante, recuperación por archivo/sede, rechazo de fechas contradictorias, reversión transaccional y conservación de filas.
