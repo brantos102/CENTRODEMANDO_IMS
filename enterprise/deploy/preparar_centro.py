@@ -148,17 +148,24 @@ def preparar(repo,datos,revision,sin_datos=False):
         # Instalacion limpia: el esquema y los permisos se preparan igual, pero
         # no se importa el historico de Google. Las tablas quedan vacias.
         #
-        # En la via con datos el perfil ADMIN del administrador inicial lo crea
-        # importar.mjs al importar; aqui no hay importacion, de modo que hay que
-        # crearlo o el administrador entraria sin rol en el Centro.
+        # En la via con datos, importar.mjs deriva ims_cm_perfil e ims_cm_acceso
+        # de ims_nat_ambito, que preparar_operacion.py ya dejo con el
+        # administrador inicial. Aqui no hay importacion, asi que se aplica la
+        # misma regla: sin perfil el administrador entra sin rol, y sin acceso
+        # el Centro no le muestra nada, porque todo se filtra por sede.
         p.exigir(bool(re.fullmatch('[a-f0-9-]{36}',actor)),'Identificador del administrador inicial incompatible.')
-        p.admin_mysql('USE `'+op.DB+'`;\nINSERT IGNORE INTO ims_cm_perfil(actor_id,rol,rol_wms) '
-                      "VALUES ('"+actor+"','ADMIN','ADMIN');")
+        p.admin_mysql('USE `'+op.DB+'`;\n'
+                      "INSERT IGNORE INTO ims_cm_perfil(actor_id,rol,rol_wms) VALUES ('"+actor+"','ADMIN','ADMIN');\n"
+                      'INSERT IGNORE INTO ims_cm_acceso(actor_id,sede) '
+                      "SELECT actor_id,sede FROM ims_nat_ambito WHERE actor_id='"+actor+"';")
         perfil=p.admin_mysql('SELECT rol,rol_wms FROM `'+op.DB+"`.`ims_cm_perfil` WHERE actor_id='"+actor+"';")
         p.exigir(perfil==[['ADMIN','ADMIN']],'No se confirmo el perfil del administrador inicial.')
+        sedes=sorted(f[0] for f in p.admin_mysql('SELECT sede FROM `'+op.DB+"`.`ims_cm_acceso` WHERE actor_id='"+actor+"';"))
+        p.exigir(sedes==sorted(sedes_declaradas()),
+                 'El administrador inicial no quedo con acceso a las sedes declaradas.')
         result={'ok':True,'sin_datos':True,'importado':False,'conteos':0,'filas':0,
                 'base_de_datos_modificada':True,'datos_importados':False,
-                'administrador_inicial':actor,'perfil_admin':'ADMIN'}
+                'administrador_inicial':actor,'perfil_admin':'ADMIN','sedes_administrador':sedes}
     else:
         archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
         validar_zip(archivo,datos/'entrada')

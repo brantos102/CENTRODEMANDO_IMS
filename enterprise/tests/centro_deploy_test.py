@@ -213,8 +213,12 @@ class InstalacionLimpiaTest(unittest.TestCase):
                           json.dumps({'lector': {'actorId': actor}}))
 
             def responder(sql):
-                # solo la lectura del perfil devuelve filas; el resto es DDL/GRANT
-                return [['ADMIN', 'ADMIN']] if sql.startswith('SELECT rol,rol_wms') else []
+                # solo las dos lecturas de comprobacion devuelven filas
+                if sql.startswith('SELECT rol,rol_wms'):
+                    return [['ADMIN', 'ADMIN']]
+                if sql.startswith('SELECT sede FROM'):
+                    return [['UIO'], ['GYE']]
+                return []
 
             admin = mocks.enter_context(patch.object(cm.p, 'admin_mysql', side_effect=responder))
             mocks.enter_context(patch.object(cm, 'validar_privilegios'))
@@ -241,6 +245,14 @@ class InstalacionLimpiaTest(unittest.TestCase):
             self.assertIn("'ADMIN','ADMIN'", perfil[0])
             self.assertEqual(resultado['administrador_inicial'], actor)
             self.assertEqual(resultado['perfil_admin'], 'ADMIN')
+            # y con acceso a las sedes declaradas: el Centro filtra todo por sede,
+            # asi que sin ims_cm_acceso no veria nada
+            # las dos altas viajan en la misma sentencia, en ese orden: acceso
+            # tiene clave foranea contra perfil
+            self.assertIn('INSERT IGNORE INTO ims_cm_acceso', perfil[0])
+            self.assertLess(perfil[0].index('ims_cm_perfil'), perfil[0].index('ims_cm_acceso'))
+            self.assertIn('FROM ims_nat_ambito', perfil[0])
+            self.assertEqual(resultado['sedes_administrador'], ['GYE', 'UIO'])
             # sin datos importados
             self.assertIs(resultado['sin_datos'], True)
             self.assertIs(resultado['datos_importados'], False)
