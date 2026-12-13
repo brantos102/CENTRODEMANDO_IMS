@@ -21,6 +21,9 @@ DATOS = Path(os.environ.get('IMS_DATOS', str(APP.parent / 'centro_mando_ims_dato
 DATABASE = 'centromando_ims_ensayo'
 DB_USER = 'ims_cm_lector'
 ACCOUNT = "'ims_cm_lector'@'127.0.0.1'"
+# Nombre con que se crea la identidad inicial. En el piloto de Ecuador es un
+# lector de revision; en una instalacion nueva es la persona que administra.
+NOMBRE_ACTOR = os.environ.get('IMS_ADMIN_NOMBRE', 'Revisión del piloto')
 DOMINIO = os.environ.get('IMS_DOMINIO', 'apps.flexnetuio.com')
 PUERTO_HTTPS = os.environ.get('IMS_PUERTO_HTTPS', '8445')
 CERT = os.environ.get('IMS_CERT', '/etc/ssl/certs/' + DOMINIO + '.crt')
@@ -263,7 +266,7 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
         exigir(not os.path.lexists(carpeta), 'La carpeta piloto ya existe. No se reemplaza: utiliza --reanudar con el mismo correo y plan tras revisar el resultado anterior.')
         exigir(not cuentas, 'La cuenta MySQL ya existe; no se adopta ni se cambia su contraseña.')
         solicitud = {'migracion': config, 'lector': {'planId': plan_id, 'actorId': str(uuid.uuid4()),
-                     'correo': correo.lower(), 'nombre': 'Revisión del piloto', 'contrasena': secrets.token_urlsafe(24)},
+                     'correo': correo.lower(), 'nombre': NOMBRE_ACTOR, 'contrasena': secrets.token_urlsafe(24)},
                      'clave_mysql': secrets.token_hex(32), 'version': 1}
         if sin_datos:
             solicitud['sinDatos'] = True

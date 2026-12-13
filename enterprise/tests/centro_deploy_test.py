@@ -208,9 +208,15 @@ class InstalacionLimpiaTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as mocks:
             datos = Path(tmp)
             (datos / 'piloto').mkdir(mode=0o700)
+            actor = str(uuid4())
             cm.p.escribir(datos / 'piloto/solicitud.json',
-                          json.dumps({'lector': {'actorId': str(uuid4())}}))
-            admin = mocks.enter_context(patch.object(cm.p, 'admin_mysql'))
+                          json.dumps({'lector': {'actorId': actor}}))
+
+            def responder(sql):
+                # solo la lectura del perfil devuelve filas; el resto es DDL/GRANT
+                return [['ADMIN', 'ADMIN']] if sql.startswith('SELECT rol,rol_wms') else []
+
+            admin = mocks.enter_context(patch.object(cm.p, 'admin_mysql', side_effect=responder))
             mocks.enter_context(patch.object(cm, 'validar_privilegios'))
             mocks.enter_context(patch.object(cm, 'preparar_estado_sin_consolidar'))
             mocks.enter_context(patch.object(cm, 'configuracion', return_value={}))
@@ -225,6 +231,16 @@ class InstalacionLimpiaTest(unittest.TestCase):
             concedidos = [q for q in sql if q.startswith('GRANT ')]
             self.assertGreaterEqual(len(concedidos), len(cm.CM_TABLES))
             self.assertTrue(any('ims_cm_panel_oculto' in q for q in concedidos))
+            # el administrador inicial queda con perfil ADMIN: en la via con
+            # datos lo crea importar.mjs, que aqui no corre
+            # el DDL tambien nombra ims_cm_perfil al crearla, asi que se filtra
+            # por la sentencia exacta
+            perfil = [q for q in sql if 'INSERT IGNORE INTO ims_cm_perfil' in q]
+            self.assertEqual(len(perfil), 1, [q[:60] for q in sql])
+            self.assertIn(actor, perfil[0])
+            self.assertIn("'ADMIN','ADMIN'", perfil[0])
+            self.assertEqual(resultado['administrador_inicial'], actor)
+            self.assertEqual(resultado['perfil_admin'], 'ADMIN')
             # sin datos importados
             self.assertIs(resultado['sin_datos'], True)
             self.assertIs(resultado['datos_importados'], False)

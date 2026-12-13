@@ -147,8 +147,18 @@ def preparar(repo,datos,revision,sin_datos=False):
     if sin_datos:
         # Instalacion limpia: el esquema y los permisos se preparan igual, pero
         # no se importa el historico de Google. Las tablas quedan vacias.
+        #
+        # En la via con datos el perfil ADMIN del administrador inicial lo crea
+        # importar.mjs al importar; aqui no hay importacion, de modo que hay que
+        # crearlo o el administrador entraria sin rol en el Centro.
+        p.exigir(bool(re.fullmatch('[a-f0-9-]{36}',actor)),'Identificador del administrador inicial incompatible.')
+        p.admin_mysql('USE `'+op.DB+'`;\nINSERT IGNORE INTO ims_cm_perfil(actor_id,rol,rol_wms) '
+                      "VALUES ('"+actor+"','ADMIN','ADMIN');")
+        perfil=p.admin_mysql('SELECT rol,rol_wms FROM `'+op.DB+"`.`ims_cm_perfil` WHERE actor_id='"+actor+"';")
+        p.exigir(perfil==[['ADMIN','ADMIN']],'No se confirmo el perfil del administrador inicial.')
         result={'ok':True,'sin_datos':True,'importado':False,'conteos':0,'filas':0,
-                'base_de_datos_modificada':True,'datos_importados':False}
+                'base_de_datos_modificada':True,'datos_importados':False,
+                'administrador_inicial':actor,'perfil_admin':'ADMIN'}
     else:
         archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
         validar_zip(archivo,datos/'entrada')
