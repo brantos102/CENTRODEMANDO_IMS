@@ -112,9 +112,14 @@ def preparar(app, admin=admin_mysql, verificar=verificar_conexion):
 
 def main():
     exigir(sys.argv[1:] == ['--crear-ensayo'], 'Uso: python3 enterprise/deploy/inicializar_ensayo.py --crear-ensayo')
-    exigir(platform.system() == 'Linux' and socket.gethostname() == 'apps', 'Ejecutar únicamente en el servidor Linux apps.')
+    host = os.environ.get('IMS_HOST', 'apps')
+    usuario = os.environ.get('IMS_USUARIO', 'enicolalde')
+    exigir(platform.system() == 'Linux' and socket.gethostname() == host,
+           'Ejecutar unicamente en el servidor Linux ' + host + '; aqui es ' + socket.gethostname() + '.')
     import pwd
-    exigir(pwd.getpwuid(os.geteuid()).pw_name == 'enicolalde', 'Ejecutar como enicolalde; sudo se usa solo para MySQL.')
+    actual = pwd.getpwuid(os.geteuid()).pw_name
+    exigir(actual == usuario,
+           'Ejecutar como ' + usuario + '; sudo se usa solo para MySQL. Aqui es ' + actual + '.')
     exigir(Path(__file__).resolve().parents[2] == APP, 'El código debe estar en ' + str(APP))
     print(json.dumps(preparar(APP), ensure_ascii=False, indent=2))
 
