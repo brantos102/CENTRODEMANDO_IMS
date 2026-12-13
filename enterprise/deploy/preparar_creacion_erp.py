@@ -50,7 +50,7 @@ def preparar(repo,datos,admin=p.admin_mysql):
 
 def main():
     os.umask(0o077)
-    p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO,'Ejecutar en apps como enicolalde.')
+    p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO,'Ejecutar en ' + p.SERVIDOR + ' como ' + p.USUARIO + '.')
     repo=Path(__file__).resolve().parents[2]
     revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],check=True,capture_output=True,text=True).stdout.strip()
     datos=p.DATOS

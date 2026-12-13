@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 if [[ "$(hostname)" != "${IMS_SERVIDOR:-apps}" || "$(id -un)" != "${IMS_USUARIO:-enicolalde}" ]]; then
-  echo 'Detenido: ejecutar en apps como enicolalde.' >&2
+  echo "Detenido: ejecutar en ${IMS_SERVIDOR:-apps} como ${IMS_USUARIO:-enicolalde}." >&2
   exit 1
 fi
 imsRepo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"

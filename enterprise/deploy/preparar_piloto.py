@@ -26,6 +26,46 @@ PUERTO_HTTPS = os.environ.get('IMS_PUERTO_HTTPS', '8445')
 CERT = os.environ.get('IMS_CERT', '/etc/ssl/certs/' + DOMINIO + '.crt')
 CERT_CLAVE = os.environ.get('IMS_CERT_CLAVE', '/etc/ssl/private/' + DOMINIO + '.key')
 URL = 'https://' + DOMINIO + ':' + PUERTO_HTTPS
+REGION = ('IMS_SEDES', 'IMS_ZONA', 'IMS_LOCALE', 'IMS_ERP_BASE')
+
+
+def region_declarada(entorno=None):
+    """Variables que distinguen una operacion de otra. Viajan al servicio porque
+    sin ellas el proceso arranca con las de Ecuador aunque la base tenga otras
+    sedes. Se guardan una sola vez en config/region.env y de ahi se reproducen,
+    para que una preparacion posterior genere el mismo entorno sin re-declararlas."""
+    entorno = os.environ if entorno is None else entorno
+    return {k: entorno[k] for k in REGION if entorno.get(k)}
+
+
+def region_guardada(datos):
+    """Solo lectura: lo que ya quedo declarado para esta instalacion."""
+    archivo = Path(datos) / 'config/region.env'
+    if not archivo.exists():
+        return {}
+    guardada = dict(line.split('=', 1) for line in privado(archivo).read_text().splitlines() if line)
+    exigir(set(guardada) <= set(REGION), 'config/region.env declara variables desconocidas.')
+    return guardada
+
+
+def region_vigente(datos):
+    """Fija la region la primera vez y despues exige que coincida, igual que el
+    resto de archivos preparados: no se reemplaza lo ya declarado."""
+    guardada = region_guardada(datos)
+    declarada = region_declarada()
+    if guardada:
+        exigir(not declarada or declarada == guardada,
+               'La region declarada difiere de config/region.env; no se reemplaza.')
+        return guardada
+    if declarada:
+        escribir(Path(datos) / 'config/region.env', lineas_region(declarada))
+    return declarada
+
+
+def lineas_region(region):
+    return ''.join(k + '=' + region[k] + '\n' for k in REGION if k in region)
+
+
 LECTURA = ('ims_op_actor', 'ims_op_cliente', 'ims_op_inventario', 'ims_op_permiso',
            'ims_op_linea', 'ims_op_detalle_linea', 'ims_auth_usuario')
 PRIVILEGIOS = {t: {'SELECT'} for t in LECTURA}
@@ -112,10 +152,12 @@ def ejecutar_node(app, solicitud, aplicar):
     return data
 
 
-def plantillas(app, carpeta):
+def plantillas(app, carpeta, region=None):
+    region = region_guardada(DATOS) if region is None else region
     return {
         'piloto.env': f'MYSQL_HOST=127.0.0.1\nMYSQL_PORT=3306\nMYSQL_DATABASE={DATABASE}\nMYSQL_USER={DB_USER}\nMYSQL_PASSWORD={{clave}}\n'
-                      f'IMS_MIGRACION_OPERATIVA=0\nIMS_API_HABILITADA=1\nIMS_SOLO_LECTURA=1\nIMS_HOST=127.0.0.1\nIMS_PORT=3003\nIMS_PUBLIC_URL={URL}\n',
+                      f'IMS_MIGRACION_OPERATIVA=0\nIMS_API_HABILITADA=1\nIMS_SOLO_LECTURA=1\nIMS_HOST=127.0.0.1\nIMS_PORT=3003\nIMS_PUBLIC_URL={URL}\n'
+                      + lineas_region(region),
         'centro-mando-ims-ensayo.service': f'''[Unit]
 Description=Centro de Mando IMS - piloto de consulta
 After=network.target mysql.service
@@ -124,7 +166,7 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-User=enicolalde
+User={USUARIO}
 WorkingDirectory={app}/enterprise
 EnvironmentFile={carpeta}/piloto.env
 ExecStart=/usr/bin/node --max-old-space-size=256 src/servir.mjs
@@ -185,7 +227,8 @@ def carpeta_privada(app):
     return DATOS if Path(app) == APP else Path(app).parent / 'centro_mando_ims_datos'
 
 
-def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecutar_node, conectar=conexion_lector):
+def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecutar_node,
+             conectar=conexion_lector, sin_datos=False):
     app = Path(app)
     exigir(app.resolve() == app and app.is_dir() and app.stat().st_uid == os.geteuid(), 'Ruta de código incompatible.')
     datos = privado(carpeta_privada(app), True)
@@ -197,6 +240,7 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
            and re.fullmatch('[a-f0-9]{64}', config.get('MYSQL_PASSWORD', '')), 'La configuración no es la del ensayo esperado.')
     exigir(bool(re.fullmatch('[a-f0-9]{64}', plan_id)) and bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', correo))
            and len(correo) <= 254, 'Correo o plan inválido.')
+    region = region_vigente(datos)
     carpeta = datos / 'piloto'
     cuentas = admin(f"SELECT User,Host,max_user_connections FROM mysql.user WHERE User='{DB_USER}';")
     if not reanudar:
@@ -205,6 +249,8 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
         solicitud = {'migracion': config, 'lector': {'planId': plan_id, 'actorId': str(uuid.uuid4()),
                      'correo': correo.lower(), 'nombre': 'Revisión del piloto', 'contrasena': secrets.token_urlsafe(24)},
                      'clave_mysql': secrets.token_hex(32), 'version': 1}
+        if sin_datos:
+            solicitud['sinDatos'] = True
         # Validación previa sin DDL, cuentas, permisos ni archivos nuevos.
         node(app, solicitud, False)
         carpeta.mkdir(mode=0o700)
@@ -213,7 +259,8 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
         privado(carpeta, True)
         solicitud = json.loads(privado(carpeta / 'solicitud.json').read_text())
         exigir(solicitud.get('version') == 1 and solicitud.get('migracion') == config
-               and solicitud['lector']['planId'] == plan_id and solicitud['lector']['correo'] == correo.lower(),
+               and solicitud['lector']['planId'] == plan_id and solicitud['lector']['correo'] == correo.lower()
+               and bool(solicitud.get('sinDatos')) == bool(sin_datos),
                'La solicitud privada no corresponde al mismo piloto.')
         exigir(not cuentas or cuentas == [[DB_USER, '127.0.0.1', '5']], 'Hay otra cuenta o límite con el mismo nombre; no se modifica.')
     fd = os.open(carpeta / 'preparacion.lock', os.O_WRONLY | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
@@ -230,7 +277,7 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
                == [[DB_USER, '127.0.0.1', '5']], 'Cuenta o límite MySQL incompatibles.')
         verificar_grants(admin('SHOW GRANTS FOR ' + ACCOUNT + ';'))
         conectar(solicitud['clave_mysql'])
-        archivos = plantillas(app, carpeta)
+        archivos = plantillas(app, carpeta, region)
         archivos['piloto.env'] = archivos['piloto.env'].replace('{clave}', solicitud['clave_mysql'])
         archivos['acceso_privado.txt'] = f"URL: {URL}\nCorreo: {correo.lower()}\nContraseña: {solicitud['lector']['contrasena']}\nRol: solo lectura\n"
         for nombre, contenido in archivos.items():
@@ -247,7 +294,7 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
 def preflight_servidor():
     exigir(platform.system() == 'Linux' and socket.gethostname() == SERVIDOR
            and os.geteuid() != 0 and __import__('pwd').getpwuid(os.geteuid()).pw_name == USUARIO,
-           'Ejecuta en apps como enicolalde, sin sudo delante de python3.')
+           'Ejecuta en ' + SERVIDOR + ' como ' + USUARIO + ', sin sudo delante de python3.')
     exigir(Path(__file__).resolve() == APP / 'enterprise/deploy/preparar_piloto.py', 'Código fuera de la carpeta exclusiva.')
     exigir(Path('/usr/bin/node').is_file(), 'Falta /usr/bin/node.')
     # Comprobar también IPv6; ningún bind, kill, restart ni reserva de puertos.
@@ -270,10 +317,13 @@ def main():
     parser.add_argument('--correo', required=True)
     parser.add_argument('--plan-id', required=True)
     parser.add_argument('--reanudar', action='store_true')
+    parser.add_argument('--sin-datos', action='store_true',
+                        help='Instalacion limpia: sin plan de migracion ni historico.')
     args = parser.parse_args()
     os.umask(0o077)
     preflight_servidor()
-    print(json.dumps(preparar(APP, args.correo, args.plan_id, args.reanudar), ensure_ascii=False, indent=2))
+    print(json.dumps(preparar(APP, args.correo, args.plan_id, args.reanudar, sin_datos=args.sin_datos),
+                     ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

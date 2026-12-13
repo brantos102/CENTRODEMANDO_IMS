@@ -8,7 +8,7 @@ from pathlib import Path
 import preparar_piloto as p
 
 def main():
-    p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO,'Ejecutar en apps como enicolalde.')
+    p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO,'Ejecutar en ' + p.SERVIDOR + ' como ' + p.USUARIO + '.')
     repo=Path(__file__).resolve().parents[2];datos=p.DATOS
     revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],check=True,capture_output=True,text=True).stdout.strip()
     p.exigir(repo==datos/'preparaciones'/revision/'codigo','Se requiere la preparación aislada.')

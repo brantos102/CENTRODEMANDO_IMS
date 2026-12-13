@@ -132,7 +132,7 @@ def main():
     os.umask(0o077)
     p.exigir(re.fullmatch('[a-f0-9]{40}', args.revision) is not None, 'Revisión incompatible.')
     p.exigir(socket.gethostname() == p.SERVIDOR and pwd.getpwuid(os.geteuid()).pw_name == p.USUARIO,
-             'Ejecutar en apps como enicolalde.')
+             'Ejecutar en ' + p.SERVIDOR + ' como ' + p.USUARIO + '.')
     datos = p.privado(p.DATOS, True)
     carpeta = p.privado(datos / 'piloto', True)
     repo = Path(__file__).resolve().parents[2]

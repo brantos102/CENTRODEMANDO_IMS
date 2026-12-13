@@ -44,7 +44,8 @@ def entorno(clave):
     p.exigir(bool(re.fullmatch('[a-f0-9]{64}', clave)), 'Clave incompatible.')
     return (f'MYSQL_HOST=127.0.0.1\nMYSQL_PORT=3306\nMYSQL_DATABASE={DB}\nMYSQL_USER={USER}\nMYSQL_PASSWORD={clave}\n'
             f'IMS_MIGRACION_OPERATIVA=0\nIMS_API_HABILITADA=1\nIMS_SOLO_LECTURA=0\nIMS_OPERACION_NATIVA=1\n'
-            f'IMS_HOST=127.0.0.1\nIMS_PORT=3003\nIMS_PUBLIC_URL={p.URL}\n')
+            f'IMS_HOST=127.0.0.1\nIMS_PORT=3003\nIMS_PUBLIC_URL={p.URL}\n'
+            + p.lineas_region(p.region_guardada(p.DATOS)))
 
 
 class PerfilOperativoOcupado(p.PilotoError):
@@ -189,7 +190,7 @@ def main():
     ap.add_argument('--preparar', action='store_true', required=True)
     ap.parse_args()
     os.umask(0o077)
-    p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO, 'Ejecutar en apps como enicolalde.')
+    p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO, 'Ejecutar en ' + p.SERVIDOR + ' como ' + p.USUARIO + '.')
     repo = Path(__file__).resolve().parents[2]
     datos = p.DATOS
     revision = subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip()

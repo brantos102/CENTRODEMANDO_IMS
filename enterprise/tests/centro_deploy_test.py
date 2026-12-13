@@ -353,13 +353,63 @@ class VariablesInstalacionTest(unittest.TestCase):
 
     # Declaran DONDE y COMO se instala. Las lee el instalador, no la aplicacion.
     DE_INSTALACION = ('IMS_SERVIDOR', 'IMS_USUARIO', 'IMS_APP', 'IMS_DATOS',
-                      'IMS_SEDES', 'IMS_ZONA', 'IMS_LOCALE',
                       'IMS_DOMINIO', 'IMS_PUERTO_HTTPS', 'IMS_CERT', 'IMS_CERT_CLAVE')
+    # Las lee el instalador -para ajustar el DDL- y tambien la aplicacion al
+    # correr, asi que tienen que llegar al servicio: sin ellas el proceso
+    # arranca con las de Ecuador aunque la base tenga otras sedes.
+    DE_LA_REGION = ('IMS_SEDES', 'IMS_ZONA', 'IMS_LOCALE', 'IMS_ERP_BASE')
     # Las escribe el instalador en los .env y las lee la aplicacion al correr.
     DE_LA_APLICACION = ('IMS_HOST', 'IMS_PORT', 'IMS_PUBLIC_URL', 'IMS_API_HABILITADA',
                         'IMS_CENTRO_CLAVE', 'IMS_CENTRO_ADMIN_ID', 'IMS_CENTRO_HABILITADO',
                         'IMS_ERP_HABILITADO', 'IMS_ERP_CREACION', 'IMS_ERP_REGISTRO_BASE64',
                         'IMS_MIGRACION_OPERATIVA', 'IMS_SOLO_LECTURA')
+
+    def test_cada_variable_de_la_region_la_leen_el_instalador_y_la_aplicacion(self):
+        """Si alguna dejara de leerse en src/, sobraria en el entorno del
+        servicio; si dejara de leerse en deploy/, el DDL no la respetaria."""
+        huerfanas = []
+        for v in self.DE_LA_REGION:
+            en_src = [f.name for f in (DEPLOY.parent / 'src').rglob('*.mjs') if v in f.read_text()]
+            en_deploy = [f.name for f in DEPLOY.glob('*.py') if v in f.read_text()]
+            if not en_src or not en_deploy:
+                huerfanas.append(v + ' src=' + str(len(en_src)) + ' deploy=' + str(len(en_deploy)))
+        self.assertEqual(huerfanas, [])
+
+    def test_la_region_viaja_al_entorno_del_servicio(self):
+        """Las plantillas de piloto.env y operacion.env tienen que arrastrar la
+        region declarada, no solo las credenciales."""
+        import preparar_piloto as pp
+        region = {'IMS_SEDES': 'MATRIZ', 'IMS_ZONA': 'America/Argentina/Buenos_Aires',
+                  'IMS_LOCALE': 'es-AR', 'IMS_ERP_BASE': 'MATRIZ=https://ejemplo.invalid/apidepot'}
+        piloto = pp.plantillas('/x', '/y', region)['piloto.env']
+        for clave, valor in region.items():
+            self.assertIn(clave + '=' + valor + '\n', piloto)
+        with patch.object(pp, 'region_guardada', lambda _: region):
+            operacion = op.entorno('a' * 64)
+        for clave, valor in region.items():
+            self.assertIn(clave + '=' + valor + '\n', operacion)
+
+    def test_sin_region_declarada_el_entorno_no_cambia(self):
+        """Ecuador no declara region: sus archivos ya preparados se comparan por
+        contenido exacto, de modo que no pueden ganar ni una linea."""
+        import preparar_piloto as pp
+        self.assertEqual(pp.lineas_region({}), '')
+        self.assertTrue(pp.plantillas('/x', '/y', {})['piloto.env']
+                        .endswith('IMS_PUBLIC_URL=' + pp.URL + '\n'))
+        with patch.object(pp, 'region_guardada', lambda _: {}):
+            self.assertTrue(op.entorno('a' * 64).endswith('IMS_PUBLIC_URL=' + pp.URL + '\n'))
+
+    def test_el_servicio_corre_como_el_usuario_declarado(self):
+        import importlib
+        import os
+        os.environ['IMS_USUARIO'] = 'entregar'
+        try:
+            pp = importlib.reload(importlib.import_module('preparar_piloto'))
+            unidad = pp.plantillas('/x', '/y', {})['centro-mando-ims-ensayo.service']
+            self.assertIn('\nUser=entregar\n', unidad)
+        finally:
+            os.environ.pop('IMS_USUARIO', None)
+            importlib.reload(importlib.import_module('preparar_piloto'))
 
     def test_ningun_nombre_sirve_para_las_dos_cosas(self):
         choque = set(self.DE_INSTALACION) & set(self.DE_LA_APLICACION)
