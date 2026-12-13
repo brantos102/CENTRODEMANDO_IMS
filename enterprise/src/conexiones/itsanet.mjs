@@ -3,7 +3,7 @@ import {exigirOperacion as exigir,filaStock} from '../dominio/operacion.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {ErrorConteo} from '../dominio/conteo.mjs';
 import {cantidadERP} from './cantidad-erp.mjs';
-const BASE={UIO:'https://ec.itsanet.com/q_apidepot',GYE:'https://ec.itsanet.com/g_apidepot'};
+import {BASES_ERP as BASE} from '../dominio/erp-endpoints.mjs';
 export function jsonExacto(body){
  return JSON.parse(body.replace(/^\uFEFF/,''),(_k,v,context)=>{
   if(typeof v!=='number')return v;
