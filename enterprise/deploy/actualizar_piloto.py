@@ -331,7 +331,7 @@ def main():
             interfaz = comprobar_interfaz(transporte, release) if args.centro else {}
             if args.operacion_nativa:
                 from comprobar_operacion import comprobar
-                return {**interfaz,'perfil_operacion_verificado':True,**comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas, erp_conexiones=erp_meta['conexiones'] if erp_meta else None,erp_creacion=args.erp_creacion,centro=args.centro,
+                return {**interfaz,'perfil_operacion_verificado':True,**comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas, erp_base=erp_meta.get('catalogo_base') if erp_meta else None,erp_conexiones=erp_meta['conexiones'] if erp_meta else None,erp_creacion=args.erp_creacion,centro=args.centro,
                                  progreso=lambda dato: print(json.dumps({'comprobacion_despliegue': dato}), flush=True))}
             return https.comprobar_acceso(transporte, s['lector'], args.conteos_esperados,
                                          filas_esperadas=args.filas_esperadas)

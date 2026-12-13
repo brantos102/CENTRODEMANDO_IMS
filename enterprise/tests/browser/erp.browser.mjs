@@ -59,7 +59,7 @@ test('navegador: almacenamiento bloqueado evita enviar creación sin identificad
 
 test('ERP muestra cuenta en proceso durante lectura lenta y después completa',async t=>{
  const f=await fixture(t),p=f.page;let lecturas=0;
- await p.route('**/api/erp/consultas/*',async route=>{if(route.request().method()!=='GET')return route.fallback();if(++lecturas>2)return route.fallback();const id=new URL(route.request().url()).pathname.split('/').pop();await route.fulfill({json:{consultaId:id,estado:'CONSULTANDO',progreso:{completadas:0,total:1,cuentaActual:'MIRGOR'}}});});
+ await p.setViewportSize({width:360,height:800});await p.route('**/api/erp/consultas/*',async route=>{if(route.request().method()!=='GET')return route.fallback();if(++lecturas>2)return route.fallback();const id=new URL(route.request().url()).pathname.split('/').pop();await route.fulfill({json:{consultaId:id,estado:'CONSULTANDO',progreso:{completadas:0,total:1,cuentaActual:'MIRGOR'}}});});
  await p.locator('#erp-sede').selectOption('GYE');await p.locator('#erp-skus').fill('0001');await p.locator('#erp-extraer').click();await p.waitForFunction(()=>document.querySelector('#erp-progreso').textContent.includes('MIRGOR'));
  assert.match(await p.locator('#erp-progreso').textContent(),/En proceso.*90 segundos/);assert.equal(await p.locator('#erp-extraer').isDisabled(),true);
  await p.waitForFunction(()=>document.querySelector('#erp-aviso').textContent.includes('Consulta completada'));

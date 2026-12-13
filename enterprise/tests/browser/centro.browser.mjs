@@ -619,7 +619,7 @@ test('trazabilidad abre desde conteo, filtra por SKU, ordena en servidor y abre 
 
 test('cantidad manual conserva foco al ordenar tabla y guarda 44 solo con Enter',async t=>{
  const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
- await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('#ims-tabs [data-vista=conteo]').click();await p.locator('#lineas tr[data-linea]').waitFor();
+ await p.setViewportSize({width:360,height:800});await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('#ims-tabs [data-vista=conteo]').click();await p.locator('#lineas tr[data-linea]').waitFor();
  const tabla=p.locator('table').filter({has:p.locator('#lineas')});await tabla.locator('thead .tabla-orden').first().click();
  const cantidad=p.locator('#lineas input[data-borrador]').first();await cantidad.focus();await p.keyboard.type('4');assert.equal(await cantidad.evaluate(e=>document.activeElement===e),true);
  // Una actualización ajena no debe retirar ni mover la casilla que se está editando.

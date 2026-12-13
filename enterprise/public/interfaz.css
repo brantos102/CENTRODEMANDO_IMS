@@ -81,3 +81,20 @@ body.operacion-nativa:not(.ims-terminal) #op-visibilidad{display:none}
 .carpetas-arbol.drive-arbol details{margin:0;padding:0 0 0 12px;border:0;background:transparent}.carpetas-arbol.drive-arbol details>summary{display:list-item;padding:0;margin:0;border:0;line-height:1.1;min-height:24px}.carpetas-arbol.drive-arbol details>summary>button{min-height:24px;padding:3px 6px;font-size:11px;line-height:1.2}
 
 .trazabilidad-modal{width:96vw;max-width:96vw;max-height:90vh;padding:20px}.trazabilidad-modal form{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.trazabilidad-scroll{max-height:60vh;overflow:auto}.trazabilidad-scroll table{border-collapse:collapse;white-space:nowrap;font-size:12px}.trazabilidad-scroll th{position:sticky;top:0;background:#201089;color:white;padding:6px;z-index:1}.trazabilidad-scroll td{padding:6px;border:1px solid #ccd7e5;max-width:380px;overflow:hidden;text-overflow:ellipsis}.trazabilidad-scroll tr:nth-child(even){background:#edf3f8;color:#172e51}
+
+@media(max-width:700px){
+ #erp-contenido,#erp-alta,#erp-controles,#alta-campos,#erp-alta label,#ims-scan-form{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+ #erp-contenido :is(input:not([type=checkbox],[type=radio]),select,textarea,button),#ims-scan-form :is(input,button),#lineas input[data-borrador],#cantidad{min-height:44px;font-size:16px;max-width:100%;box-sizing:border-box}
+ #erp-alta :is(input,select,button){width:100%}
+ #erp-progreso,#alta-aviso{overflow-wrap:anywhere;line-height:1.5}
+ #ims-scan-form{display:grid;grid-template-columns:minmax(0,1fr) 5rem;gap:8px}
+ #ims-scan-form :is(button,span){grid-column:1/-1}
+ #ims-scan-form label{min-width:0}
+ #ims-scan-form input{width:100%}
+}
+@media(max-width:700px){
+ .suite-ims #detalle #captura-tabla thead{position:static;max-width:100%;display:block;overflow-x:auto}
+ .suite-ims #detalle #captura-tabla thead tr{display:flex;gap:8px}
+ .suite-ims #detalle #captura-tabla thead th:not([hidden]){display:block;flex:0 0 155px;position:static}
+ .suite-ims #detalle #captura-tabla thead :is(input,select,button){width:100%;min-height:44px;font-size:16px;box-sizing:border-box}
+}
