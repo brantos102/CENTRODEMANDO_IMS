@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import sys
 import subprocess
 import zipfile
 import preparar_piloto as p
@@ -37,6 +38,22 @@ CM_TABLES={
  'ims_cm_linea_historica':'SELECT','ims_cm_archivo_legado':'SELECT'}
 CM_COLUMNS={'ims_cm_carpeta':['padre_id','nombre'],'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
 CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE','ims_op_cliente':'SELECT, INSERT'}
+
+HOST_PREDETERMINADO = 'apps'
+USUARIO_PREDETERMINADO = 'enicolalde'
+
+
+def exigir_servidor():
+    """Compuerta para no ejecutar por error en otro servidor. Una instalacion
+    distinta declara el suyo con IMS_HOST e IMS_USUARIO."""
+    host = os.environ.get('IMS_HOST', HOST_PREDETERMINADO)
+    usuario = os.environ.get('IMS_USUARIO', USUARIO_PREDETERMINADO)
+    actual_host = socket.gethostname()
+    actual_usuario = __import__('pwd').getpwuid(os.geteuid()).pw_name
+    p.exigir(actual_host == host and actual_usuario == usuario,
+             'Ejecuta en ' + host + ' como ' + usuario +
+             '; aqui es ' + actual_host + ' como ' + actual_usuario + '.')
+
 
 SEDES_PREDETERMINADAS = 'UIO,GYE'
 FORMATO_SEDE = re.compile(r'^[A-Z][A-Z0-9]{1,19}$')
@@ -116,7 +133,7 @@ def preparar_estado_sin_consolidar(admin=p.admin_mysql):
         admin('ALTER TABLE `'+op.DB+"`.`ims_op_inventario` DROP CHECK ck_ims_op_estado, ADD CONSTRAINT ck_ims_op_estado CHECK (estado IN ('EN_PROCESO','EN_VALIDACION','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'));")
         p.exigir(leer()==nuevos,'No se confirmó la ampliación de estados del inventario.')
 
-def preparar(repo,datos,revision):
+def preparar(repo,datos,revision,sin_datos=False):
     validar_privilegios()
     preparar_estado_sin_consolidar()
     cfg=configuracion(datos);sol=json.loads(p.privado(datos/'piloto/solicitud.json').read_text());actor=sol['lector']['actorId']
@@ -124,35 +141,41 @@ def preparar(repo,datos,revision):
     sql=(repo/'enterprise/sql/013_centro_mando.sql').read_text()+'\n'+(repo/'enterprise/sql/015_layout_ocupacion.sql').read_text()+'\n'+(repo/'enterprise/sql/016_evidencias_drive.sql').read_text()+'\n'+(repo/'enterprise/sql/017_administracion_ui.sql').read_text()+'\n'+(repo/'enterprise/sql/018_orden_inventario.sql').read_text()+'\n'+(repo/'enterprise/sql/019_origen_google.sql').read_text()+'\n'+(repo/'enterprise/sql/020_acceso_google.sql').read_text()+'\n'+(repo/'enterprise/sql/021_reportes_clientes.sql').read_text()+'\n'+(repo/'enterprise/sql/022_panel_oculto.sql').read_text()
     p.exigir(all(t.startswith('ims_cm_') or t in ('ims_auth_google','ims_auth_google_sesion') for t in re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)',sql)),'Esquema incompatible.')
     p.admin_mysql('USE `'+op.DB+'`;\n'+aplicar_sedes_ddl(sql))
-    archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
-    validar_zip(archivo,datos/'entrada')
     carpeta=datos/'centro'
     if not carpeta.exists():carpeta.mkdir(mode=0o700)
     p.privado(carpeta,True)
-    with zipfile.ZipFile(archivo) as z:
-        nombres={Path(i.filename).name:i for i in z.infolist() if not i.is_dir()};plan=json.loads(z.read(nombres['plan_abiertos_privado.json']))
-        p.exigir(plan['corte_id']=='07e58bf9-6fe1-4bf0-b93e-d1a89cb66764','Corte incompatible.')
-        fuentes=[];archivos=[]
-        for f in plan['fuentes']:
-            if f['tipo'] not in ('MAESTRO','INVENTARIO'):continue
-            for h in f['hojas']:
-                if f['tipo']=='MAESTRO' and h['nombre'].upper() in ('INVENTARIOS','REGISTRO'):continue
-                if f['tipo']=='INVENTARIO' and re.search('USUARIOS|CREDENCIAL|CONFIG|PASSWORD|TOKEN|SECRET',h['nombre'].upper()):continue
-                if f['tipo']=='INVENTARIO' and normal(h['nombre'])=='PLANILLADECONTEOFISICO':continue
-                partes=[x for x in f['partes'] if x['hoja_id']==h['id']];rows=[];huella=hashlib.sha256()
-                for parte in partes:
-                    raw=z.read(nombres[parte['nombre']]);p.exigir(hashlib.sha256(raw).hexdigest()==parte['sha256'],'Fragmento alterado.');huella.update(raw);rows.extend(json.loads(raw)['filas'])
-                if f['tipo']=='MAESTRO':fuentes.append({'clave':'corte:'+plan['corte_id']+':'+h['nombre'],'nombre':h['nombre'],'completa':len(rows)==h['filas'],'sha256':huella.hexdigest(),'prioridad':2,'filas':rows})
-                elif rows:archivos.append({'archivo':f['id'],'hoja':h['nombre'],'filas':rows})
-    paquete=carpeta/('paquete_'+revision+'.json')
-    contenido=json.dumps({'corte_id':plan['corte_id'],'fuentes':fuentes,'archivos':archivos},ensure_ascii=False,separators=(',',':'))
-    if paquete.exists():p.exigir(p.privado(paquete).read_text()==contenido,'Paquete administrativo distinto; no se reemplaza.')
-    else:p.escribir(paquete,contenido)
-    r=subprocess.run(['/usr/bin/node','--max-old-space-size=512',str(repo/'enterprise/tools/importar-centro.mjs')],input=json.dumps({'config':cfg,'actorInicial':actor,'paquete':str(paquete)}),capture_output=True,text=True,timeout=900,env={k:v for k,v in os.environ.items() if k not in ('NODE_OPTIONS','NODE_PATH')})
-    try:result=json.loads(r.stdout)
-    except ValueError:result={}
-    if r.returncode!=0 or result.get('ok') is not True:print(json.dumps(result))
-    p.exigir(r.returncode==0 and result.get('ok') is True,'No se confirmó la recuperación administrativa. El servicio actual se conserva.')
+    if sin_datos:
+        # Instalacion limpia: el esquema y los permisos se preparan igual, pero
+        # no se importa el historico de Google. Las tablas quedan vacias.
+        result={'ok':True,'sin_datos':True,'importado':False,'conteos':0,'filas':0,
+                'base_de_datos_modificada':True,'datos_importados':False}
+    else:
+        archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
+        validar_zip(archivo,datos/'entrada')
+        with zipfile.ZipFile(archivo) as z:
+            nombres={Path(i.filename).name:i for i in z.infolist() if not i.is_dir()};plan=json.loads(z.read(nombres['plan_abiertos_privado.json']))
+            p.exigir(plan['corte_id']=='07e58bf9-6fe1-4bf0-b93e-d1a89cb66764','Corte incompatible.')
+            fuentes=[];archivos=[]
+            for f in plan['fuentes']:
+                if f['tipo'] not in ('MAESTRO','INVENTARIO'):continue
+                for h in f['hojas']:
+                    if f['tipo']=='MAESTRO' and h['nombre'].upper() in ('INVENTARIOS','REGISTRO'):continue
+                    if f['tipo']=='INVENTARIO' and re.search('USUARIOS|CREDENCIAL|CONFIG|PASSWORD|TOKEN|SECRET',h['nombre'].upper()):continue
+                    if f['tipo']=='INVENTARIO' and normal(h['nombre'])=='PLANILLADECONTEOFISICO':continue
+                    partes=[x for x in f['partes'] if x['hoja_id']==h['id']];rows=[];huella=hashlib.sha256()
+                    for parte in partes:
+                        raw=z.read(nombres[parte['nombre']]);p.exigir(hashlib.sha256(raw).hexdigest()==parte['sha256'],'Fragmento alterado.');huella.update(raw);rows.extend(json.loads(raw)['filas'])
+                    if f['tipo']=='MAESTRO':fuentes.append({'clave':'corte:'+plan['corte_id']+':'+h['nombre'],'nombre':h['nombre'],'completa':len(rows)==h['filas'],'sha256':huella.hexdigest(),'prioridad':2,'filas':rows})
+                    elif rows:archivos.append({'archivo':f['id'],'hoja':h['nombre'],'filas':rows})
+        paquete=carpeta/('paquete_'+revision+'.json')
+        contenido=json.dumps({'corte_id':plan['corte_id'],'fuentes':fuentes,'archivos':archivos},ensure_ascii=False,separators=(',',':'))
+        if paquete.exists():p.exigir(p.privado(paquete).read_text()==contenido,'Paquete administrativo distinto; no se reemplaza.')
+        else:p.escribir(paquete,contenido)
+        r=subprocess.run(['/usr/bin/node','--max-old-space-size=512',str(repo/'enterprise/tools/importar-centro.mjs')],input=json.dumps({'config':cfg,'actorInicial':actor,'paquete':str(paquete)}),capture_output=True,text=True,timeout=900,env={k:v for k,v in os.environ.items() if k not in ('NODE_OPTIONS','NODE_PATH')})
+        try:result=json.loads(r.stdout)
+        except ValueError:result={}
+        if r.returncode!=0 or result.get('ok') is not True:print(json.dumps(result))
+        p.exigir(r.returncode==0 and result.get('ok') is True,'No se confirmó la recuperación administrativa. El servicio actual se conserva.')
     for t,gs in {**CM_TABLES,**CM_BASE_OVERRIDES}.items():p.admin_mysql(f'GRANT {gs} ON `{op.DB}`.`{t}` TO {op.ACCOUNT};')
     for t,cs in CM_COLUMNS.items():p.admin_mysql(f"GRANT UPDATE ({','.join('`'+c+'`' for c in cs)}) ON `{op.DB}`.`{t}` TO {op.ACCOUNT};")
     validar_privilegios(completo=True)
@@ -247,12 +270,14 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
 
 
 def main():
-    os.umask(0o077);p.exigir(socket.gethostname()=='apps' and __import__('pwd').getpwuid(os.geteuid()).pw_name=='enicolalde','Ejecuta en apps como enicolalde.')
+    os.umask(0o077);exigir_servidor()
+    sin_datos='--sin-datos' in sys.argv[1:]
+    p.exigir(all(x=='--sin-datos' for x in sys.argv[1:]),'Uso: preparar_centro.py [--sin-datos]')
     repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();datos=p.privado(p.APP.parent/'centro_mando_ims_datos',True)
     p.exigir(repo==datos/'preparaciones'/revision/'codigo','Revisión no aislada.')
     import fcntl
     with open(p.privado(datos/'piloto/actualizacion.lock'),'w') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);print(json.dumps(preparar(repo,datos,revision),ensure_ascii=False,indent=2))
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);print(json.dumps(preparar(repo,datos,revision,sin_datos=sin_datos),ensure_ascii=False,indent=2))
 
 if __name__=='__main__':
     try:main()

@@ -157,3 +157,78 @@ class ActualizacionConteoTest(unittest.TestCase):
    with self.assertRaises(cm.p.PilotoError):cm.preparar_mejoras_conteo(DEPLOY.parents[1],datos,anterior,nueva)
    admin.assert_not_called()
    self.assertEqual(conflicto.read_text(),'configuración distinta')
+
+
+class InstalacionLimpiaTest(unittest.TestCase):
+    """Instalacion sin registros: mismo esquema y mismos permisos, sin importar
+    el historico de Google."""
+
+    def test_sedes_declaradas_valida_igual_que_el_modulo_de_node(self):
+        import os
+        os.environ.pop('IMS_SEDES', None)
+        self.assertEqual(cm.sedes_declaradas(), ['UIO', 'GYE'])
+        self.assertEqual(cm.sedes_declaradas('MATRIZ'), ['MATRIZ'])
+        self.assertEqual(cm.sedes_declaradas(' matriz , Bue '), ['MATRIZ', 'BUE'])
+        for malo in ['', '   ', '1MATRIZ', 'M', 'CON ESPACIO', 'A,A', "X'); DROP"]:
+            with self.assertRaises(Exception, msg=repr(malo)):
+                cm.sedes_declaradas(malo)
+
+    def test_el_ddl_real_del_esquema_queda_sin_sedes_de_ecuador(self):
+        for archivo in ('007_operacion_nativa.sql', '013_centro_mando.sql'):
+            ddl = (DEPLOY.parent / 'sql' / archivo).read_text()
+            self.assertIn("sede IN ('UIO','GYE')", ddl, archivo)
+            salida = cm.aplicar_sedes_ddl(ddl, ['MATRIZ'])
+            self.assertNotIn("sede IN ('UIO','GYE')", salida, archivo)
+            self.assertIn("sede IN ('MATRIZ')", salida, archivo)
+            # sin configuracion el esquema versionado no se altera
+            self.assertEqual(cm.aplicar_sedes_ddl(ddl, ['UIO', 'GYE']), ddl)
+
+    def test_el_guardia_de_servidor_dice_que_esperaba_y_que_encontro(self):
+        import os
+        import socket
+        os.environ['IMS_HOST'] = socket.gethostname()
+        os.environ['IMS_USUARIO'] = __import__('pwd').getpwuid(os.geteuid()).pw_name
+        try:
+            cm.exigir_servidor()
+            os.environ['IMS_HOST'] = 'otro-servidor'
+            with self.assertRaises(Exception) as e:
+                cm.exigir_servidor()
+            self.assertIn('otro-servidor', str(e.exception))
+            self.assertIn(socket.gethostname(), str(e.exception))
+        finally:
+            os.environ.pop('IMS_HOST', None)
+            os.environ.pop('IMS_USUARIO', None)
+
+    def test_sin_datos_crea_el_esquema_y_los_permisos_sin_exigir_el_zip(self):
+        import json
+        import tempfile
+        from contextlib import ExitStack
+        from uuid import uuid4
+
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as mocks:
+            datos = Path(tmp)
+            (datos / 'piloto').mkdir(mode=0o700)
+            cm.p.escribir(datos / 'piloto/solicitud.json',
+                          json.dumps({'lector': {'actorId': str(uuid4())}}))
+            admin = mocks.enter_context(patch.object(cm.p, 'admin_mysql'))
+            mocks.enter_context(patch.object(cm, 'validar_privilegios'))
+            mocks.enter_context(patch.object(cm, 'preparar_estado_sin_consolidar'))
+            mocks.enter_context(patch.object(cm, 'configuracion', return_value={}))
+
+            resultado = cm.preparar(DEPLOY.parents[1], datos, 'a' * 40, sin_datos=True)
+
+            sql = [c.args[0] for c in admin.call_args_list]
+            # el esquema se aplico
+            self.assertTrue(sql[0].startswith('USE `'), sql[0][:40])
+            self.assertIn('CREATE TABLE IF NOT EXISTS ims_cm_panel', sql[0])
+            # y los permisos tambien, que es lo que el ZIP bloqueaba antes
+            concedidos = [q for q in sql if q.startswith('GRANT ')]
+            self.assertGreaterEqual(len(concedidos), len(cm.CM_TABLES))
+            self.assertTrue(any('ims_cm_panel_oculto' in q for q in concedidos))
+            # sin datos importados
+            self.assertIs(resultado['sin_datos'], True)
+            self.assertIs(resultado['datos_importados'], False)
+            # no se creo ni se leyo ningun paquete del historico
+            self.assertFalse(list((datos / 'centro').glob('paquete_*.json')))
+            # el entorno del Centro quedo escrito
+            self.assertTrue((datos / 'centro' / ('a' * 40 + '.env')).exists())
