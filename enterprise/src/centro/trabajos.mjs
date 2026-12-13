@@ -13,13 +13,14 @@ import {cuentaCorreo,enviarCorreoConfigurado} from './google-oauth.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
-import {exigir,hash,uuid,diaEcuador,sumarDias} from './dominio.mjs';
+import {exigir,hash,uuid,sumarDias} from './dominio.mjs';
 import {uuidEstable} from '../migracion/modelo.mjs';
 import {correoCanonico} from '../auth/credenciales.mjs';
 import {consolidarCentro,reporteInventario} from './reportes.mjs';
 import {zip} from './archivos.mjs';
 import {obtenerConector,sincronizarEventoGoogle} from './conectores.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
+import {ZONA,diaOperativo} from '../dominio/zona.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 export async function solicitarTrabajo(pool,p,s){
  uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO','ZIP','REPORTE','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
@@ -56,7 +57,7 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
  try{
   if(actorAutomatico&&Date.now()-ultimoConteos>=15000){ultimoConteos=Date.now();await programarConteosGoogle(pool,{clave,actorId:actorAutomatico});}
   await continuarSincronizaciones(pool,clave);
-  if(actorAutomatico){const ahora=new Date(),hoy=diaEcuador(ahora),hora=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Guayaquil',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora),minuto=hoy+' '+hora;if(minuto!==ultimoPlan){ultimoPlan=minuto;await programarServiciosCentro(pool,{clave,actorId:actorAutomatico,hoy,hora});}}
+  if(actorAutomatico){const ahora=new Date(),hoy=diaOperativo(ahora),hora=new Intl.DateTimeFormat('en-GB',{timeZone:ZONA,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ahora),minuto=hoy+' '+hora;if(minuto!==ultimoPlan){ultimoPlan=minuto;await programarServiciosCentro(pool,{clave,actorId:actorAutomatico,hoy,hora});}}
   // OAuth tiene su propio vencimiento y consumo de un solo uso en el retorno.
   // TIMESTAMP se compara y escribe con la hora de la misma sesión MySQL.
   await pool.execute("UPDATE ims_cm_trabajo SET estado='ERROR',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE tipo<>'GOOGLE_OAUTH' AND estado='EJECUTANDO' AND actualizado_en<DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 15 MINUTE)",[JSON.stringify({mensaje:'No se confirmó este trabajo. Revisa el resultado antes de repetir un envío.'})]);
@@ -114,7 +115,7 @@ export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,googl
  return {ejecutar:tick,cerrar:()=>{cerrado=true;clearInterval(timer);return enCurso;}};
 }
 
-export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuador(),hora='00:00'}){
+export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaOperativo(),hora='00:00'}){
  const p={actorId};if(hora>='18:00')await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-diario',[hoy,'18:00']),tipo:'PUBLICACION'});
  if(hora>='18:00')await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-proceso-diario',[hoy]),tipo:'CONSOLIDADO_PROCESO'});
  let cfg=null;try{cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);}catch{}

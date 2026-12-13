@@ -3,10 +3,11 @@ import {cantidadExportable} from '../../public/cantidades.mjs';
 import {politicaConteo} from '../mysql/politica-conteo.mjs';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
-import {exigir,uuid,hash,diaEcuador} from './dominio.mjs';
+import {exigir,uuid,hash} from './dominio.mjs';
 import {acumuladorWms,resultadoWms} from '../dominio/analisis-wms.mjs';
 import {xlsxLibro,zip} from './archivos.mjs';
 import {INV} from '../migracion/modelo.mjs';
+import {diaOperativo} from '../dominio/zona.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 export function csvCelda(x){const s=String(x??'');return '"'+(/^[\s]*[=+@\-]/.test(s)&&!/^[-+]?\d+(?:\.\d{1,9})?$/.test(s)?"'":'')+s.replaceAll('"','""')+'"';}
 export function csv(filas){return '\ufeff'+filas.map(r=>r.map(csvCelda).join(';')).join('\r\n')+'\r\n';}

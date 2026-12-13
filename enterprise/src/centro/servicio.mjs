@@ -12,8 +12,9 @@ import {filasOcultasPanel,panelVisible,ocultarFilaPanel} from './panel-oculto.mj
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
-import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores,diaEcuador} from './dominio.mjs';
+import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores} from './dominio.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
+import {LOCALE,diaOperativo} from '../dominio/zona.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 const date=x=>x instanceof Date?x.toISOString().slice(0,10):x;
 export async function perfilCentro(c,p,bloquear=false){
@@ -52,7 +53,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
  if(recurso==='sincronizacion'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','El estado de fuentes corresponde al administrador.');
   const cuentas=await cuentasOperacion(c,pf.sedes);
-  const {jobs,incorporacionGoogle}=await leerEstadoGoogle(c,{hoy:diaEcuador(),sedes:pf.sedes});const utc=v=>v instanceof Date?v.toISOString():v?String(v).replace(' ','T')+'Z':null;return {incorporacionGoogle:{...incorporacionGoogle,cuentasOperacion:Object.fromEntries(Object.entries(cuentas).map(([k,v])=>[k,Number(v||0)]))},operaciones:jobs.map(j=>{let d={};try{d=parse(j.resultado);}catch{}return {tipo:j.tipo,estado:j.estado,ultimoIntento:utc(j.actualizado_en),ultimaConfirmacion:utc(j.ultima_confirmacion),incidencias:d.incidencias?.length||0,conflictos:(d.grupos||[]).reduce((n,g)=>n+Number(g.conflictos||0),0),gruposAplicables:(d.grupos||[]).filter(g=>g.aplicable).length,archivosConfirmados:d.archivosConfirmados??null,capturasAgregadas:d.capturasAgregadas??null};}),nota:'Leer no equivale a incorporar. Las capturas nuevas de Sheets requieren revisar y aplicar sus grupos; se conservan las capturas locales.'};
+  const {jobs,incorporacionGoogle}=await leerEstadoGoogle(c,{hoy:diaOperativo(),sedes:pf.sedes});const utc=v=>v instanceof Date?v.toISOString():v?String(v).replace(' ','T')+'Z':null;return {incorporacionGoogle:{...incorporacionGoogle,cuentasOperacion:Object.fromEntries(Object.entries(cuentas).map(([k,v])=>[k,Number(v||0)]))},operaciones:jobs.map(j=>{let d={};try{d=parse(j.resultado);}catch{}return {tipo:j.tipo,estado:j.estado,ultimoIntento:utc(j.actualizado_en),ultimaConfirmacion:utc(j.ultima_confirmacion),incidencias:d.incidencias?.length||0,conflictos:(d.grupos||[]).reduce((n,g)=>n+Number(g.conflictos||0),0),gruposAplicables:(d.grupos||[]).filter(g=>g.aplicable).length,archivosConfirmados:d.archivosConfirmados??null,capturasAgregadas:d.capturasAgregadas??null};}),nota:'Leer no equivale a incorporar. Las capturas nuevas de Sheets requieren revisar y aplicar sus grupos; se conservan las capturas locales.'};
  }
  if(recurso==='cierre'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','El informe de cierre corresponde al administrador.');
@@ -75,7 +76,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre');
   const [carpetas]=pf.sedes.length?await c.execute(`SELECT * FROM ims_cm_carpeta WHERE sede IN (${marcador(pf.sedes)}) ORDER BY nombre`,pf.sedes):[[]];
   const [fuentes]=await c.execute('SELECT clave,filas,metadatos,importado_en FROM ims_cm_fuente ORDER BY importado_en,clave');
-  return {perfil:pf,clientes,carpetas,personas:await personas(c,pf),fuentes:fuentes.map(x=>({...x,metadatos:parse(x.metadatos)})),hoy:diaEcuador()};
+  return {perfil:pf,clientes,carpetas,personas:await personas(c,pf),fuentes:fuentes.map(x=>({...x,metadatos:parse(x.metadatos)})),hoy:diaOperativo()};
  }
  if(recurso==='inventario'){
   const id=uuid(query.inventario),[[i]]=await c.execute('SELECT DISTINCT i.id,i.sede,i.codigo_operativo,i.estado FROM ims_op_inventario i JOIN ims_op_permiso a ON a.inventario_id=i.id AND a.actor_id=? WHERE i.id=?',[p.actorId,id]);exigir(i&&pf.sedes.includes(i.sede),'SIN_PERMISO','Inventario no autorizado.');return {inventario:i};
@@ -132,7 +133,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
     if(actualesGoogle.has(row.archivo_drive))return row.efectividadGoogle?.[n-13]||null;
     const c=celda(n),v=String(c?.visible||c?.valor||'').trim();
     if(/^-?[\d.,]+\s*%$/.test(v))return v;
-    if(c?.tipo==='n'&&c.valor!==''&&c.valor!=null&&String(c.formato||'').includes('%')&&Number.isFinite(Number(c.valor)))return (Number(c.valor)*100).toLocaleString('es-EC',{maximumFractionDigits:2})+' %';
+    if(c?.tipo==='n'&&c.valor!==''&&c.valor!=null&&String(c.formato||'').includes('%')&&Number.isFinite(Number(c.valor)))return (Number(c.valor)*100).toLocaleString(LOCALE,{maximumFractionDigits:2})+' %';
     return null;
    });
   }
@@ -140,7 +141,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
   const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
   const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panelVisible(panel,ocultosPanel).map(({datos,...r})=>r),panelOcultos:pf.permisos.crear?[...ocultosPanel.values()]:[],kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaOperativo()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panelVisible(panel,ocultosPanel).map(({datos,...r})=>r),panelOcultos:pf.permisos.crear?[...ocultosPanel.values()]:[],kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');

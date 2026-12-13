@@ -3,11 +3,12 @@ import {interpretarCentroGoogle} from './migracion-centro.mjs';
 import {obtenerConector} from './conectores.mjs';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
-import {exigir,hash,normal,diaEcuador,sumarDias} from './dominio.mjs';
+import {exigir,hash,normal,sumarDias} from './dominio.mjs';
 import {guardarEstadoGoogle} from './estado-inventario-google.mjs';
 import {uuidEstable} from '../migracion/modelo.mjs';
+import {diaOperativo} from '../dominio/zona.mjs';
 // Consulta ligera. Las capturas se incorporan después mediante planes auditados.
-export async function refrescarGoogle(pool,p,clave,jobId,{anio,cliente=clienteHojasGoogle,hoy=diaEcuador()}={}){
+export async function refrescarGoogle(pool,p,clave,jobId,{anio,cliente=clienteHojasGoogle,hoy=diaOperativo()}={}){
  const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),api=await cliente(cfg);
  const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));exigir(pf.rol==='ADMIN','SIN_PERMISO');
  const panel=await api.panel(),src=pf.sedes.includes('UIO')?interpretarCentroGoogle(await api.centro(anio),anio):{eventos:[],incidencias:[]};

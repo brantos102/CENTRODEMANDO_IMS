@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {ErrorConteo} from '../dominio/conteo.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
+import {diaOperativo} from '../dominio/zona.mjs';
 export function exigir(v,c='SOLICITUD_INVALIDA',m='Revisa los datos enviados.'){if(!v)throw new ErrorConteo(c,m);}
 export const hash=x=>createHash('sha256').update(JSON.stringify(ordenar(x))).digest('hex');
 function ordenar(x){return Array.isArray(x)?x.map(ordenar):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordenar(x[k])])):x;}
@@ -11,7 +12,6 @@ export function puedeCrearRol(rol,nuevo){return !!RANGO[nuevo]&&(rol==='ADMIN'||
 export function texto(x,max=255,requerido=false){exigir(typeof x==='string'&&[...x].length<=max&&(!requerido||!!x.trim()));return x.trim();}
 export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x));return x;}
 export function fecha(x){exigir(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>='1900-01-01'&&x<='2199-12-31'&&!isNaN(Date.parse(x+'T12:00:00Z'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x);return x;}
-export const diaEcuador=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 export const sumarDias=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function finalEvento(e){const fin=sumarDias(e.fecha_inicio,Math.max(1,Number(e.duracion)||1)-1);return e.fecha_fin&&e.fecha_fin>=e.fecha_inicio?e.fecha_fin:fin;}
 export function evento(s){
@@ -44,7 +44,7 @@ export function codigosDesdeFilas(filas,mesExplicito){
  exigir(new Set(out.map(x=>x.sku)).size===out.length,'SOLICITUD_INVALIDA','La tabla repite códigos; revisa las filas antes de cargar.');out.mesesAfectados=tiene?mapMes.filter(x=>x>0):[mesExplicito];return out;
 }
 export function calendario(eventos,desde,hasta){fecha(desde);fecha(hasta);exigir(hasta>=desde&&hasta<=sumarDias(desde,366));return eventos.filter(e=>!e.eliminado&&e.fecha_inicio<=hasta&&finalEvento(e)>=desde).map(e=>({...e,fecha_final_calendario:finalEvento(e)}));}
-export function indicadores(eventos,panel,hoy=diaEcuador()){
+export function indicadores(eventos,panel,hoy=diaOperativo()){
  const anio=hoy.slice(0,4),mes=hoy.slice(0,7),cronograma=eventos.filter(e=>!e.eliminado&&e.fecha_inicio?.slice(0,4)===anio),abiertos=cronograma.filter(e=>!['Entregado','Cancelado','Cerrado sin consolidar'].includes(e.estado));
  const delAnio=panel.filter(p=>p.fecha_inicio?.slice(0,4)===anio),delMes=delAnio.filter(p=>p.fecha_inicio?.slice(0,7)===mes),entregados=delAnio.filter(p=>normal(p.estado)==='ENTREGADO');
  const decimal=x=>{const m=/^(-?)(\d+)(?:\.(\d{1,9}))?$/.exec(String(x??'0'));exigir(m,'GUARDADO_RECHAZADO','Un indicador guardado tiene un formato incompatible.');return BigInt((m[1]||'')+m[2]+(m[3]||'').padEnd(9,'0'));};

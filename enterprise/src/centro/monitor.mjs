@@ -1,7 +1,8 @@
 import {nombreCliente} from './clientes-identidad.mjs';
-import {diaEcuador,sumarDias} from './dominio.mjs';
+import {sumarDias} from './dominio.mjs';
+import {diaOperativo} from '../dominio/zona.mjs';
 const iso=x=>x instanceof Date?x.toISOString():x?String(x).replace(' ','T').replace(/(\.\d{3})\d+$/,'$1')+'Z':null;
-export async function monitorEnConexion(c,p,pf,hoy=diaEcuador()){
+export async function monitorEnConexion(c,p,pf,hoy=diaOperativo()){
  if(!pf.sedes.length)return {fecha:hoy,inventarios:[],referenciasHoy:0};const marks=pf.sedes.map(()=>'?').join(',');
  const [activos]=await c.execute(`SELECT i.id,i.sede,i.codigo_operativo,i.estado,MIN(n.fecha_inicio) fecha_inicio,GROUP_CONCAT(DISTINCT cli.nombre ORDER BY cli.nombre SEPARATOR ' · ') cliente,COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) contadas,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3 FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id AND n.borrador=0 JOIN ims_op_linea l ON l.inventario_id=i.id JOIN ims_op_permiso pe ON pe.actor_id=? AND pe.inventario_id=l.inventario_id AND pe.cliente_id=l.cliente_id JOIN ims_op_cliente cli ON cli.id=l.cliente_id WHERE i.estado IN ('EN_PROCESO','EN_VALIDACION','CERRADO_SIN_CONSOLIDAR') AND n.fecha_inicio BETWEEN ? AND ? AND i.sede IN (${marks}) GROUP BY i.id ORDER BY fecha_inicio,i.codigo_operativo`,[p.actorId,sumarDias(hoy,-29),hoy,...pf.sedes]);
  const [actividad]=await c.execute(`SELECT o.inventario_id,COUNT(DISTINCT CASE WHEN o.creado_en>=? AND o.creado_en<? THEN o.linea_id END) referencias_hoy,MAX(o.creado_en) ultima_captura FROM ims_op_operacion o JOIN ims_op_linea l ON l.id=o.linea_id AND l.inventario_id=o.inventario_id JOIN ims_op_permiso pe ON pe.actor_id=? AND pe.inventario_id=l.inventario_id AND pe.cliente_id=l.cliente_id JOIN ims_op_inventario i ON i.id=l.inventario_id WHERE i.sede IN (${marks}) GROUP BY o.inventario_id`,[hoy+' 05:00:00',sumarDias(hoy,1)+' 05:00:00',p.actorId,...pf.sedes]);

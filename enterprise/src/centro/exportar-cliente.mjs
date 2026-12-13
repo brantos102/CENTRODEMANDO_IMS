@@ -4,8 +4,9 @@ import {fileURLToPath} from 'node:url';
 import {xlsxLibro} from './archivos.mjs';
 import {consultarReporteCliente} from './reportes-google.mjs';
 import {exigir} from './dominio.mjs';
+import {ZONA,LOCALE} from '../dominio/zona.mjs';
 const logoURL=new URL('../../public/itsa-marca.png',import.meta.url),font=fileURLToPath(new URL('../../public/vendor/SchibstedGrotesk.ttf',import.meta.url));
-const hora=s=>s?new Date(s).toLocaleString('es-EC',{timeZone:'America/Guayaquil',hour12:false})+' Ecuador':'Sin confirmar';
+const hora=s=>s?new Date(s).toLocaleString(LOCALE,{timeZone:ZONA,hour12:false})+' Ecuador':'Sin confirmar';
 export function trazabilidadReporte(r){return [
  ['ITSANET IMS','Reporte por cliente'],['Cliente',r.cliente.nombre],['Estado',r.estado],['Año',r.anio],
  ['Consolidado en IMS',hora(r.consolidadoEn)],['Fuente Google consultada',hora(r.fuente?.consultadoEn)],

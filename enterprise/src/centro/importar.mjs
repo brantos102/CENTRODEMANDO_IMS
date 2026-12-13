@@ -6,12 +6,13 @@ import {normalizar,uuidEstable} from '../migracion/modelo.mjs';
 import {correoCanonico} from '../auth/credenciales.mjs';
 import {hash,exigir,normal,MESES} from './dominio.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
+import {ZONA} from '../dominio/zona.mjs';
 const scrypt=promisify(scryptCb),parse=x=>typeof x==='string'?JSON.parse(x):x;
 const cv=(r,col)=>r.celdas.find(c=>c.columna===col);
 const valor=(r,col)=>String(cv(r,col)?.valor??'').trim();
 function fechaCelda(r,col){
  const c=cv(r,col),v=c?.valor;if(v===null||v===undefined||v==='')return null;
- if(c.tipo==='d')return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v));
+ if(c.tipo==='d')return new Intl.DateTimeFormat('en-CA',{timeZone:ZONA,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(v));
  if(c.tipo==='n'&&/^\d+(\.\d+)?$/.test(v)){const n=Number(v);if(n>0&&n<110000)return new Date(Date.UTC(1899,11,30)+Math.floor(n)*86400000).toISOString().slice(0,10);}
  if(/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(v))return v.slice(0,10);
  const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);if(m){const f=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');if(new Date(f+'T12:00Z').toISOString().slice(0,10)===f)return f;}return null;
