@@ -214,10 +214,13 @@ LimitNOFILE=1024
 [Install]
 WantedBy=multi-user.target
 ''',
-        'centro-mando-ims-8445.conf': '''# Archivo de puertos exclusivo del piloto.
-Listen 8445 https
+        'centro-mando-ims-8445.conf': f'''# Archivo de puertos exclusivo del piloto.
+Listen {PUERTO_HTTPS} https
 ''',
-        'centro-mando-ims-ensayo-ssl.conf': '''<VirtualHost *:8445>
+        # Cadena f: {DOMINIO}, {CERT} y {CERT_CLAVE} se sustituyen aqui. Las
+        # llaves de ${{APACHE_LOG_DIR}} van dobladas porque esa variable la
+        # resuelve Apache, no Python.
+        'centro-mando-ims-ensayo-ssl.conf': f'''<VirtualHost *:{PUERTO_HTTPS}>
     ServerName {DOMINIO}
     SSLEngine on
     SSLCertificateFile {CERT}
@@ -230,8 +233,8 @@ Listen 8445 https
     ProxyPassReverse / http://127.0.0.1:3003/
     Header always set X-Robots-Tag "noindex, nofollow"
     LimitRequestBody 16384
-    ErrorLog ${APACHE_LOG_DIR}/centro-mando-ims-ensayo-error.log
-    CustomLog ${APACHE_LOG_DIR}/centro-mando-ims-ensayo-access.log combined
+    ErrorLog ${{APACHE_LOG_DIR}}/centro-mando-ims-ensayo-error.log
+    CustomLog ${{APACHE_LOG_DIR}}/centro-mando-ims-ensayo-access.log combined
 </VirtualHost>
 '''}
 

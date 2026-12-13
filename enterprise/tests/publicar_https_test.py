@@ -140,6 +140,46 @@ class NombrePublicoTest(unittest.TestCase):
         self.assertEqual(pub.comprobacion_de_nombre('apps.flexnetuio.com'),
                          ['-verify_hostname', 'apps.flexnetuio.com'])
 
+    def test_ninguna_plantilla_deja_un_marcador_sin_sustituir(self):
+        """Un {MARCADOR} que no se interpola llega literal al archivo: Apache
+        recibiria 'ServerName {DOMINIO}' y la clave de MySQL se quedaria sin
+        poner. Unico marcador admitido: {clave}, que se sustituye despues con
+        el secreto para no tenerlo en memoria antes de tiempo."""
+        import importlib
+        import os
+        import re
+        anterior = {k: os.environ.get(k) for k in
+                    ('IMS_DOMINIO', 'IMS_PUERTO_HTTPS', 'IMS_CERT', 'IMS_CERT_CLAVE')}
+        os.environ.update({'IMS_DOMINIO': '10.24.0.10', 'IMS_PUERTO_HTTPS': '8445',
+                           'IMS_CERT': '/etc/ssl/certs/10.24.0.10.crt',
+                           'IMS_CERT_CLAVE': '/etc/ssl/private/10.24.0.10.key'})
+        # este archivo saca deploy/ del sys.path tras importar; recargar el
+        # modulo necesita volver a encontrarlo
+        sys.path.insert(0, str(DEPLOY))
+        try:
+            pp = importlib.reload(pub.p)
+            plantillas = pp.plantillas('/ruta/codigo', '/ruta/privada', {})
+            sueltos = []
+            for nombre, texto in plantillas.items():
+                for marcador in re.findall(r'(?<!\$)\{([A-Za-z_][A-Za-z0-9_]*)\}', texto):
+                    if marcador != 'clave':
+                        sueltos.append(nombre + ': {' + marcador + '}')
+            self.assertEqual(sueltos, [])
+            # y lo declarado si aparece sustituido
+            ssl = plantillas['centro-mando-ims-ensayo-ssl.conf']
+            self.assertIn('ServerName 10.24.0.10', ssl)
+            self.assertIn('SSLCertificateFile /etc/ssl/certs/10.24.0.10.crt', ssl)
+            # ${APACHE_LOG_DIR} lo resuelve Apache y debe quedar literal
+            self.assertIn('${APACHE_LOG_DIR}/centro-mando-ims-ensayo-error.log', ssl)
+        finally:
+            for k, v in anterior.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            importlib.reload(pub.p)
+            sys.path.remove(str(DEPLOY))
+
     def test_la_carpeta_privada_sale_de_la_instalacion_declarada(self):
         """main() la derivaba del nombre de la carpeta de Ecuador, de modo que con
         IMS_DATOS declarado buscaba en una ruta que no era la suya."""
