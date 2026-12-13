@@ -7,6 +7,7 @@ import {comprobarCantidades,opcionesCantidad} from './reglas-cantidades.mjs';
 import {REGLAS_CONTEOS,comprobarSeparaciones,conteosPreparados,proyeccionConteo} from './separar-conteos.mjs';
 import {canon,sha,exigir,celdas,texto,proyectarFila,uuidEstable} from '../src/migracion/modelo.mjs';
 import {estadoPermiteConsolidar} from '../src/dominio/inventario.mjs';
+import {SEDES} from '../src/dominio/sedes.mjs';
 
 // Nombres internos constantes: nunca se interpolan nombres del plan o de HTTP.
 const tablaAportes=m=>m.reglas===REGLAS_CONTEOS?'ims_mig_conteo_aporte':'ims_mig_aporte';
@@ -84,7 +85,7 @@ export async function trasladarOperacion({planDir,snapshotDir,connection:c,onPro
   for(const r of catalogo){
     const o=originales.get(r.fila_panel);exigir(o&&!vistas.has(r.fila_panel)&&o.origen===r.origen_drive&&o.sede===r.sede&&o.estado===r.estado_original&&o.cliente===r.cliente_panel,'Catálogo no corresponde al panel.');vistas.add(r.fila_panel);
     if(!r.preparado)continue;
-    exigir(estadoPermiteConsolidar(o.estado)&&['UIO','GYE'].includes(o.sede)&&cuentasOrigen.get(o.origen)===1&&
+    exigir(estadoPermiteConsolidar(o.estado)&&SEDES.includes(o.sede)&&cuentasOrigen.get(o.origen)===1&&
       (!politica.clientePanel||Boolean(o.cliente))&&r.motivos.length===0&&r.filas>0&&r.filas===invSheet.filas_por_origen[o.origen]&&
       r.inventario_id===uuidEstable('inventario',o.origen)&&!fuentesPreparadas.has(o.origen),'Inventario no preparado o duplicado.');
     fuentesPreparadas.set(o.origen,r);

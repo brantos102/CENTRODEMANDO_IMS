@@ -26,3 +26,13 @@ export const SEDES = leer(process.env.IMS_SEDES);
 export const esSede = s => SEDES.includes(s);
 export const sedesDesde = leer;           /* para las pruebas */
 export const sedesSQL = (lista = SEDES) => lista.map(s => `'${s}'`).join(',');
+
+/* Ajusta el DDL a las sedes declaradas. El esquema del repositorio trae
+   CHECK(sede IN ('UIO','GYE')); una instalacion con otra lista lo recibe
+   reescrito, para que codigo y base no puedan discrepar. */
+const CHECK_SEDE = /sede IN \('UIO','GYE'\)/g;
+export function aplicarSedesDDL(ddl, lista = SEDES) {
+  const esperado = (String(ddl).match(CHECK_SEDE) || []).length;
+  const salida = String(ddl).replace(CHECK_SEDE, `sede IN (${sedesSQL(lista)})`);
+  return {ddl: salida, sustituciones: esperado};
+}

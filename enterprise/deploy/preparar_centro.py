@@ -38,6 +38,28 @@ CM_TABLES={
 CM_COLUMNS={'ims_cm_carpeta':['padre_id','nombre'],'ims_op_actor':['activo'],'ims_auth_usuario':['nombre','password_hash']}
 CM_BASE_OVERRIDES={'ims_nat_ambito':'SELECT, INSERT, DELETE','ims_op_cliente':'SELECT, INSERT'}
 
+SEDES_PREDETERMINADAS = 'UIO,GYE'
+FORMATO_SEDE = re.compile(r'^[A-Z][A-Z0-9]{1,19}$')
+
+
+def sedes_declaradas(valor=None):
+    """Mismas reglas que src/dominio/sedes.mjs: una instalacion distinta
+    declara sus sedes con IMS_SEDES y el DDL se ajusta a esa lista."""
+    crudo = valor if valor is not None else os.environ.get('IMS_SEDES', SEDES_PREDETERMINADAS)
+    lista = [x.strip().upper() for x in str(crudo).split(',') if x.strip()]
+    p.exigir(1 <= len(lista) <= 20, 'IMS_SEDES debe declarar entre 1 y 20 sedes.')
+    p.exigir(all(FORMATO_SEDE.match(x) for x in lista),
+             'Cada sede usa de 2 a 20 caracteres A-Z y 0-9, empezando por letra.')
+    p.exigir(len(set(lista)) == len(lista), 'IMS_SEDES tiene sedes repetidas.')
+    return lista
+
+
+def aplicar_sedes_ddl(ddl, lista=None):
+    lista = lista if lista is not None else sedes_declaradas()
+    literal = ','.join("'" + x + "'" for x in lista)
+    return re.sub(r"sede IN \('UIO','GYE'\)", 'sede IN (' + literal + ')', ddl)
+
+
 def validar_privilegios(admin=p.admin_mysql,completo=False):
     grantee="CONCAT(CHAR(39),'ims_cm_operacion',CHAR(39),'@',CHAR(39),'127.0.0.1',CHAR(39))"
     original={**op.TABLES,**op.SERIES_TABLES,**op.ERP_TABLES}
@@ -101,7 +123,7 @@ def preparar(repo,datos,revision):
     # DDL aditivo en la base propia; no cambia tablas operativas existentes.
     sql=(repo/'enterprise/sql/013_centro_mando.sql').read_text()+'\n'+(repo/'enterprise/sql/015_layout_ocupacion.sql').read_text()+'\n'+(repo/'enterprise/sql/016_evidencias_drive.sql').read_text()+'\n'+(repo/'enterprise/sql/017_administracion_ui.sql').read_text()+'\n'+(repo/'enterprise/sql/018_orden_inventario.sql').read_text()+'\n'+(repo/'enterprise/sql/019_origen_google.sql').read_text()+'\n'+(repo/'enterprise/sql/020_acceso_google.sql').read_text()+'\n'+(repo/'enterprise/sql/021_reportes_clientes.sql').read_text()+'\n'+(repo/'enterprise/sql/022_panel_oculto.sql').read_text()
     p.exigir(all(t.startswith('ims_cm_') or t in ('ims_auth_google','ims_auth_google_sesion') for t in re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)',sql)),'Esquema incompatible.')
-    p.admin_mysql('USE `'+op.DB+'`;\n'+sql)
+    p.admin_mysql('USE `'+op.DB+'`;\n'+aplicar_sedes_ddl(sql))
     archivo=p.privado(datos/'entrada/ims-abiertos-f0799052d8b942138c0ac3106980d740.zip')
     validar_zip(archivo,datos/'entrada')
     carpeta=datos/'centro'
@@ -217,7 +239,7 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
     validar_entorno(datos, revision)
     erp.validar_entorno(release, datos, revision, creacion=True)
     ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text() + '\n' + (release / 'enterprise/sql/021_reportes_clientes.sql').read_text() + '\n' + (release / 'enterprise/sql/022_panel_oculto.sql').read_text()
-    p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
+    p.admin_mysql('USE `' + op.DB + '`;\n' + aplicar_sedes_ddl(ddl))
     p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')
     for tabla in ('ims_cm_reporte_cliente', 'ims_cm_reporte_bloque', 'ims_auth_google', 'ims_auth_google_sesion', 'ims_cm_orden', 'ims_cm_presencia_linea', 'ims_cm_origen_google', 'ims_cm_panel_google', 'ims_cm_panel_oculto'):
         p.admin_mysql(f'GRANT {CM_TABLES[tabla]} ON `{op.DB}`.`{tabla}` TO {op.ACCOUNT};')

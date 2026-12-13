@@ -6,6 +6,7 @@ import {INV,REG,verificarCabecera,celdas,texto,uuidEstable,proyectarFila,canon,s
 import {estadoPermiteConsolidar} from '../src/dominio/inventario.mjs';
 import {REGLAS_CANTIDADES,resolverCantidades,validarResueltas,opcionesCantidad} from './reglas-cantidades.mjs';
 import {REGLAS_CONTEOS,resolverSeparaciones,validarSeparaciones,proyeccionConteo,conteosPreparados} from './separar-conteos.mjs';
+import {SEDES} from '../src/dominio/sedes.mjs';
 
 async function existe(p){try{await lstat(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}}
 export async function destinoPrivado(destino){
@@ -55,7 +56,7 @@ export async function planificarOperacion(input,output,{clientePanel=false,conte
       estado_original:texto(d.get(7)),filas:0,codigo:null,motivos:[],inventario_id:uuidEstable('inventario',origen)};
     if(cliente)clientes.add(cliente);
     if(!/^[A-Za-z0-9_-]{20,256}$/.test(origen))r.motivos.push('ID_DRIVE_INVALIDO');
-    if(!['UIO','GYE'].includes(sede))r.motivos.push('SEDE_AUSENTE_O_DESCONOCIDA');
+    if(!SEDES.includes(sede))r.motivos.push('SEDE_AUSENTE_O_DESCONOCIDA');
     if(!estadoPermiteConsolidar(r.estado_original))r.motivos.push('FUENTE_HIJA_PENDIENTE');
     if(clientePanel&&!cliente)r.motivos.push('CLIENTE_PANEL_VACIO');
     const anteriores=fuentes.get(origen)||[];anteriores.push(r);fuentes.set(origen,anteriores);catalogo.push(r);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {SEDES, esSede, sedesDesde, sedesSQL} from '../src/dominio/sedes.mjs';
+import {SEDES, esSede, sedesDesde, sedesSQL, aplicarSedesDDL} from '../src/dominio/sedes.mjs';
 
 const enSubproceso = (sedes, codigo) =>
   execFileSync(process.execPath, ['--input-type=module', '-e', codigo],
@@ -63,4 +63,26 @@ test('los módulos principales cargan con una sola sede', () => {
    './src/mysql/consultas.mjs','./src/conexiones/registro-runtime.mjs',
    './src/centro/carpetas.mjs','./src/http/api.mjs'].map(m=>import(m)));
   console.log('ok');`), 'ok');
+});
+
+test('el DDL del esquema se ajusta a las sedes declaradas', () => {
+ const ddl = "CREATE TABLE a(sede VARCHAR(50), CHECK(sede IN ('UIO','GYE')));\n"
+           + "CREATE TABLE b(sede VARCHAR(50), CHECK(sede IN ('UIO','GYE')), CHECK(x>0));";
+ const r = aplicarSedesDDL(ddl, sedesDesde('MATRIZ'));
+ assert.equal(r.sustituciones, 2);
+ assert.equal(r.ddl.includes("sede IN ('MATRIZ')"), true);
+ assert.equal(r.ddl.includes("'UIO'"), false);
+ assert.equal(r.ddl.includes('CHECK(x>0)'), true, 'no debe tocar otros CHECK');
+ /* sin configuracion el esquema del repositorio no cambia */
+ assert.equal(aplicarSedesDDL(ddl).ddl, ddl);
+});
+
+test('el esquema real del repositorio se reescribe completo', async () => {
+ const {readFile} = await import('node:fs/promises');
+ for (const f of ['007_operacion_nativa.sql', '013_centro_mando.sql']) {
+  const texto = await readFile(new URL('../sql/' + f, import.meta.url), 'utf8');
+  const r = aplicarSedesDDL(texto, sedesDesde('MATRIZ'));
+  assert.ok(r.sustituciones > 0, f + ' deberia tener CHECK de sede');
+  assert.equal(r.ddl.includes("sede IN ('UIO','GYE')"), false, f + ' quedo con sedes de Ecuador');
+ }
 });
