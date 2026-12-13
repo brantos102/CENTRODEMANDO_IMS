@@ -6,14 +6,14 @@ import {uuid,exigir} from './dominio.mjs';
  * Solo miembros activos, autorizados para la sede y asignados a esta tarea.
  */
 export async function lideresRecordatorio(c,eventoId){return equipoRecordatorio(c,eventoId,{soloLideres:true});}
-export async function equipoRecordatorio(c,eventoId,{soloLideres=false}={}){
+export async function equipoRecordatorio(c,eventoId,{soloLideres=false,invitarMandos=false}={}){
  uuid(eventoId);
  const [us]=await c.execute(`SELECT DISTINCT u.actor_id,u.nombre,u.correo FROM ims_cm_evento e
  JOIN ims_cm_acceso ac ON ac.sede=e.sede
  JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
  JOIN ims_cm_perfil pf ON pf.actor_id=a.id AND pf.rol IN (${soloLideres?"'LIDER'":"'ADMIN','COORDINADOR','LIDER','OPERARIO'"})
  JOIN ims_auth_usuario u ON u.actor_id=a.id
- WHERE e.id=? AND e.eliminado=0 AND (e.responsable_id=a.id OR EXISTS(
+ WHERE e.id=? AND e.eliminado=0 AND (${invitarMandos&&!soloLideres?"pf.rol IN ('ADMIN','LIDER') OR ":""}e.responsable_id=a.id OR EXISTS(
  SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado IN ('ACTIVO','FINALIZADO')))
  ORDER BY u.correo LIMIT 101`,[eventoId]);return us;
 }
