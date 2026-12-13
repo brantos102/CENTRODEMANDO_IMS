@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {records,hashFile} from '../../tools/importar-snapshot.mjs';
 import {leerContextoCopiaAbiertos,codigoMysqlSeguro} from './copia-abiertos.mjs';
 import {comprobarLineaLegado,insertarLineasLegado} from '../mysql/lineas-legado.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),SHA=/^[a-f0-9]{64}$/,UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export class ErrorImportarAbiertos extends Error{constructor(codigo){super(codigo);this.codigo=codigo;}}
 const exigir=(v,c='PLAN_ABIERTO_INCOMPATIBLE')=>{if(!v)throw new ErrorImportarAbiertos(c);};
@@ -17,7 +18,7 @@ export async function validarPlanAbierto({directorio,preparacion,planId,copiaId,
  const m=JSON.parse(await readFile(path.join(preparacion,'preparacion_NO_IMPORTAR.json'),'utf8'));exigir(m.sha256_zip===a.sha256_zip&&m.corte_id===corteId&&await hashFile(path.join(preparacion,'preparacion_NO_IMPORTAR.json'))===copiaId,'COPIA_DE_OTRO_PLAN');
  const lineFile=path.join(dir,'lineas_operativas_NO_ACTIVAR.jsonl');await privado(lineFile);exigir(await hashFile(lineFile)===p.proyecciones_sha256,'PROYECCIONES_ALTERADAS');
  exigir(Array.isArray(p.fuentes)&&p.fuentes.length>0&&p.fuentes.length<=1000&&Array.isArray(p.inventarios)&&p.inventarios.length>0&&p.inventarios.length<=1000);
- const fuentes=new Map();for(const f of p.fuentes){exigir(f.ambito==='SELECCION_ACTUAL'&&!Object.keys(f.bloqueos).length&&f.requiere_delta_final===false&&['UIO','GYE'].includes(f.sede)&&UUID.test(f.cliente_id||'')&&typeof f.cliente_panel==='string');exigir(!fuentes.has(f.origen_drive));fuentes.set(f.origen_drive,f);}
+ const fuentes=new Map();for(const f of p.fuentes){exigir(f.ambito==='SELECCION_ACTUAL'&&!Object.keys(f.bloqueos).length&&f.requiere_delta_final===false&&SEDES.includes(f.sede)&&UUID.test(f.cliente_id||'')&&typeof f.cliente_panel==='string');exigir(!fuentes.has(f.origen_drive));fuentes.set(f.origen_drive,f);}
  const inventarios=new Map();for(const i of p.inventarios){exigir(UUID.test(i.inventario_id||'')&&!inventarios.has(i.inventario_id)&&i.sin_bloqueos_estructurales&&!Object.keys(i.bloqueos).length&&i.requiere_delta_final===false&&['EN_PROCESO','EN_VALIDACION'].includes(i.estado_destino)&&/^20\d\d-\d\d-\d\d$/.test(i.fecha_inicio)&&typeof i.codigo_operativo==='string'&&i.codigo_operativo.length>0&&i.codigo_operativo.length<=255);const f=fuentes.get(i.origen_drive);exigir(f&&!f.pendiente_de_iniciar&&i.cliente_id===f.cliente_id&&i.sede===f.sede&&i.cliente_panel===f.cliente_panel);inventarios.set(i.inventario_id,{...i,lineas:[]});}
  const pendientes=new Map(),ids=new Set(),refs=new Set();let total=0;
  for await(const {row:l} of records(lineFile)){

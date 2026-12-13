@@ -9,6 +9,7 @@ import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/creden
 import {exigirOperacion as exigir,uuid,texto,fecha,version,campos,filaStock,ajusteExacto} from '../dominio/operacion.mjs';
 import {acumuladorWms,resultadoWms,decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {prepararCaptura,consultarSerieInterna,exigirClienteCaptura} from './series.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const SUPER=['SUPERVISOR'];
 const ROLES=['SUPERVISOR','OPERADOR','AUDITOR','LECTOR'];
 function canon(v){return Array.isArray(v)?v.map(canon):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canon(v[k])])):v;}
@@ -34,7 +35,7 @@ export async function exigirCapturaNativa(c,p,inventarioId,clienteId){
  exigir(r&&!r.borrador&&['OPERADOR','SUPERVISOR'].includes(r.rol),'SIN_PERMISO','Este inventario no está habilitado para captura nativa.');
 }
 async function ambito(c,p,sede,admin=false){
- exigir(['UIO','GYE'].includes(sede));
+ exigir(SEDES.includes(sede));
  const [[r]]=await c.execute('SELECT rol FROM ims_nat_ambito WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,sede]);
  exigir(r&&(!admin||r.rol==='ADMIN'),'SIN_PERMISO','No tienes ese permiso para la sede.');return r;
 }

@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {SEDES} from '../dominio/sedes.mjs';
 const exigir=v=>{if(!v)throw Error('Perfil ERP privado incompatible. No se habilitó la consulta.');};
 const texto=(v,max)=>typeof v==='string'&&v.trim()&&[...v].length<=max&&!/[\x00-\x1f\x7f]/.test(v);
 /** Devuelve secretos solo al código del servidor. No serializar este resultado. */
@@ -8,7 +9,7 @@ export function validarRegistroRuntimeERP(data){
  const refs=new Set(),cuentas=new Set();
  const conexiones=data.conexiones.map(c=>{
   exigir(c&&Object.keys(c).every(k=>['referencia','sede','etiqueta','userid','password','clienteId','clienteNombre','codigosCliente'].includes(k)));
-  exigir(['UIO','GYE'].includes(c.sede)&&texto(c.etiqueta,255)&&c.etiqueta===c.etiqueta.trim().toUpperCase()&&/^[a-f0-9]{24}$/.test(c.referencia)&&!refs.has(c.referencia));
+  exigir(SEDES.includes(c.sede)&&texto(c.etiqueta,255)&&c.etiqueta===c.etiqueta.trim().toUpperCase()&&/^[a-f0-9]{24}$/.test(c.referencia)&&!refs.has(c.referencia));
   exigir(createHash('sha256').update(JSON.stringify([c.sede,c.etiqueta])).digest('hex').slice(0,24)===c.referencia);refs.add(c.referencia);
   exigir(texto(c.userid,8192)&&texto(c.password,8192)&&texto(c.clienteNombre,255));
   exigir(c.clienteId===null||typeof c.clienteId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(c.clienteId));

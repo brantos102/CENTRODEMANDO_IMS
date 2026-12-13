@@ -1,5 +1,6 @@
 import {diaEcuador,sumarDias,exigir} from './dominio.mjs';
 import {leerEstadoGoogle} from './estado-google.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const googleListo="EXISTS(SELECT 1 FROM ims_auth_google_sesion gs JOIN ims_auth_sesion ss ON ss.sesion_hash=gs.sesion_hash JOIN ims_auth_usuario gu ON gu.actor_id=ss.actor_id AND gu.version=ss.usuario_version WHERE ss.actor_id=cm.actor_id AND ss.revocada=0 AND ss.expira_en>UTC_TIMESTAMP(6))";
 const marcador=a=>a.map(()=>'?').join(',');
 const numeros=r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,Number(v||0)]));
@@ -23,7 +24,7 @@ export async function cuentasOperacion(c,sedes){
 /** Solo consultas. El informe comprueba datos y permisos actuales; no realiza
  * capturas de prueba, inicia trabajos, entrega inventarios ni envía avisos. */
 export async function consultarCierreOperativo(c,{sedes,hoy=diaEcuador(),ahora=new Date()}={}){
- exigir(Array.isArray(sedes)&&sedes.length>0&&sedes.every(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');
+ exigir(Array.isArray(sedes)&&sedes.length>0&&sedes.every(s=>SEDES.includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');
  const desde=sumarDias(hoy,-29),marks=marcador(sedes);
  const {jobs,incorporacionGoogle:google}=await leerEstadoGoogle(c,{hoy,sedes});
  const cuentas=await cuentasOperacion(c,sedes);

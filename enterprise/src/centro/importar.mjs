@@ -5,6 +5,7 @@ import {promisify} from 'node:util';
 import {normalizar,uuidEstable} from '../migracion/modelo.mjs';
 import {correoCanonico} from '../auth/credenciales.mjs';
 import {hash,exigir,normal,MESES} from './dominio.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const scrypt=promisify(scryptCb),parse=x=>typeof x==='string'?JSON.parse(x):x;
 const cv=(r,col)=>r.celdas.find(c=>c.columna===col);
 const valor=(r,col)=>String(cv(r,col)?.valor??'').trim();
@@ -65,7 +66,7 @@ export async function importarCentro(c,fuentes,{actorInicial}){
     const id=uuidEstable('cm-usuario',correo),rol=rolLegado(valor(r,3)),activo=!['FALSE','0','NO'].includes(normal(valor(r,5))),pass=valor(r,9),tiene=!!pass&&Buffer.byteLength(pass)<=1024;
     const sal=randomBytes(16),h=await scrypt(tiene?pass:randomBytes(48).toString('hex'),sal,32,{N:32768,r:8,p:1,maxmem:67108864});
     await c.execute('INSERT INTO ims_op_actor VALUES (?,0)',[id]);await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[id,correo,valor(r,2)||correo,`scrypt$v1$32768$8$1$${sal.toString('hex')}$${h.toString('hex')}`]);
-    await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave,activacion_pendiente) VALUES (?,?,?,?,1,?)',[id,rol,rolWmsLegado(r,rol),valor(r,4).slice(0,80),activo&&tiene?1:0]);for(const sede of ['UIO','GYE']){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}resumen.usuariosNuevos++;nuevosActores.add(id);if(!tiene)resumen.usuariosSinClave++;
+    await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave,activacion_pendiente) VALUES (?,?,?,?,1,?)',[id,rol,rolWmsLegado(r,rol),valor(r,4).slice(0,80),activo&&tiene?1:0]);for(const sede of SEDES){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}resumen.usuariosNuevos++;nuevosActores.add(id);if(!tiene)resumen.usuariosSinClave++;
    }
    for(let i=0;i<f.filas.length;i+=50){const rs=f.filas.slice(i,i+50);await c.execute('INSERT INTO ims_cm_legado(fuente,fila,clase,contenido) VALUES '+rs.map(()=>'(?,?,?,?)').join(','),rs.flatMap(r=>[f.clave,r.fila,clase,JSON.stringify(sanearFila(r,f.nombre))]));resumen.filasConservadas+=rs.length;}
    if(!f.completa){resumen.incidencias.push({clase:'HOJA_PARCIAL_CONSERVADA',hoja:f.nombre});continue;}
@@ -111,7 +112,7 @@ export async function importarCentro(c,fuentes,{actorInicial}){
   // Conserva lectura histórica; solo los conteos nativos reciben captura.
   const [legados]=await c.execute("SELECT p.actor_id,p.rol_wms,ac.sede FROM ims_cm_perfil p JOIN ims_cm_acceso ac ON ac.actor_id=p.actor_id WHERE p.cambiar_clave=1");
   for(const u of legados.filter(u=>nuevosActores.has(u.actor_id))){const [is]=await c.execute('SELECT i.id,n.inventario_id nativo,ic.cliente_id FROM ims_op_inventario i JOIN ims_op_inventario_cliente ic ON ic.inventario_id=i.id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.sede=?',[u.sede]);for(const i of is){const rol=u.rol_wms==='ADMIN'?'SUPERVISOR':u.rol_wms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('INSERT IGNORE INTO ims_op_permiso VALUES (?,?,?,?)',[u.actor_id,i.id,i.cliente_id,i.nativo&&rol!=='AUDITOR'?1:0]);if(i.nativo)await c.execute('INSERT IGNORE INTO ims_nat_perfil VALUES (?,?,?,?)',[u.actor_id,i.id,i.cliente_id,rol]);}}
-  for(const sede of ['UIO','GYE'])for(const n of ['ITSANET '+sede+' - INVENTARIOS CICLICOS','ITSANET '+sede+' - SLOTTING'])await c.execute('INSERT IGNORE INTO ims_cm_carpeta(id,padre_id,sede,nombre) VALUES (?,NULL,?,?)',[uuidEstable('cm-carpeta',[sede,n]),sede,n]);
+  for(const sede of SEDES)for(const n of ['ITSANET '+sede+' - INVENTARIOS CICLICOS','ITSANET '+sede+' - SLOTTING'])await c.execute('INSERT IGNORE INTO ims_cm_carpeta(id,padre_id,sede,nombre) VALUES (?,NULL,?,?)',[uuidEstable('cm-carpeta',[sede,n]),sede,n]);
   await c.commit();return {ok:true,...resumen,cuentasExistentesModificadas:false,existenciasModificadas:false};
  }catch(e){await c.rollback();throw e;}
 }

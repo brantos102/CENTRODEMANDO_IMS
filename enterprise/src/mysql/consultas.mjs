@@ -2,6 +2,7 @@ import {agruparConteo,ETAPAS} from '../dominio/grupos-conteo.mjs';
 import {politicaConteo} from './politica-conteo.mjs';
 import {resultadoWms} from '../dominio/analisis-wms.mjs';
 import {ErrorAuth} from '../auth/credenciales.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 function paginacion({cursor='',limite='50'}={}){
   if((cursor&&!UUID.test(cursor))||!/^\d{1,3}$/.test(String(limite))||Number(limite)<1||Number(limite)>100)
@@ -19,7 +20,7 @@ function patron(value){return '%'+value.replace(/[!%_]/g,'!$&')+'%';}
 export async function listarInventarios(pool,principal,opciones){
   const {cursor,limite}=paginacion(opciones);
   const buscar=textoBusqueda(opciones?.buscar),sede=opciones?.sede||'',cliente=opciones?.cliente||'';
-  if((sede&&!['UIO','GYE'].includes(sede))||(cliente&&!UUID.test(cliente)))throw new ErrorAuth('SOLICITUD_INVALIDA','Filtro inválido.',400);
+  if((sede&&!SEDES.includes(sede))||(cliente&&!UUID.test(cliente)))throw new ErrorAuth('SOLICITUD_INVALIDA','Filtro inválido.',400);
   const scope=alcance(principal),params=[principal.actorId,cursor,...scope.params];let filtros=scope.sql;
   if(sede){filtros+=' AND i.sede=?';params.push(sede);}
   if(cliente){filtros+=' AND p.cliente_id=?';params.push(cliente);}

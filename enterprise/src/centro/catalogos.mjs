@@ -3,6 +3,7 @@ import {analizarCatalogo,decodificarCatalogo} from '../../public/catalogos-csv.m
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
 import {exigir,uuid,texto,hash,normal} from './dominio.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 
 const tipos=['EAN','WTW'];
 function origen(f){
@@ -15,7 +16,7 @@ function archivoCatalogo(s){
  let p,codificacion;try{const d=decodificarCatalogo(bytes);codificacion=d.codificacion;p=analizarCatalogo(d.texto,s.tipo);}catch(e){exigir(false,'SOLICITUD_INVALIDA',e.message);}
  exigir(p.filas.length<=50000,'SOLICITUD_INVALIDA','El archivo supera 50.000 registros.');
  const filas=p.filas.filter(f=>!f.sede||f.sede===s.sede);exigir(filas.length,'SOLICITUD_INVALIDA','El archivo no contiene registros para la sede seleccionada.');
- return {bytes,codificacion,formato:p.formato,sha256:createHash('sha256').update(bytes).digest('hex'),total:p.filas.length,sedes:Object.fromEntries(['UIO','GYE'].map(sede=>[sede,p.filas.filter(f=>f.sede===sede).length])),filas};
+ return {bytes,codificacion,formato:p.formato,sha256:createHash('sha256').update(bytes).digest('hex'),total:p.filas.length,sedes:Object.fromEntries(SEDES.map(sede=>[sede,p.filas.filter(f=>f.sede===sede).length])),filas};
 }
 async function clientesCatalogo(c,filas,s,cuentasERP){
  const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente'),porNombre=new Map(),porId=new Map(clientes.map(x=>[x.id,x]));for(const cl of clientes){const k=normal(cl.nombre);porNombre.set(k,[...(porNombre.get(k)||[]),cl.id]);}

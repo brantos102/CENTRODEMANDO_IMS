@@ -4,6 +4,7 @@ import {ErrorAuth} from '../auth/credenciales.mjs';
 import {leerStockERP,normalizarStockERP} from './itsanet.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {metadatosConexionesERP} from './registro-runtime.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const exigir=(v,codigo='SOLICITUD_INVALIDA',mensaje='Selección ERP inválida.',status=400)=>{if(!v)throw new ErrorAuth(codigo,mensaje,status);};
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const canon=v=>String(v??'').trim().toUpperCase();
@@ -12,7 +13,7 @@ function lista(v){
  return [...new Set(r)].sort();
 }
 export function seleccionERP(s,conexiones){
- exigir(s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).every(k=>['consultaId','sede','referencias','modo','skus','posiciones','incluirVariantes','alcance','categorias','estados'].includes(k))&&UUID.test(s.consultaId)&&['UIO','GYE'].includes(s.sede));
+ exigir(s&&typeof s==='object'&&!Array.isArray(s)&&Object.keys(s).every(k=>['consultaId','sede','referencias','modo','skus','posiciones','incluirVariantes','alcance','categorias','estados'].includes(k))&&UUID.test(s.consultaId)&&SEDES.includes(s.sede));
  exigir(['SKU','POSICIONES'].includes(s.modo)&&typeof s.incluirVariantes==='boolean'&&Array.isArray(s.referencias)&&s.referencias.length<=64);
  exigir(s.alcance===undefined||s.alcance==='CUENTAS');
  const skus=lista(s.skus),posiciones=lista(s.posiciones),categorias=s.categorias===undefined?[]:lista(s.categorias),estados=s.estados===undefined?[]:lista(s.estados);

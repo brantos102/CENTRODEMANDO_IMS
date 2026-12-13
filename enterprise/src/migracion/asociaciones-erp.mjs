@@ -1,6 +1,7 @@
 /** Propuestas de revisión: nunca autoriza ni activa una conexión ERP. */
 import {ORIGEN_ERP,ORIGEN_ERP_GYE} from './credenciales-erp.mjs';
 import {GRUPOS_ERP_CONFIRMADOS} from '../conexiones/grupos-erp.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const canon=v=>v.trim().toUpperCase();
 function exigir(v){if(!v)throw Error('Catálogo o registro ERP incompatible. No se asignaron clientes.');}
@@ -12,7 +13,7 @@ export function conciliarCredencialesERP(registros){
   exigir(r?.formato==='ims-erp-registro-privado-v1'&&Array.isArray(r.entradas));
   const origen=[ORIGEN_ERP,ORIGEN_ERP_GYE].find(o=>o.proyecto===r.origen?.proyecto&&o.maestro===r.origen?.maestro);exigir(origen);
   for(const e of r.entradas){
-   exigir(e&&/^[a-f0-9]{24}$/.test(e.referencia)&&['UIO','GYE'].includes(e.sede)&&typeof e.cliente_configurado==='string'&&canon(e.cliente_configurado)===e.cliente_configurado&&e.cliente_configurado.length>0&&e.cliente_configurado.length<=255&&typeof e.userid==='string'&&typeof e.password==='string'&&typeof e.requiere_revision==='boolean'&&typeof e.formato_utilizable==='boolean');
+   exigir(e&&/^[a-f0-9]{24}$/.test(e.referencia)&&SEDES.includes(e.sede)&&typeof e.cliente_configurado==='string'&&canon(e.cliente_configurado)===e.cliente_configurado&&e.cliente_configurado.length>0&&e.cliente_configurado.length<=255&&typeof e.userid==='string'&&typeof e.password==='string'&&typeof e.requiere_revision==='boolean'&&typeof e.formato_utilizable==='boolean');
    const key=JSON.stringify([e.sede,e.cliente_configurado]);
    if(!grupos.has(key))grupos.set(key,[]);grupos.get(key).push({entrada:e,proyecto:origen.proyecto});
   }
