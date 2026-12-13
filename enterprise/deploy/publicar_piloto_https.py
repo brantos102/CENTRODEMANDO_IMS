@@ -24,6 +24,21 @@ SERVICIO = 'centro-mando-ims-ensayo.service'
 PROTEGIDOS = {80, 443, 8443, 8444, 3000, 3001, 3002, 8000, 8010, 8080, 3306}
 
 
+def es_ip(nombre):
+    import ipaddress
+    try:
+        ipaddress.ip_address(nombre)
+        return True
+    except ValueError:
+        return False
+
+
+def comprobacion_de_nombre(host):
+    """-verify_hostname compara nombres DNS; una direccion IP va en el campo IP
+    del certificado y openssl la comprueba con -verify_ip."""
+    return ['-verify_ip' if es_ip(host) else '-verify_hostname', host]
+
+
 class PublicacionError(Exception):
     pass
 
@@ -127,17 +142,24 @@ def comprobar_acceso(request, lector, esperados, filas_esperadas=None):
             exigir(bool(data['datos']) and siguiente == data['datos'][-1]['id'] and siguiente != cursor,
                    'Paginación de inventarios inválida.')
             cursor = siguiente
-        exigir(len(ids) == esperados and primero, 'El acceso visible no coincide con los conteos esperados.')
+        # Con cero esperados no hay un primer inventario que mirar: la propia
+        # ausencia es lo que se comprueba.
+        exigir(len(ids) == esperados and (primero or esperados == 0),
+               'El acceso visible no coincide con los conteos esperados.')
         if filas_esperadas is not None:
             status, _, resumen = consulta('GET', '/api/resumen', sesion=True)
             exigir(status == 200 and resumen.get('totales', {}).get('conteos') == str(esperados)
                    and resumen['totales'].get('lineas') == str(filas_esperadas), 'El resumen no coincide con el histórico trasladado.')
-        status, _, data = consulta('GET', '/api/inventarios/' + primero + '/lineas?limite=1', sesion=True)
-        exigir(status == 200 and isinstance(data.get('datos'), list) and len(data['datos']) == 1
-               and data['datos'][0].get('puede_contar') is False, 'La primera línea no es consultable en modo de lectura.')
-        if filas_esperadas is not None:
-            status, _, r = consulta('GET', '/api/inventarios/' + primero + '/lineas?buscar=IMS_PRUEBA_' + uuid.uuid4().hex, sesion=True)
-            exigir(status == 200 and r.get('datos') == [], 'La búsqueda no filtra las líneas de la consulta.')
+        # La lectura de una linea solo puede comprobarse si hay alguna. En una
+        # instalacion limpia no la hay; se deja constancia en lugar de darla por
+        # comprobada. El bloqueo de captura si se comprueba siempre.
+        if primero:
+            status, _, data = consulta('GET', '/api/inventarios/' + primero + '/lineas?limite=1', sesion=True)
+            exigir(status == 200 and isinstance(data.get('datos'), list) and len(data['datos']) == 1
+                   and data['datos'][0].get('puede_contar') is False, 'La primera línea no es consultable en modo de lectura.')
+            if filas_esperadas is not None:
+                status, _, r = consulta('GET', '/api/inventarios/' + primero + '/lineas?buscar=IMS_PRUEBA_' + uuid.uuid4().hex, sesion=True)
+                exigir(status == 200 and r.get('datos') == [], 'La búsqueda no filtra las líneas de la consulta.')
         status, _, data = consulta('POST', '/api/conteos', {}, sesion=True)
         exigir(status == 403 and data.get('error') == 'SOLO_LECTURA', 'La API no bloquea la captura del piloto.')
     finally:
@@ -147,7 +169,7 @@ def comprobar_acceso(request, lector, esperados, filas_esperadas=None):
     status, _, _ = consulta('GET', '/api/sesion', sesion=True)
     exigir(status == 401, 'La sesión de prueba continúa activa después del cierre.')
     return {'login_https': True, 'logout_verificado': True, 'solo_lectura_verificado': True,
-            'conteos_visibles': len(ids), 'primera_linea_consultada': True,
+            'conteos_visibles': len(ids), 'primera_linea_consultada': bool(primero),
             **({'resumen_verificado': True, 'filas_visibles': filas_esperadas, 'busqueda_verificada': True} if filas_esperadas is not None else {})}
 
 
@@ -240,7 +262,7 @@ def preflight(carpeta):
                           capture_output=True, text=True, timeout=30)
     exigir(refs.returncode == 1 and not refs.stdout.strip(), 'Hay referencias a 8445 o la comprobación está incompleta.')
     ejecutar(['openssl', 'verify', '-partial_chain', '-CAfile', str(CERTIFICADO), '-purpose', 'sslserver',
-              '-verify_hostname', HOST, str(CERTIFICADO)])
+              *comprobacion_de_nombre(HOST), str(CERTIFICADO)])
     return s, {a: plantillas[Path(a).name] for a in ARCHIVOS}
 
 
@@ -248,10 +270,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--activar', action='store_true', required=True)
     parser.add_argument('--conteos-esperados', type=int, required=True)
+    parser.add_argument('--sin-datos', action='store_true',
+                        help='Instalacion limpia: se comprueba que no hay ningun inventario visible.')
     args = parser.parse_args()
-    exigir(0 < args.conteos_esperados <= 10000, 'Cantidad esperada inválida.')
+    if args.sin_datos:
+        exigir(args.conteos_esperados == 0, 'Con --sin-datos no debe haber ningun inventario esperado.')
+    else:
+        exigir(0 < args.conteos_esperados <= 10000, 'Cantidad esperada inválida.')
     os.umask(0o077)
-    carpeta = p.APP.parent / 'centro_mando_ims_datos/piloto'
+    carpeta = p.DATOS / 'piloto'
     solicitud, cuerpos = preflight(carpeta)
     fd = os.open(carpeta / 'publicacion_https.lock', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w') as lock:

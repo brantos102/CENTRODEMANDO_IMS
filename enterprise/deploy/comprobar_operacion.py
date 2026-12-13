@@ -8,6 +8,9 @@ from publicar_piloto_https import exigir, PublicacionError
 
 
 def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacion=False,centro=False,progreso=None):
+    # Las sedes de esta instalacion, no las de Ecuador: el ambito del
+    # administrador y el catalogo ERP se comprueban contra la lista declarada.
+    from preparar_centro import sedes_declaradas
     cookie = csrf = None
 
     def consultar(method, path, body=None, auth=True):
@@ -49,12 +52,12 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
                and bool(re.fullmatch('[A-Za-z0-9_-]{43}', csrf or '')), 'Cookie o CSRF incompatibles.')
         status, _, contexto = consultar('GET', '/api/operacion')
         exigir(status == 200 and isinstance(contexto.get('inventarios'), list) and len(contexto['inventarios']) < 500
-               and {(r.get('sede'), r.get('rol')) for r in contexto.get('ambitos', [])} == {('UIO','ADMIN'),('GYE','ADMIN')}, 'Ámbitos o contexto nativo incompatibles.')
+               and {(r.get('sede'), r.get('rol')) for r in contexto.get('ambitos', [])} == {(x,'ADMIN') for x in sedes_declaradas()}, 'Ámbitos o contexto nativo incompatibles.')
         natives = {r['id'] for r in contexto['inventarios']}
         if erp_conexiones is not None:
             exigir(s.get('erpDisponible') is True,'ERP no está habilitado en la sesión.')
             status, _, erp=consultar('GET','/api/erp/conexiones')
-            exigir(status == 200 and erp.get('soloPrevisualizacion') is True and set(erp.get('sedes',[])) == {'UIO','GYE'}
+            exigir(status == 200 and erp.get('soloPrevisualizacion') is True and set(erp.get('sedes',[])) == set(sedes_declaradas())
                    and len(erp.get('conexiones',[])) == erp_conexiones
                    and all(set(c) == {'referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente'} for c in erp['conexiones']), 'El catálogo ERP no coincide o expone campos privados.')
         if erp_creacion:
@@ -85,12 +88,19 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         status, _, resumen = consultar('GET', '/api/resumen')
         exigir(status == 200 and resumen.get('totales', {}).get('conteos') == str(len(ids))
                and resumen['totales'].get('lineas') == str(filas+lineas_nativas), 'El resumen no conserva el histórico y los nuevos conteos.')
-        status, _, lineas = consultar('GET', '/api/inventarios/'+historicos[0]+'/lineas?limite=1')
-        exigir(status == 200 and len(lineas.get('datos', [])) == 1 and lineas['datos'][0]['puede_contar'] is False, 'Permiso histórico incompatible.')
-        l = lineas['datos'][0]
-        status, _, r = consultar('POST', '/api/conteos', {'operacionId':str(uuid.uuid4()),'inventarioId':historicos[0],
-                                 'lineaId':l['id'],'versionEsperada':l['version'],'etapa':1,'cantidad':'0'})
-        exigir(status == 403 and r.get('error') == 'SIN_PERMISO', 'La captura histórica no está bloqueada.')
+        # El bloqueo de captura se comprueba sobre una linea del historico. Una
+        # instalacion limpia no tiene ninguna: no hay nada que bloquear todavia,
+        # y se deja dicho en el resultado en lugar de darlo por comprobado.
+        if historicos:
+            status, _, lineas = consultar('GET', '/api/inventarios/'+historicos[0]+'/lineas?limite=1')
+            exigir(status == 200 and len(lineas.get('datos', [])) == 1 and lineas['datos'][0]['puede_contar'] is False, 'Permiso histórico incompatible.')
+            l = lineas['datos'][0]
+            status, _, r = consultar('POST', '/api/conteos', {'operacionId':str(uuid.uuid4()),'inventarioId':historicos[0],
+                                     'lineaId':l['id'],'versionEsperada':l['version'],'etapa':1,'cantidad':'0'})
+            exigir(status == 403 and r.get('error') == 'SIN_PERMISO', 'La captura histórica no está bloqueada.')
+            captura_historica = 'BLOQUEADA'
+        else:
+            captura_historica = 'SIN_HISTORICO_QUE_BLOQUEAR'
     finally:
         fallo_previo = sys.exc_info()[0] is not None
         if cookie and csrf:
@@ -102,5 +112,8 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
                     raise
     status, _, _ = consultar('GET', '/api/sesion')
     exigir(status == 401, 'La sesión continúa vigente tras salir.')
-    return {**({'centro_mando':True} if centro else {}),**({'erp_creacion':True} if erp_creacion else {}),**({'erp_consulta':True,'conexiones_erp':erp_conexiones} if erp_conexiones is not None else {}),'login_https':True, 'logout_verificado':True, 'operacion_nativa':True, 'historico_protegido':True,
+    return {**({'centro_mando':True} if centro else {}),**({'erp_creacion':True} if erp_creacion else {}),**({'erp_consulta':True,'conexiones_erp':erp_conexiones} if erp_conexiones is not None else {}),'login_https':True, 'logout_verificado':True, 'operacion_nativa':True,
+            # historico_protegido solo se afirma si la proteccion se ejercio de
+            # verdad; en una instalacion limpia no hay historico que bloquear.
+            'historico_protegido':captura_historica=='BLOQUEADA','captura_historica':captura_historica,
             'conteos_historicos':conteos,'filas_historicas':filas,'conteos_nativos':len(natives),'publicacion_kpi':False}

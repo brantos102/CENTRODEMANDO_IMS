@@ -1,3 +1,4 @@
+import os
 import json
 import sys
 import unittest
@@ -101,7 +102,7 @@ class OperacionDeployTests(unittest.TestCase):
    self.assertIn('ims_nat_guard_linea_update',triggers)
    op.triggers(repo,admin)
 
- def transporte(self,escribe=False,erp=False,privado=False,creacion=False,centro=False):
+ def transporte(self,escribe=False,erp=False,privado=False,creacion=False,centro=False,vacio=False):
   actor='11111111-1111-1111-1111-111111111111';inv='22222222-2222-2222-2222-222222222222';linea='33333333-3333-3333-3333-333333333333';calls=[]
   def request(method,path,body=None,headers=None):
    calls.append((method,path,body));status,h,data=200,{},{}
@@ -109,10 +110,10 @@ class OperacionDeployTests(unittest.TestCase):
    elif path=='/api/sesion' and method=='POST':
     h={'set-cookie':'__Host-ims_cm_session='+'a'*43+'; Secure; HttpOnly; SameSite=Strict; Path=/'};data={'usuario':{'actorId':actor},'csrf':'b'*43,'operacionNativa':True,'soloLectura':False,'erpDisponible':erp,'erpCreacionDisponible':creacion,'centroDisponible':centro}
    elif path=='/api/erp/conexiones':data={'soloPrevisualizacion':True,'sedes':['UIO','GYE'],'conexiones':[{'referencia':'a'*24,'sede':'UIO','etiqueta':'BELIA','clienteId':None,'clienteNombre':'BELIA','codigosCliente':['BELIA'],**({'password':'NO_PUBLICAR'} if privado else {})}]}
-   elif path=='/api/operacion':data={'ambitos':[{'sede':s,'rol':'ADMIN'} for s in ['UIO','GYE']],'inventarios':[]}
+   elif path=='/api/operacion':data={'ambitos':[{'sede':s,'rol':'ADMIN'} for s in (['MATRIZ'] if vacio else ['UIO','GYE'])],'inventarios':[]}
    elif path in ['/api/centro/'+x for x in ['contexto','dashboard','eventos','usuarios','analitica']]:data={dict(contexto='perfil',dashboard='indicadores',eventos='eventos',usuarios='usuarios',analitica='usuarios')[path.rsplit('/',1)[1]]:[]}
-   elif path.startswith('/api/inventarios?'):data={'datos':[{'id':inv,'estado':'ENTREGADO'}],'siguiente':None}
-   elif path=='/api/resumen':data={'totales':{'conteos':'1','lineas':'1'}}
+   elif path.startswith('/api/inventarios?'):data={'datos':[] if vacio else [{'id':inv,'estado':'ENTREGADO'}],'siguiente':None}
+   elif path=='/api/resumen':data={'totales':{'conteos':'0','lineas':'0'}} if vacio else {'totales':{'conteos':'1','lineas':'1'}}
    elif '/lineas?' in path:data={'datos':[{'id':linea,'version':'0','puede_contar':False}]}
    elif path=='/api/conteos':status,data=(200,{'ok':True}) if escribe else (403,{'error':'SIN_PERMISO'})
    elif path=='/api/sesion/cerrar':data={'ok':True}
@@ -135,6 +136,29 @@ class OperacionDeployTests(unittest.TestCase):
   etapas={x['etapa'] for x in progreso if x['estado']=='RESPUESTA'}
   self.assertTrue({'CENTRO_DASHBOARD','CENTRO_EVENTOS','CENTRO_USUARIOS','CENTRO_ANALITICA','LOGOUT'}<=etapas)
   self.assertTrue(all(set(x)<= {'etapa','estado','http','milisegundos'} for x in progreso))
+ def test_instalacion_limpia_no_afirma_una_proteccion_que_no_pudo_ejercer(self):
+  """Sin historico no hay linea sobre la que comprobar el bloqueo de captura:
+  antes esto reventaba con historicos[0] despues de haber cambiado la unidad."""
+  request,calls,user=self.transporte(vacio=True)
+  # la instalacion argentina declara su unica sede, igual que hace el paso 27
+  os.environ['IMS_SEDES']='MATRIZ'
+  try:r=comprobar(request,user,0,0)
+  finally:os.environ.pop('IMS_SEDES',None)
+  self.assertEqual(r['captura_historica'],'SIN_HISTORICO_QUE_BLOQUEAR')
+  self.assertFalse(r['historico_protegido'])
+  self.assertEqual(r['conteos_historicos'],0)
+  # no se pidio ninguna linea ni se intento capturar
+  self.assertFalse(any('/lineas?' in p for m,p,b in calls))
+  self.assertFalse(any(p=='/api/conteos' for m,p,b in calls))
+  # y la sesion se cerro igual
+  self.assertEqual(calls[-1][:2],('GET','/api/sesion'))
+
+ def test_con_historico_la_proteccion_si_se_afirma(self):
+  request,_,user=self.transporte()
+  r=comprobar(request,user,1,1)
+  self.assertEqual(r['captura_historica'],'BLOQUEADA')
+  self.assertTrue(r['historico_protegido'])
+
  def test_https_exige_proteccion_del_historico_y_revoca_sesion(self):
   request,calls,user=self.transporte();r=comprobar(request,user,1,1)
   self.assertTrue(r['historico_protegido']);self.assertEqual(calls[-1][:2],('GET','/api/sesion'))

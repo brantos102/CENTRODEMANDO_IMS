@@ -230,11 +230,19 @@ def main():
     parser.add_argument('--actualizar-conteo', action='store_true', help='Aplica la migración 018 sobre el Centro ya instalado.')
     parser.add_argument('--conteos-esperados', type=int, required=True)
     parser.add_argument('--filas-esperadas', type=int, required=True)
+    parser.add_argument('--sin-datos', action='store_true',
+                        help='Instalacion limpia: el historico se comprueba en cero.')
     args = parser.parse_args()
     exigir(not args.erp_creacion or args.erp_consulta and args.operacion_nativa,'Creación ERP requiere consulta y operación nativa.')
     os.umask(0o077)
-    exigir(bool(re.fullmatch('[a-f0-9]{40}', args.revision)) and 0 < args.conteos_esperados <= 10000
-           and args.filas_esperadas > 0, 'Revisión o cantidades inválidas.')
+    exigir(bool(re.fullmatch('[a-f0-9]{40}', args.revision)), 'Revisión inválida.')
+    if args.sin_datos:
+        # Una instalacion limpia no tiene historico: las cantidades se comprueban
+        # en cero, no se dan por buenas sin mirar.
+        exigir(args.conteos_esperados == 0 and args.filas_esperadas == 0,
+               'Con --sin-datos el histórico debe comprobarse en cero.')
+    else:
+        exigir(0 < args.conteos_esperados <= 10000 and args.filas_esperadas > 0, 'Cantidades inválidas.')
     exigir(sys.platform.startswith('linux') and socket.gethostname() == p.SERVIDOR and os.geteuid() != 0
            and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO, 'Ejecutar en ' + p.SERVIDOR + ' como ' + p.USUARIO + '.')
     datos = p.privado(p.DATOS, True)

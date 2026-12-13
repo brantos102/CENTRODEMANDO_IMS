@@ -128,6 +128,26 @@ class PublicacionTest(unittest.TestCase):
             self.s.root('crear', ruta=root.ARCHIVOS[0], cuerpos=self.cuerpos)
 
 
+class NombrePublicoTest(unittest.TestCase):
+    """El nombre publico puede ser un DNS interno o la IP del servidor, y openssl
+    los comprueba con banderas distintas."""
+
+    def test_una_ip_se_comprueba_como_ip_y_un_nombre_como_nombre(self):
+        self.assertEqual(pub.comprobacion_de_nombre('10.24.0.10'), ['-verify_ip', '10.24.0.10'])
+        self.assertEqual(pub.comprobacion_de_nombre('2001:db8::1'), ['-verify_ip', '2001:db8::1'])
+        self.assertEqual(pub.comprobacion_de_nombre('ims.itsanet.local'),
+                         ['-verify_hostname', 'ims.itsanet.local'])
+        self.assertEqual(pub.comprobacion_de_nombre('apps.flexnetuio.com'),
+                         ['-verify_hostname', 'apps.flexnetuio.com'])
+
+    def test_la_carpeta_privada_sale_de_la_instalacion_declarada(self):
+        """main() la derivaba del nombre de la carpeta de Ecuador, de modo que con
+        IMS_DATOS declarado buscaba en una ruta que no era la suya."""
+        texto = (DEPLOY / 'publicar_piloto_https.py').read_text()
+        self.assertIn("carpeta = p.DATOS / 'piloto'", texto)
+        self.assertNotIn("p.APP.parent / 'centro_mando_ims_datos", texto)
+
+
 class PruebaAccesoTest(unittest.TestCase):
     def setUp(self):
         self.lector = {'correo': 'cuenta@prueba.invalid', 'actorId': 'a'*36, 'contrasena': 'SECRETO_SINTETICO_NO_PUBLICAR'}
@@ -145,7 +165,8 @@ class PruebaAccesoTest(unittest.TestCase):
             data, status = {'usuario': {k: self.lector[k] for k in ('correo', 'actorId')}, 'soloLectura': self.fail != 'escritura', 'csrf': 'c'*43}, 200
             h = {'set-cookie': '__Host-ims_cm_session=' + 'd'*43 + '; Secure; HttpOnly; SameSite=Strict; Path=/'}
         elif path.startswith('/api/inventarios?'):
-            data, status = {'datos': [{'id': self.inventario, 'estado': 'ENTREGADO'}], 'siguiente': None}, 200
+            filas = [] if self.inventario is None else [{'id': self.inventario, 'estado': 'ENTREGADO'}]
+            data, status = {'datos': filas, 'siguiente': None}, 200
         elif '/lineas?' in path:
             data, status = {'datos': [{'puede_contar': False}]}, 200
         elif path == '/api/conteos':
@@ -156,6 +177,19 @@ class PruebaAccesoTest(unittest.TestCase):
         else:
             data, status = {'error': 'NO_AUTENTICADO'}, 401
         return status, h, json.dumps(data).encode()
+
+    def test_sin_inventarios_la_ausencia_es_lo_que_se_comprueba(self):
+        """Instalacion limpia: cero inventarios visibles es el resultado
+        correcto, no un acceso incompleto."""
+        self.inventario = None
+        r = pub.comprobar_acceso(self.request, self.lector, 0)
+        self.assertEqual(r['conteos_visibles'], 0)
+        self.assertTrue(self.cerrada)
+
+    def test_sin_inventarios_esperados_pero_con_uno_visible_se_detiene(self):
+        with self.assertRaises(pub.PublicacionError):
+            pub.comprobar_acceso(self.request, self.lector, 0)
+        self.assertTrue(self.cerrada)
 
     def test_prueba_login_lectura_rechazo_escritura_y_revocacion_sin_publicar_secretos(self):
         r = pub.comprobar_acceso(self.request, self.lector, 1)
