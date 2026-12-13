@@ -173,10 +173,20 @@ Listen 8445 https
 '''}
 
 
+def carpeta_privada(app):
+    """Carpeta de datos privados de una instalacion.
+
+    IMS_DATOS manda para la instalacion declarada. Para cualquier otra ruta
+    -las pruebas pasan una temporal- se deriva como hermana del codigo, que es
+    el comportamiento historico.
+    """
+    return DATOS if Path(app) == APP else Path(app).parent / 'centro_mando_ims_datos'
+
+
 def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecutar_node, conectar=conexion_lector):
     app = Path(app)
     exigir(app.resolve() == app and app.is_dir() and app.stat().st_uid == os.geteuid(), 'Ruta de código incompatible.')
-    datos = privado(app.parent / 'centro_mando_ims_datos', True)
+    datos = privado(carpeta_privada(app), True)
     privado(datos / 'config', True)
     migracion = privado(datos / 'config/migracion.env')
     config = dict(line.split('=', 1) for line in migracion.read_text().splitlines() if line and not line.startswith('#'))

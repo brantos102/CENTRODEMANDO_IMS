@@ -265,6 +265,47 @@ class RutasInstalacionTest(unittest.TestCase):
         # fuera del codigo, para que nunca queden dentro del repositorio Git
         self.assertFalse(str(m.DATOS).startswith(str(m.APP) + '/'))
 
+    def test_ninguna_funcion_deriva_la_carpeta_privada_por_su_cuenta(self):
+        """Declarar la constante no basta: si una funcion vuelve a calcular la
+        ruta desde el nombre del codigo, ignora IMS_DATOS y busca donde no es."""
+        import re
+        # carpeta_privada() es el unico lugar donde la derivacion es correcta:
+        # ahi se decide entre IMS_DATOS y el comportamiento historico.
+        bloque = re.compile(r'^def carpeta_privada\(.*?(?=^\S)', re.S | re.M)
+        malos = []
+        for f in DEPLOY.glob('*.py'):
+            texto = bloque.sub('', f.read_text())
+            for n, linea in enumerate(texto.splitlines(), 1):
+                if 'IMS_DATOS' in linea:
+                    continue
+                if re.search(r"parent\s*/\s*'centro_mando_ims_datos'", linea):
+                    malos.append(f.name + ': ' + linea.strip()[:60])
+        self.assertEqual(malos, [],
+                         'estas lineas derivan la carpeta privada en vez de usar DATOS')
+
+    def test_preparar_usa_la_carpeta_declarada_no_una_derivada(self):
+        import importlib
+        import inspect
+        import os
+        import sys
+        sys.path.insert(0, str(DEPLOY))
+        os.environ['IMS_APP'] = '/tmp/ims-codigo'
+        os.environ['IMS_DATOS'] = '/tmp/ims-datos-aparte'
+        try:
+            ie = importlib.reload(importlib.import_module('inicializar_ensayo'))
+            self.assertEqual(str(ie.DATOS), '/tmp/ims-datos-aparte')
+            fuente = inspect.getsource(ie.preparar)
+            self.assertIn('carpeta_privada(app)', fuente)
+            self.assertNotIn("app.parent / 'centro_mando_ims_datos'", fuente)
+            # la instalacion declarada usa IMS_DATOS; otra ruta deriva como antes
+            self.assertEqual(str(ie.carpeta_privada(ie.APP)), '/tmp/ims-datos-aparte')
+            self.assertEqual(str(ie.carpeta_privada(Path('/otro/sitio/codigo'))),
+                             '/otro/sitio/centro_mando_ims_datos')
+        finally:
+            for k in ('IMS_APP', 'IMS_DATOS'):
+                os.environ.pop(k, None)
+            importlib.reload(importlib.import_module('inicializar_ensayo'))
+
     def test_los_scripts_root_solo_corren_desde_su_instalacion(self):
         import importlib
         import sys

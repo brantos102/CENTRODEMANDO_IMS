@@ -52,12 +52,22 @@ def verificar_conexion(clave):
     exigir(rows == [[DATABASE, USER + '@127.0.0.1']], 'La conexión no utiliza la cuenta exclusiva.')
 
 
+def carpeta_privada(app):
+    """Carpeta de datos privados de una instalacion.
+
+    IMS_DATOS manda para la instalacion declarada. Para cualquier otra ruta
+    -las pruebas pasan una temporal- se deriva como hermana del codigo, que es
+    el comportamiento historico.
+    """
+    return DATOS if Path(app) == APP else Path(app).parent / 'centro_mando_ims_datos'
+
+
 def preparar(app, admin=admin_mysql, verificar=verificar_conexion):
     app = Path(app)
     exigir(app.is_absolute() and app.resolve() == app and app.is_dir(), 'Ruta de código incompatible o con enlaces simbólicos.')
     exigir(app.stat().st_uid == os.geteuid(), 'El código debe pertenecer al usuario que ejecuta la preparación.')
     exigir((app / 'enterprise/package.json').is_file(), 'Falta el código candidato de enterprise.')
-    privado = app.parent / 'centro_mando_ims_datos'
+    privado = carpeta_privada(app)
     exigir(not os.path.lexists(privado), 'La carpeta privada ya existe; no se modifica ni se reutiliza automáticamente.')
     for padre in [privado.parent, *privado.parent.parents]:
         git = padre / '.git'
