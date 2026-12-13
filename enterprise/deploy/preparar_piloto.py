@@ -13,7 +13,9 @@ import subprocess
 import uuid
 from pathlib import Path
 
-APP = Path('/home/enicolalde/bryan/centro_mando_ims')
+APP_PREDETERMINADA = '/home/enicolalde/bryan/centro_mando_ims'
+APP = Path(os.environ.get('IMS_APP', APP_PREDETERMINADA))
+DATOS = Path(os.environ.get('IMS_DATOS', str(APP.parent / 'centro_mando_ims_datos')))
 DATABASE = 'centromando_ims_ensayo'
 DB_USER = 'ims_cm_lector'
 ACCOUNT = "'ims_cm_lector'@'127.0.0.1'"

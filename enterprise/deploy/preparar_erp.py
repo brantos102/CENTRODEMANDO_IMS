@@ -68,7 +68,7 @@ def main():
     p.exigir(socket.gethostname() == 'apps' and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde','Ejecutar en apps como enicolalde.')
     repo=Path(__file__).resolve().parents[2]
     revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],check=True,capture_output=True,text=True).stdout.strip()
-    datos=p.APP.parent/'centro_mando_ims_datos'
+    datos=p.DATOS
     p.exigir(repo == datos/'preparaciones'/revision/'codigo' and not subprocess.run(['git','-C',str(repo),'status','--porcelain'],check=True,capture_output=True,text=True).stdout.strip(),'Requiere una preparación Git aislada y limpia.')
     print(json.dumps(preparar(repo,datos,revision,args.registro,creacion=args.creacion),ensure_ascii=False,indent=2))
 

@@ -8,11 +8,11 @@ import socket
 import subprocess
 import sys
 import zipfile
-from copiar_abiertos_mysql import APP, privado, configuracion, exigir
+from copiar_abiertos_mysql import APP, DATOS, privado, configuracion, exigir
 
 def main():
  os.umask(0o077);exigir(socket.gethostname()=='apps' and pwd.getpwuid(os.geteuid()).pw_name=='enicolalde','SERVIDOR_INCOMPATIBLE')
- datos=APP.parent/'centro_mando_ims_datos';privado(datos,True);repo=Path(__file__).resolve().parents[2]
+ datos=DATOS;privado(datos,True);repo=Path(__file__).resolve().parents[2]
  revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();exigir(repo==datos/'preparaciones'/revision/'codigo','REVISION_INCOMPATIBLE')
  r=subprocess.run(['/usr/bin/node',str(repo/'enterprise/tools/diagnosticar-centro.mjs')],input=json.dumps({'config':configuracion(datos)}),capture_output=True,text=True,timeout=60,env={k:v for k,v in os.environ.items() if k not in ('NODE_OPTIONS','NODE_PATH')});d=json.loads(r.stdout)
  exigir(r.returncode==0 and d.get('ok') is True,'DIAGNOSTICO_NO_CONFIRMADO')

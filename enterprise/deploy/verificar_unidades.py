@@ -9,7 +9,7 @@ import preparar_piloto as p
 
 def main():
     p.exigir(socket.gethostname()=='apps' and __import__('pwd').getpwuid(os.geteuid()).pw_name=='enicolalde','Ejecutar en apps como enicolalde.')
-    repo=Path(__file__).resolve().parents[2];datos=p.APP.parent/'centro_mando_ims_datos'
+    repo=Path(__file__).resolve().parents[2];datos=p.DATOS
     revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],check=True,capture_output=True,text=True).stdout.strip()
     p.exigir(repo==datos/'preparaciones'/revision/'codigo','Se requiere la preparación aislada.')
     cfg=dict(line.split('=',1) for line in p.privado(datos/'operacion/operacion.env').read_text().splitlines())

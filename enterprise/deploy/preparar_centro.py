@@ -273,7 +273,7 @@ def main():
     os.umask(0o077);exigir_servidor()
     sin_datos='--sin-datos' in sys.argv[1:]
     p.exigir(all(x=='--sin-datos' for x in sys.argv[1:]),'Uso: preparar_centro.py [--sin-datos]')
-    repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();datos=p.privado(p.APP.parent/'centro_mando_ims_datos',True)
+    repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();datos=p.privado(p.DATOS,True)
     p.exigir(repo==datos/'preparaciones'/revision/'codigo','Revisión no aislada.')
     import fcntl
     with open(p.privado(datos/'piloto/actualizacion.lock'),'w') as lock:

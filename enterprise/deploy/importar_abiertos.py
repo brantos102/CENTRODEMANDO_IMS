@@ -11,7 +11,7 @@ import socket
 import subprocess
 import sys
 import uuid
-from copiar_abiertos_mysql import APP, privado, configuracion, seleccionar_preparacion, exigir, huella, CopiaRechazada
+from copiar_abiertos_mysql import APP, DATOS, privado, configuracion, seleccionar_preparacion, exigir, huella, CopiaRechazada
 
 CORTE='07e58bf9-6fe1-4bf0-b93e-d1a89cb66764'
 COPIA='0f35ea9a0565483d03bd66519ba6cb3a144c5c8e4fdbbe386e3468237e1fd75b'
@@ -34,7 +34,7 @@ def main():
     informe=None;intentada=False
     try:
         exigir(socket.gethostname()=='apps' and pwd.getpwuid(os.geteuid()).pw_name=='enicolalde','SERVIDOR_INCOMPATIBLE');exigir(args.plan_id==PLAN,'PLAN_NO_ELEGIDO')
-        datos=APP.parent/'centro_mando_ims_datos';privado(datos,True);archivo=Path(args.zip)
+        datos=DATOS;privado(datos,True);archivo=Path(args.zip)
         exigir(re.fullmatch(re.escape(str(datos))+r'/entrada/ims-abiertos-[a-f0-9]{32}\.zip',str(archivo)),'ENTRADA_INCOMPATIBLE');privado(datos/'entrada',True);privado(archivo)
         repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();exigir(repo==datos/'preparaciones'/revision/'codigo','REVISION_INCOMPATIBLE')
         with os.fdopen(os.open(datos/'procesar-corte-elegido.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+') as lock:

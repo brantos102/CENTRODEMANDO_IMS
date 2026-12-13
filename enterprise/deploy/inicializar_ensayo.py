@@ -11,7 +11,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP = Path('/home/enicolalde/bryan/centro_mando_ims')
+APP_PREDETERMINADA = '/home/enicolalde/bryan/centro_mando_ims'
+APP = Path(os.environ.get('IMS_APP', APP_PREDETERMINADA))
+DATOS = Path(os.environ.get('IMS_DATOS', str(APP.parent / 'centro_mando_ims_datos')))
 DATABASE = 'centromando_ims_ensayo'
 USER = 'ims_cm_migracion'
 ACCOUNT = "'ims_cm_migracion'@'127.0.0.1'"

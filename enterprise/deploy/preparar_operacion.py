@@ -191,7 +191,7 @@ def main():
     os.umask(0o077)
     p.exigir(socket.gethostname() == 'apps' and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde', 'Ejecutar en apps como enicolalde.')
     repo = Path(__file__).resolve().parents[2]
-    datos = p.APP.parent / 'centro_mando_ims_datos'
+    datos = p.DATOS
     revision = subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip()
     p.exigir(repo == datos / 'preparaciones' / revision / 'codigo' and not subprocess.run(['git','-C',str(repo),'status','--porcelain'],capture_output=True,text=True,check=True).stdout.strip(), 'Preparación fuera de revisión aislada o con cambios.')
     import fcntl

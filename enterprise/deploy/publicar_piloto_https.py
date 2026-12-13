@@ -216,7 +216,7 @@ def preflight(carpeta):
            and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde'
            and Path(__file__).resolve() == p.APP / 'enterprise/deploy/publicar_piloto_https.py',
            'Ejecutar en apps como enicolalde, sin sudo delante de python3.')
-    p.privado(p.APP.parent / 'centro_mando_ims_datos', True)
+    p.privado(p.DATOS, True)
     p.privado(carpeta, True)
     s = json.loads(p.privado(carpeta / 'solicitud.json').read_text())
     exigir(s.get('version') == 1 and bool(re.fullmatch('[a-f0-9]{64}', s.get('clave_mysql', ''))), 'Solicitud privada incompatible.')

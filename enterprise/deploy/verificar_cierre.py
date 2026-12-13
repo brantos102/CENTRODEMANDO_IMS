@@ -133,7 +133,7 @@ def main():
     p.exigir(re.fullmatch('[a-f0-9]{40}', args.revision) is not None, 'Revisión incompatible.')
     p.exigir(socket.gethostname() == 'apps' and pwd.getpwuid(os.geteuid()).pw_name == 'enicolalde',
              'Ejecutar en apps como enicolalde.')
-    datos = p.privado(p.APP.parent / 'centro_mando_ims_datos', True)
+    datos = p.privado(p.DATOS, True)
     carpeta = p.privado(datos / 'piloto', True)
     repo = Path(__file__).resolve().parents[2]
     p.exigir(repo == datos / 'preparaciones' / args.revision / 'codigo', 'Usar la preparación aislada de esa revisión.')

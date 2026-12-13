@@ -232,3 +232,75 @@ class InstalacionLimpiaTest(unittest.TestCase):
             self.assertFalse(list((datos / 'centro').glob('paquete_*.json')))
             # el entorno del Centro quedo escrito
             self.assertTrue((datos / 'centro' / ('a' * 40 + '.env')).exists())
+
+
+class RutasInstalacionTest(unittest.TestCase):
+    """Rutas y controles de ejecucion de una instalacion distinta a Ecuador."""
+
+    def _modulo(self, env):
+        import importlib
+        import os
+        import sys
+        sys.path.insert(0, str(DEPLOY))
+        for k in ('IMS_APP', 'IMS_DATOS'):
+            os.environ.pop(k, None)
+        os.environ.update(env)
+        try:
+            import preparar_piloto
+            return importlib.reload(preparar_piloto)
+        finally:
+            for k in env:
+                os.environ.pop(k, None)
+
+    def test_sin_configurar_conserva_las_rutas_de_ecuador(self):
+        m = self._modulo({})
+        self.assertEqual(str(m.APP), '/home/enicolalde/bryan/centro_mando_ims')
+        self.assertEqual(str(m.DATOS), '/home/enicolalde/bryan/centro_mando_ims_datos')
+
+    def test_los_datos_privados_no_cuelgan_del_nombre_del_codigo(self):
+        m = self._modulo({'IMS_APP': '/home/entregar/itsanet-ims-arg',
+                          'IMS_DATOS': '/home/entregar/itsanet-ims-arg-datos'})
+        self.assertEqual(str(m.APP), '/home/entregar/itsanet-ims-arg')
+        self.assertEqual(str(m.DATOS), '/home/entregar/itsanet-ims-arg-datos')
+        # fuera del codigo, para que nunca queden dentro del repositorio Git
+        self.assertFalse(str(m.DATOS).startswith(str(m.APP) + '/'))
+
+    def test_los_scripts_root_solo_corren_desde_su_instalacion(self):
+        import importlib
+        import sys
+        sys.path.insert(0, str(DEPLOY))
+        unidad = importlib.import_module('unidad_piloto_root')
+        permitida = unidad.instalacion_permitida
+        sha = 'a' * 40
+        base = '/enterprise/deploy/unidad_piloto_root.py'
+        casos = [
+            ('apps', '/home/enicolalde/bryan/centro_mando_ims' + base, True),
+            ('apps', f'/home/enicolalde/bryan/centro_mando_ims_datos/preparaciones/{sha}/codigo' + base, True),
+            ('entregar-app', '/home/entregar/itsanet-ims-arg' + base, True),
+            ('entregar-app', f'/home/entregar/itsanet-ims-arg-datos/preparaciones/{sha}/codigo' + base, True),
+            # la ruta de una instalacion no vale en el servidor de la otra
+            ('entregar-app', '/home/enicolalde/bryan/centro_mando_ims' + base, False),
+            ('apps', '/home/entregar/itsanet-ims-arg' + base, False),
+            ('otro-servidor', '/home/entregar/itsanet-ims-arg' + base, False),
+            # copias y rutas retorcidas
+            ('entregar-app', '/tmp/itsanet-ims-arg' + base, False),
+            ('entregar-app', '/home/entregar/itsanet-ims-arg2' + base, False),
+            ('entregar-app', f'/home/entregar/itsanet-ims-arg-datos/preparaciones/XYZ/codigo' + base, False),
+            ('entregar-app', '/home/entregar/itsanet-ims-arg-datos/preparaciones/' + 'a' * 39 + '/codigo' + base, False),
+        ]
+        for host, ruta, esperado in casos:
+            with patch.object(unidad.socket, 'gethostname', return_value=host):
+                self.assertEqual(permitida(ruta), esperado, f'{host} :: {ruta}')
+
+    def test_ningun_script_ejecutable_conserva_la_ruta_de_ecuador_escrita(self):
+        import re
+        ejecutables = [f for f in DEPLOY.glob('*.py')]
+        malos = []
+        for f in ejecutables:
+            texto = f.read_text()
+            # la tabla de instalaciones conocidas es el unico lugar admitido
+            sin_tabla = re.sub(r'INSTALACIONES = \(.*?\)\n', '', texto, flags=re.S)
+            sin_tabla = re.sub(r"APP_PREDETERMINADA = '[^']*'", '', sin_tabla)
+            if '/home/enicolalde' in sin_tabla:
+                malos.append(f.name)
+        self.assertEqual(malos, [], 'estos scripts fijan la ruta en vez de declararla')

@@ -72,7 +72,7 @@ def main():
     try:
         exigir(socket.gethostname()=='apps' and pwd.getpwuid(os.geteuid()).pw_name=='enicolalde','SERVIDOR_INCOMPATIBLE')
         exigir(args.corte_id==CORTE_ELEGIDO,'CORTE_NO_AUTORIZADO_EN_ESTE_PROCESO')
-        datos=APP.parent/'centro_mando_ims_datos';privado(datos,True);archivo=Path(args.zip)
+        datos=DATOS;privado(datos,True);archivo=Path(args.zip)
         exigir(re.fullmatch(re.escape(str(datos))+r'/entrada/ims-abiertos-[a-f0-9]{32}\.zip',str(archivo)),'ENTRADA_INCOMPATIBLE');privado(datos/'entrada',True);privado(archivo)
         repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip()
         exigir(repo==datos/'preparaciones'/revision/'codigo','REVISION_INCOMPATIBLE')

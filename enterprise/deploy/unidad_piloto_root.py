@@ -68,12 +68,38 @@ def operar(s, raiz=Path('/etc/systemd/system')):
     return {'ok': True, 'creado': False}
 
 
+# Instalaciones conocidas: servidor, raiz del codigo y raiz de los datos.
+# Emparejadas a proposito: la ruta de una instalacion no vale en el servidor de
+# otra. No se leen del entorno porque sudo usa env_reset y la variable no
+# llegaria; agregar una instalacion es editar esta tabla en una revision
+# revisada, igual que ORIGENES_CONTEO.
+INSTALACIONES = (
+    ('apps', '/home/enicolalde/bryan/centro_mando_ims', '/home/enicolalde/bryan/centro_mando_ims_datos'),
+    ('entregar-app', '/home/entregar/itsanet-ims-arg', '/home/entregar/itsanet-ims-arg-datos'),
+)
+
+
+def instalacion_permitida(archivo):
+    """Cierto si este script corre como root, en un servidor conocido y desde
+    la ruta que a ese servidor le corresponde: la propia del codigo o la copia
+    aislada de una revision. Impide ejecutar una copia ajena con privilegios."""
+    ruta = str(Path(archivo).resolve())
+    nombre = Path(archivo).name
+    host = socket.gethostname()
+    for servidor, codigo, datos in INSTALACIONES:
+        if servidor != host:
+            continue
+        if ruta == codigo + '/enterprise/deploy/' + nombre:
+            return True
+        patron = re.escape(datos) + r'/preparaciones/[a-f0-9]{40}/codigo/enterprise/deploy/' + re.escape(nombre)
+        if re.fullmatch(patron, ruta):
+            return True
+    return False
+
+
 if __name__ == '__main__':
     try:
-        ruta = str(Path(__file__).resolve())
-        permitido = ruta == '/home/enicolalde/bryan/centro_mando_ims/enterprise/deploy/unidad_piloto_root.py' or bool(re.fullmatch(
-            r'/home/enicolalde/bryan/centro_mando_ims_datos/preparaciones/[a-f0-9]{40}/codigo/enterprise/deploy/unidad_piloto_root\.py', ruta))
-        exigir(os.geteuid() == 0 and socket.gethostname() == 'apps' and permitido)
+        exigir(os.geteuid() == 0 and instalacion_permitida(__file__))
         raw = sys.stdin.buffer.read(32769)
         exigir(len(raw) <= 32768)
         print(json.dumps(operar(json.loads(raw))))

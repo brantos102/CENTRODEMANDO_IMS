@@ -237,7 +237,7 @@ def main():
            and args.filas_esperadas > 0, 'Revisión o cantidades inválidas.')
     exigir(sys.platform.startswith('linux') and socket.gethostname() == 'apps' and os.geteuid() != 0
            and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde', 'Ejecutar en apps como enicolalde.')
-    datos = p.privado(p.APP.parent / 'centro_mando_ims_datos', True)
+    datos = p.privado(p.DATOS, True)
     carpeta = p.privado(datos / 'piloto', True)
     repo = Path(__file__).resolve().parents[2]
     exigir(repo == datos / 'preparaciones' / args.revision / 'codigo', 'Ejecutar desde la preparación aislada de esa revisión.')
