@@ -24,7 +24,7 @@ imsAlSalir() {
 }
 trap imsAlSalir EXIT
 
-if [ "$(hostname)" != 'apps' ] || [ "$(id -un)" != 'enicolalde' ] ||
+if [ "$(hostname)" != "${IMS_SERVIDOR:-apps}" ] || [ "$(id -un)" != "${IMS_USUARIO:-enicolalde}" ] ||
    [ "$(readlink -f "${BASH_SOURCE[0]}")" != "$imsApp/enterprise/deploy/arrancar_piloto.sh" ]; then
   echo 'Ejecuta esta revisión dentro del proyecto exclusivo en apps como enicolalde, sin sudo delante de bash.' >&2
   exit 1

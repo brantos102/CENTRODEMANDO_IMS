@@ -9,7 +9,7 @@ import socket
 import subprocess
 import zipfile
 from copiar_abiertos_mysql import configuracion
-from preparar_piloto import DATOS, privado, exigir
+from preparar_piloto import SERVIDOR, USUARIO, DATOS, privado, exigir
 
 ARCHIVOS = {
     'layout_bm_quito_20261117.json': '3462f6414814eb72f325ed174742cfe3e1a16427f8424b2a17aefae3f1aa428d',
@@ -32,7 +32,7 @@ def comprobar_zip(archivo):
 
 def main():
     os.umask(0o077)
-    exigir(socket.gethostname() == 'apps' and pwd.getpwuid(os.geteuid()).pw_name == 'enicolalde', 'SERVIDOR_INCOMPATIBLE')
+    exigir(socket.gethostname() == SERVIDOR and pwd.getpwuid(os.geteuid()).pw_name == USUARIO, 'SERVIDOR_INCOMPATIBLE')
     datos = DATOS
     privado(datos, True)
     entrada = datos / 'entrada'

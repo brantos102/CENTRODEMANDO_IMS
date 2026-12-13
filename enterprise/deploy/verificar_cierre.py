@@ -131,7 +131,7 @@ def main():
     args = ap.parse_args()
     os.umask(0o077)
     p.exigir(re.fullmatch('[a-f0-9]{40}', args.revision) is not None, 'Revisión incompatible.')
-    p.exigir(socket.gethostname() == 'apps' and pwd.getpwuid(os.geteuid()).pw_name == 'enicolalde',
+    p.exigir(socket.gethostname() == p.SERVIDOR and pwd.getpwuid(os.geteuid()).pw_name == p.USUARIO,
              'Ejecutar en apps como enicolalde.')
     datos = p.privado(p.DATOS, True)
     carpeta = p.privado(datos / 'piloto', True)

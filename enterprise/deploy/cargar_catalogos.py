@@ -9,7 +9,7 @@ import socket
 import subprocess
 import zipfile
 from copiar_abiertos_mysql import configuracion
-from preparar_piloto import DATOS, privado,exigir
+from preparar_piloto import SERVIDOR, USUARIO, DATOS, privado,exigir
 ARCHIVOS={
  'POS_ITSANET.csv':{'sha256':'1bab34bf817a591043ec1a2fb5d81c643715b0bbcb91f92ac8ac48591fd7ea48','tipo':'WTW','sedes':['UIO','GYE']},
  'RELACION_EAN13_UIO.csv':{'sha256':'c9ff4617bd8c9dcbb61963bdb00856f4324add5e29b81833a23c2d7b8d542de5','tipo':'EAN','sedes':['UIO']},
@@ -28,7 +28,7 @@ def comprobar_zip(archivo):
 
 def main():
     os.umask(0o077)
-    exigir(socket.gethostname()=='apps' and pwd.getpwuid(os.geteuid()).pw_name=='enicolalde','SERVIDOR_INCOMPATIBLE')
+    exigir(socket.gethostname() == SERVIDOR and pwd.getpwuid(os.geteuid()).pw_name == USUARIO,'SERVIDOR_INCOMPATIBLE')
     datos=DATOS;privado(datos,True)
     entrada=datos/'entrada';privado(entrada,True)
     archivo=entrada/'catalogos_ims_privados_20261116.zip';privado(archivo)

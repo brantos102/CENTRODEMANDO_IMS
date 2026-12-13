@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-test "$(hostname)" = apps
-test "$(id -un)" = enicolalde
+test "$(hostname)" = "${IMS_SERVIDOR:-apps}"
+test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 test "$#" -eq 1
 imsRepo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 imsRevision="$(git -C "$imsRepo" rev-parse HEAD)"

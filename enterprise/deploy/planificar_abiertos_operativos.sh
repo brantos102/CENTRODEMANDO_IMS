@@ -2,8 +2,8 @@
 # Lee la copia SQL ya verificada y genera archivos privados; no activa servicios.
 set -euo pipefail
 umask 077
-test "$(hostname)" = apps
-test "$(id -un)" = enicolalde
+test "$(hostname)" = "${IMS_SERVIDOR:-apps}"
+test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 test "$#" -eq 3
 imsRevision="$1"
 imsArchivo="$2"

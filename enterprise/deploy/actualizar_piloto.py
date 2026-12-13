@@ -235,8 +235,8 @@ def main():
     os.umask(0o077)
     exigir(bool(re.fullmatch('[a-f0-9]{40}', args.revision)) and 0 < args.conteos_esperados <= 10000
            and args.filas_esperadas > 0, 'Revisión o cantidades inválidas.')
-    exigir(sys.platform.startswith('linux') and socket.gethostname() == 'apps' and os.geteuid() != 0
-           and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde', 'Ejecutar en apps como enicolalde.')
+    exigir(sys.platform.startswith('linux') and socket.gethostname() == p.SERVIDOR and os.geteuid() != 0
+           and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO, 'Ejecutar en apps como enicolalde.')
     datos = p.privado(p.DATOS, True)
     carpeta = p.privado(datos / 'piloto', True)
     repo = Path(__file__).resolve().parents[2]

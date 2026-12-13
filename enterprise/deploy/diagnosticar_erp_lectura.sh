@@ -2,8 +2,8 @@
 # Ejecutar desde un worktree privado de la revisión aprobada. No activa servicios.
 set -euo pipefail
 umask 077
-test "$(hostname)" = apps
-test "$(id -un)" = enicolalde
+test "$(hostname)" = "${IMS_SERVIDOR:-apps}"
+test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 if [ "$#" -ne 1 ] && [ "$#" -ne 3 ]; then
   echo 'Uso: diagnosticar_erp_lectura.sh /ruta/privada/asociaciones_erp_NO_COMPARTIR.json' >&2
   exit 1

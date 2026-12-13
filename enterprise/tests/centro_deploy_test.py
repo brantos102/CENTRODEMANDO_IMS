@@ -392,3 +392,57 @@ class VariablesInstalacionTest(unittest.TestCase):
         texto = (DEPLOY / 'inicializar_ensayo.py').read_text()
         self.assertIn('IMS_HOST=127.0.0.1', texto)
         self.assertIn("os.environ.get('IMS_SERVIDOR'", texto)
+
+
+class CompuertasDeclarablesTest(unittest.TestCase):
+    """Ningun script debe fijar el servidor ni el usuario: los declara la
+    instalacion. Se fueron descubriendo de a uno al chocar con cada paso, asi
+    que esta prueba los revisa todos de golpe."""
+
+    EXCEPCIONES = {
+        # tabla de instalaciones conocidas: ahi la ruta literal es el control
+        'unidad_piloto_root.py', 'apache_piloto_root.py',
+    }
+
+    def test_ningun_script_fija_el_servidor_o_el_usuario(self):
+        import re
+        patrones = [
+            re.compile(r"gethostname\(\)\s*==\s*'apps'"),
+            re.compile(r"pw_name\s*==\s*'enicolalde'"),
+            re.compile(r'hostname\)"\s*(?:=|!=)\s*apps\b'),
+            re.compile(r'id -un\)"\s*(?:=|!=)\s*enicolalde\b'),
+        ]
+        malos = []
+        for f in sorted(list(DEPLOY.glob('*.py')) + list(DEPLOY.glob('*.sh'))):
+            if f.name in self.EXCEPCIONES:
+                continue
+            texto = f.read_text()
+            for n, linea in enumerate(texto.splitlines(), 1):
+                if linea.lstrip().startswith('#') or 'PREDETERMINAD' in linea:
+                    continue
+                if any(p.search(linea) for p in patrones):
+                    malos.append(f.name + ':' + str(n))
+        self.assertEqual(malos, [],
+                         'estos scripts fijan apps/enicolalde en vez de usar '
+                         'IMS_SERVIDOR e IMS_USUARIO')
+
+    def test_el_valor_por_defecto_sigue_siendo_ecuador(self):
+        import importlib
+        import os
+        import sys
+        sys.path.insert(0, str(DEPLOY))
+        for k in ('IMS_SERVIDOR', 'IMS_USUARIO'):
+            os.environ.pop(k, None)
+        pp = importlib.reload(importlib.import_module('preparar_piloto'))
+        self.assertEqual(pp.SERVIDOR, 'apps')
+        self.assertEqual(pp.USUARIO, 'enicolalde')
+        os.environ['IMS_SERVIDOR'] = 'entregar-app'
+        os.environ['IMS_USUARIO'] = 'entregar'
+        try:
+            pp = importlib.reload(importlib.import_module('preparar_piloto'))
+            self.assertEqual(pp.SERVIDOR, 'entregar-app')
+            self.assertEqual(pp.USUARIO, 'entregar')
+        finally:
+            for k in ('IMS_SERVIDOR', 'IMS_USUARIO'):
+                os.environ.pop(k, None)
+            importlib.reload(importlib.import_module('preparar_piloto'))

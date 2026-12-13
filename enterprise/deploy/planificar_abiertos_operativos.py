@@ -10,11 +10,12 @@ import socket
 import subprocess
 import sys
 import uuid
+from preparar_piloto import SERVIDOR, USUARIO
 from copiar_abiertos_mysql import APP, DATOS, privado, seleccionar_preparacion, configuracion, exigir, CopiaRechazada
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--zip',required=True);ap.add_argument('--copia-id',required=True);args=ap.parse_args();os.umask(0o077)
-    exigir(socket.gethostname()=='apps' and pwd.getpwuid(os.geteuid()).pw_name=='enicolalde','SERVIDOR_INCOMPATIBLE')
+    exigir(socket.gethostname() == SERVIDOR and pwd.getpwuid(os.geteuid()).pw_name == USUARIO,'SERVIDOR_INCOMPATIBLE')
     exigir(re.fullmatch('[a-f0-9]{64}',args.copia_id),'COPIA_ID_INCOMPATIBLE')
     datos=DATOS;privado(datos,True);archivo=Path(args.zip)
     exigir(re.fullmatch(re.escape(str(datos))+r'/entrada/ims-abiertos-[a-f0-9]{32}\.zip',str(archivo)),'ENTRADA_INCOMPATIBLE');privado(datos/'entrada',True);privado(archivo)

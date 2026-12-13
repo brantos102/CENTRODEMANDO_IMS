@@ -2,7 +2,7 @@
 # Solo en una preparación Git aislada. No utiliza repositorios de otros proyectos.
 set -euo pipefail
 umask 077
-if [[ "$(hostname)" != apps || "$(id -un)" != enicolalde ]]; then
+if [[ "$(hostname)" != "${IMS_SERVIDOR:-apps}" || "$(id -un)" != "${IMS_USUARIO:-enicolalde}" ]]; then
   echo 'Detenido: ejecutar en apps como enicolalde.' >&2
   exit 1
 fi

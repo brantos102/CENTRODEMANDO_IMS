@@ -2,8 +2,8 @@
 # Lanzador de una revisión Git fijada. Funciona también mediante git show | bash.
 set -euo pipefail
 umask 077
-test "$(hostname)" = apps
-test "$(id -un)" = enicolalde
+test "$(hostname)" = "${IMS_SERVIDOR:-apps}"
+test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 test "$#" -eq 1
 imsRevision="$1"
 [[ "$imsRevision" =~ ^[a-f0-9]{40}$ ]]

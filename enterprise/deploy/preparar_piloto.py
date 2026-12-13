@@ -13,6 +13,8 @@ import subprocess
 import uuid
 from pathlib import Path
 
+SERVIDOR = os.environ.get('IMS_SERVIDOR', 'apps')
+USUARIO = os.environ.get('IMS_USUARIO', 'enicolalde')
 APP_PREDETERMINADA = '/home/enicolalde/bryan/centro_mando_ims'
 APP = Path(os.environ.get('IMS_APP', APP_PREDETERMINADA))
 DATOS = Path(os.environ.get('IMS_DATOS', str(APP.parent / 'centro_mando_ims_datos')))
@@ -243,8 +245,8 @@ def preparar(app, correo, plan_id, reanudar=False, admin=admin_mysql, node=ejecu
 
 
 def preflight_servidor():
-    exigir(platform.system() == 'Linux' and socket.gethostname() == 'apps'
-           and os.geteuid() != 0 and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde',
+    exigir(platform.system() == 'Linux' and socket.gethostname() == SERVIDOR
+           and os.geteuid() != 0 and __import__('pwd').getpwuid(os.geteuid()).pw_name == USUARIO,
            'Ejecuta en apps como enicolalde, sin sudo delante de python3.')
     exigir(Path(__file__).resolve() == APP / 'enterprise/deploy/preparar_piloto.py', 'Código fuera de la carpeta exclusiva.')
     exigir(Path('/usr/bin/node').is_file(), 'Falta /usr/bin/node.')

@@ -212,8 +212,8 @@ def publicar(sistema, cuerpos, probar):
 
 
 def preflight(carpeta):
-    exigir(sys.platform.startswith('linux') and socket.gethostname() == 'apps' and os.geteuid() != 0
-           and __import__('pwd').getpwuid(os.geteuid()).pw_name == 'enicolalde'
+    exigir(sys.platform.startswith('linux') and socket.gethostname() == p.SERVIDOR and os.geteuid() != 0
+           and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO
            and Path(__file__).resolve() == p.APP / 'enterprise/deploy/publicar_piloto_https.py',
            'Ejecutar en apps como enicolalde, sin sudo delante de python3.')
     p.privado(p.DATOS, True)

@@ -2,8 +2,8 @@
 # Recupera datos administrativos y publica solo el servicio propio, con reversión.
 set -euo pipefail
 umask 077
-test "$(hostname)" = apps
-test "$(id -un)" = enicolalde
+test "$(hostname)" = "${IMS_SERVIDOR:-apps}"
+test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 if [[ $# != 1 && !( $# == 2 && ${2-} == --actualizar-conteo ) ]]; then
   echo 'Uso: habilitar_centro.sh REVISION [--actualizar-conteo]' >&2
   exit 2
