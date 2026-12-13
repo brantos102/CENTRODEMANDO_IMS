@@ -476,6 +476,29 @@ class CompuertasDeclarablesTest(unittest.TestCase):
                          'estos scripts fijan apps/enicolalde en vez de usar '
                          'IMS_SERVIDOR e IMS_USUARIO')
 
+    def test_ningun_script_fija_las_rutas_de_ecuador(self):
+        """Mismo problema que con el servidor y el usuario: las rutas de Ecuador
+        deben ser el valor por defecto de IMS_APP/IMS_DATOS, no un literal."""
+        import re
+        # asignacion a pelo: imsX='/home/enicolalde/...'
+        literal = re.compile(r"^\s*\w+='/home/enicolalde/")
+        # cualquier otro uso de la ruta que no sea como valor por defecto
+        otro = re.compile(r"/home/enicolalde/")
+        defecto = re.compile(r"\$\{IMS_(?:APP|DATOS):-/home/enicolalde/|"
+                             r"PREDETERMINADA = '/home/enicolalde/")
+        malos = []
+        for f in sorted(list(DEPLOY.glob('*.py')) + list(DEPLOY.glob('*.sh'))):
+            if f.name in self.EXCEPCIONES:
+                continue
+            for n, linea in enumerate(f.read_text().splitlines(), 1):
+                if linea.lstrip().startswith('#'):
+                    continue
+                if literal.search(linea) or (otro.search(linea) and not defecto.search(linea)):
+                    malos.append(f.name + ':' + str(n))
+        self.assertEqual(malos, [],
+                         'estos scripts fijan las rutas de Ecuador en vez de usar '
+                         'IMS_APP e IMS_DATOS con ese valor por defecto')
+
     def test_el_valor_por_defecto_sigue_siendo_ecuador(self):
         import importlib
         import os

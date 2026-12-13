@@ -6,8 +6,8 @@ test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 test "$#" -eq 1
 imsRevision="$1"
 [[ "$imsRevision" =~ ^[a-f0-9]{40}$ ]]
-imsCodigo='/home/enicolalde/bryan/centro_mando_ims'
-imsDatos='/home/enicolalde/bryan/centro_mando_ims_datos'
+imsCodigo="${IMS_APP:-/home/enicolalde/bryan/centro_mando_ims}"
+imsDatos="${IMS_DATOS:-/home/enicolalde/bryan/centro_mando_ims_datos}"
 test "$(realpath -m "$imsCodigo")" = "$imsCodigo"
 test "$(realpath -m "$imsDatos")" = "$imsDatos"
 test -z "$(git -C "$imsCodigo" status --porcelain)"

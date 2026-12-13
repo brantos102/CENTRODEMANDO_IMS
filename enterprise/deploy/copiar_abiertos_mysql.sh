@@ -8,8 +8,8 @@ test "$#" -eq 2
 imsRevision="$1"
 imsArchivo="$2"
 [[ "$imsRevision" =~ ^[a-f0-9]{40}$ ]]
-imsCodigo='/home/enicolalde/bryan/centro_mando_ims'
-imsDatos='/home/enicolalde/bryan/centro_mando_ims_datos'
+imsCodigo="${IMS_APP:-/home/enicolalde/bryan/centro_mando_ims}"
+imsDatos="${IMS_DATOS:-/home/enicolalde/bryan/centro_mando_ims_datos}"
 [[ "$imsArchivo" =~ ^"$imsDatos"/entrada/ims-abiertos-[a-f0-9]{32}\.zip$ ]]
 test "$(realpath -m "$imsCodigo")" = "$imsCodigo"
 test "$(realpath -m "$imsDatos/entrada")" = "$imsDatos/entrada"

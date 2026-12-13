@@ -8,7 +8,7 @@ if [[ "$(hostname)" != "${IMS_SERVIDOR:-apps}" || "$(id -un)" != "${IMS_USUARIO:
 fi
 imsRepo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 imsRevision="$(git -C "$imsRepo" rev-parse HEAD)"
-imsDatos='/home/enicolalde/bryan/centro_mando_ims_datos'
+imsDatos="${IMS_DATOS:-/home/enicolalde/bryan/centro_mando_ims_datos}"
 if [[ "$imsRepo" != "$imsDatos/preparaciones/$imsRevision/codigo" ]] ||
    [[ -n "$(git -C "$imsRepo" status --porcelain)" ]]; then
   echo 'Detenido: se requiere la preparación aislada y limpia de esta revisión.' >&2

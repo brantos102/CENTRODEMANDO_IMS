@@ -56,7 +56,7 @@ def main():
     datos=p.DATOS
     p.exigir(repo==datos/'preparaciones'/revision/'codigo' and not subprocess.run(['git','-C',str(repo),'status','--porcelain'],check=True,capture_output=True,text=True).stdout.strip(),'Preparación fuera de revisión aislada o con cambios.')
     import fcntl
-    with open(p.privado(datos/'piloto/actualizacion.lock'),'w') as lock:
+    with p.bloqueo(datos) as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         print(json.dumps(preparar(repo,datos),ensure_ascii=False,indent=2))
 

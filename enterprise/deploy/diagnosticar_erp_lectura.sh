@@ -8,7 +8,7 @@ if [ "$#" -ne 1 ] && [ "$#" -ne 3 ]; then
   echo 'Uso: diagnosticar_erp_lectura.sh /ruta/privada/asociaciones_erp_NO_COMPARTIR.json' >&2
   exit 1
 fi
-imsBase='/home/enicolalde/bryan/centro_mando_ims_datos'
+imsBase="${IMS_DATOS:-/home/enicolalde/bryan/centro_mando_ims_datos}"
 imsEnterprise="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 imsCodigo="$(dirname -- "$imsEnterprise")"
 imsRevision="$(git -C "$imsCodigo" rev-parse HEAD)"

@@ -276,7 +276,7 @@ def main():
     repo=Path(__file__).resolve().parents[2];revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],capture_output=True,text=True,check=True).stdout.strip();datos=p.privado(p.DATOS,True)
     p.exigir(repo==datos/'preparaciones'/revision/'codigo','Revisión no aislada.')
     import fcntl
-    with open(p.privado(datos/'piloto/actualizacion.lock'),'w') as lock:
+    with p.bloqueo(datos) as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);print(json.dumps(preparar(repo,datos,revision,sin_datos=sin_datos),ensure_ascii=False,indent=2))
 
 if __name__=='__main__':

@@ -92,6 +92,22 @@ def privado(path, directorio=False):
     return path
 
 
+def bloqueo(datos, nombre='piloto/actualizacion.lock'):
+    """Abre el archivo de bloqueo creandolo si falta, con los mismos permisos y
+    comprobaciones que el resto de los archivos privados. actualizar_piloto.py ya
+    lo creaba asi; las demas herramientas lo daban por existente, de modo que una
+    instalacion nueva se detenia antes de empezar."""
+    ruta = Path(datos) / nombre
+    fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    archivo = os.fdopen(fd, 'w', encoding='utf-8')
+    try:
+        privado(ruta)
+    except Exception:
+        archivo.close()
+        raise
+    return archivo
+
+
 def escribir(path, contenido):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as f:

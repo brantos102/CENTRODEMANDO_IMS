@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 
-imsApp='/home/enicolalde/bryan/centro_mando_ims'
-imsPiloto='/home/enicolalde/bryan/centro_mando_ims_datos/piloto'
+imsApp="${IMS_APP:-/home/enicolalde/bryan/centro_mando_ims}"
+imsPiloto="${IMS_DATOS:-/home/enicolalde/bryan/centro_mando_ims_datos}/piloto"
 imsServicio='centro-mando-ims-ensayo.service'
 imsDestino="/etc/systemd/system/$imsServicio"
 imsSolicitado=0
@@ -31,13 +31,13 @@ if [ "$(hostname)" != "${IMS_SERVIDOR:-apps}" ] || [ "$(id -un)" != "${IMS_USUAR
 fi
 
 # Comparar los borradores con la plantilla revisada, sin mostrar sus secretos.
-imsHash=$(/usr/bin/python3 - <<'PY'
+imsHash=$(/usr/bin/python3 - "$imsApp" <<'PY'
 import hashlib,json,re,sys
 from pathlib import Path
-sys.path.insert(0, '/home/enicolalde/bryan/centro_mando_ims/enterprise/deploy')
+sys.path.insert(0, sys.argv[1] + '/enterprise/deploy')
 import preparar_piloto as p
 try:
-    carpeta=p.privado(p.APP.parent/'centro_mando_ims_datos', True)
+    carpeta=p.privado(p.DATOS, True)
     carpeta=p.privado(carpeta/'piloto', True)
     s=json.loads(p.privado(carpeta/'solicitud.json').read_text())
     p.exigir(s.get('version')==1 and bool(re.fullmatch('[a-f0-9]{64}',s.get('clave_mysql',''))), 'Solicitud incompatible.')

@@ -6,7 +6,7 @@ test "$(id -un)" = "${IMS_USUARIO:-enicolalde}"
 test "$#" -eq 1
 imsRepo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 imsRevision="$(git -C "$imsRepo" rev-parse HEAD)"
-imsDatos='/home/enicolalde/bryan/centro_mando_ims_datos'
+imsDatos="${IMS_DATOS:-/home/enicolalde/bryan/centro_mando_ims_datos}"
 test "$imsRepo" = "$imsDatos/preparaciones/$imsRevision/codigo"
 test -z "$(git -C "$imsRepo" status --porcelain)"
 cd "$imsRepo/enterprise"
