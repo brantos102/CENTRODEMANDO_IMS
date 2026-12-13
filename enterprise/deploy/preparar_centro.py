@@ -45,8 +45,8 @@ USUARIO_PREDETERMINADO = 'enicolalde'
 
 def exigir_servidor():
     """Compuerta para no ejecutar por error en otro servidor. Una instalacion
-    distinta declara el suyo con IMS_HOST e IMS_USUARIO."""
-    host = os.environ.get('IMS_HOST', HOST_PREDETERMINADO)
+    distinta declara el suyo con IMS_SERVIDOR e IMS_USUARIO."""
+    host = os.environ.get('IMS_SERVIDOR', HOST_PREDETERMINADO)
     usuario = os.environ.get('IMS_USUARIO', USUARIO_PREDETERMINADO)
     actual_host = socket.gethostname()
     actual_usuario = __import__('pwd').getpwuid(os.geteuid()).pw_name

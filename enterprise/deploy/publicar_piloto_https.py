@@ -18,8 +18,8 @@ from pathlib import Path
 import preparar_piloto as p
 from apache_piloto_root import ARCHIVOS, PROPIOS
 
-HOST = 'apps.flexnetuio.com'
-CERTIFICADO = Path('/etc/ssl/certs/apps.flexnetuio.com.crt')
+HOST = os.environ.get('IMS_DOMINIO', 'apps.flexnetuio.com')
+CERTIFICADO = Path(os.environ.get('IMS_CERT', '/etc/ssl/certs/' + HOST + '.crt'))
 SERVICIO = 'centro-mando-ims-ensayo.service'
 PROTEGIDOS = {80, 443, 8443, 8444, 3000, 3001, 3002, 8000, 8010, 8080, 3306}
 

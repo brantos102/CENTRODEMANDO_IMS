@@ -186,17 +186,17 @@ class InstalacionLimpiaTest(unittest.TestCase):
     def test_el_guardia_de_servidor_dice_que_esperaba_y_que_encontro(self):
         import os
         import socket
-        os.environ['IMS_HOST'] = socket.gethostname()
+        os.environ['IMS_SERVIDOR'] = socket.gethostname()
         os.environ['IMS_USUARIO'] = __import__('pwd').getpwuid(os.geteuid()).pw_name
         try:
             cm.exigir_servidor()
-            os.environ['IMS_HOST'] = 'otro-servidor'
+            os.environ['IMS_SERVIDOR'] = 'otro-servidor'
             with self.assertRaises(Exception) as e:
                 cm.exigir_servidor()
             self.assertIn('otro-servidor', str(e.exception))
             self.assertIn(socket.gethostname(), str(e.exception))
         finally:
-            os.environ.pop('IMS_HOST', None)
+            os.environ.pop('IMS_SERVIDOR', None)
             os.environ.pop('IMS_USUARIO', None)
 
     def test_sin_datos_crea_el_esquema_y_los_permisos_sin_exigir_el_zip(self):
@@ -304,3 +304,50 @@ class RutasInstalacionTest(unittest.TestCase):
             if '/home/enicolalde' in sin_tabla:
                 malos.append(f.name)
         self.assertEqual(malos, [], 'estos scripts fijan la ruta en vez de declararla')
+
+
+class VariablesInstalacionTest(unittest.TestCase):
+    """Las variables que declaran la instalacion no deben chocar con las que el
+    sistema ya usa para otra cosa."""
+
+    # Declaran DONDE y COMO se instala. Las lee el instalador, no la aplicacion.
+    DE_INSTALACION = ('IMS_SERVIDOR', 'IMS_USUARIO', 'IMS_APP', 'IMS_DATOS',
+                      'IMS_SEDES', 'IMS_ZONA', 'IMS_LOCALE',
+                      'IMS_DOMINIO', 'IMS_PUERTO_HTTPS', 'IMS_CERT', 'IMS_CERT_CLAVE')
+    # Las escribe el instalador en los .env y las lee la aplicacion al correr.
+    DE_LA_APLICACION = ('IMS_HOST', 'IMS_PORT', 'IMS_PUBLIC_URL', 'IMS_API_HABILITADA',
+                        'IMS_CENTRO_CLAVE', 'IMS_CENTRO_ADMIN_ID', 'IMS_CENTRO_HABILITADO',
+                        'IMS_ERP_HABILITADO', 'IMS_ERP_CREACION', 'IMS_ERP_REGISTRO_BASE64',
+                        'IMS_MIGRACION_OPERATIVA', 'IMS_SOLO_LECTURA')
+
+    def test_ningun_nombre_sirve_para_las_dos_cosas(self):
+        choque = set(self.DE_INSTALACION) & set(self.DE_LA_APLICACION)
+        self.assertEqual(choque, set(),
+                         'IMS_HOST ya significa la direccion donde escucha la app; '
+                         'el servidor se declara con IMS_SERVIDOR')
+
+    def test_las_de_instalacion_no_se_escriben_en_los_env_de_la_aplicacion(self):
+        """Si una variable de instalacion acabara en un .env, systemd se la
+        pasaria a la aplicacion y cambiaria su sentido."""
+        import re
+        sospechosas = []
+        for f in DEPLOY.glob('*.py'):
+            texto = f.read_text()
+            for linea in texto.splitlines():
+                if 'IMS_' not in linea or '=' not in linea:
+                    continue
+                # solo lineas que construyen contenido de un .env
+                if not re.search(r"IMS_[A-Z_]+=.*\\n", linea):
+                    continue
+                for v in self.DE_INSTALACION:
+                    if re.search(r"\b" + v + r"=", linea):
+                        sospechosas.append(f.name + ': ' + v)
+        self.assertEqual(sospechosas, [],
+                         'estas variables de instalacion terminarian en el entorno de la aplicacion')
+
+    def test_la_aplicacion_recibe_su_propia_direccion_sin_tocar(self):
+        """IMS_HOST=127.0.0.1 en migracion.env es la direccion de escucha y debe
+        conservarse literal, aunque el servidor se declare con IMS_SERVIDOR."""
+        texto = (DEPLOY / 'inicializar_ensayo.py').read_text()
+        self.assertIn('IMS_HOST=127.0.0.1', texto)
+        self.assertIn("os.environ.get('IMS_SERVIDOR'", texto)

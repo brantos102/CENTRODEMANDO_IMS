@@ -83,7 +83,9 @@ def preparar(app, admin=admin_mysql, verificar=verificar_conexion):
         f.write('MYSQL_HOST=127.0.0.1\nMYSQL_PORT=3306\nMYSQL_DATABASE=' + DATABASE +
                 '\nMYSQL_USER=' + USER + '\nMYSQL_PASSWORD=' + clave +
                 '\nIMS_MIGRACION_OPERATIVA=0\nIMS_API_HABILITADA=0\nIMS_HOST=127.0.0.1\n'
-                'IMS_PORT=3003\nIMS_PUBLIC_URL=https://apps.flexnetuio.com:8445\n')
+                'IMS_PORT=3003\nIMS_PUBLIC_URL=' + os.environ.get('IMS_PUBLIC_URL',
+                    'https://' + os.environ.get('IMS_DOMINIO', 'apps.flexnetuio.com') + ':' +
+                    os.environ.get('IMS_PUERTO_HTTPS', '8445')) + '\n')
     exigir(stat.S_IMODE(configuracion.stat().st_mode) == 0o600, 'Permisos del archivo privado incompatibles.')
 
     # Sin IF NOT EXISTS: una colisión detiene el lote en vez de adoptar una base
@@ -112,7 +114,7 @@ def preparar(app, admin=admin_mysql, verificar=verificar_conexion):
 
 def main():
     exigir(sys.argv[1:] == ['--crear-ensayo'], 'Uso: python3 enterprise/deploy/inicializar_ensayo.py --crear-ensayo')
-    host = os.environ.get('IMS_HOST', 'apps')
+    host = os.environ.get('IMS_SERVIDOR', 'apps')
     usuario = os.environ.get('IMS_USUARIO', 'enicolalde')
     exigir(platform.system() == 'Linux' and socket.gethostname() == host,
            'Ejecutar unicamente en el servidor Linux ' + host + '; aqui es ' + socket.gethostname() + '.')

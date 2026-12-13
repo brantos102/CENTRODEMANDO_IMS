@@ -19,7 +19,11 @@ DATOS = Path(os.environ.get('IMS_DATOS', str(APP.parent / 'centro_mando_ims_dato
 DATABASE = 'centromando_ims_ensayo'
 DB_USER = 'ims_cm_lector'
 ACCOUNT = "'ims_cm_lector'@'127.0.0.1'"
-URL = 'https://apps.flexnetuio.com:8445'
+DOMINIO = os.environ.get('IMS_DOMINIO', 'apps.flexnetuio.com')
+PUERTO_HTTPS = os.environ.get('IMS_PUERTO_HTTPS', '8445')
+CERT = os.environ.get('IMS_CERT', '/etc/ssl/certs/' + DOMINIO + '.crt')
+CERT_CLAVE = os.environ.get('IMS_CERT_CLAVE', '/etc/ssl/private/' + DOMINIO + '.key')
+URL = 'https://' + DOMINIO + ':' + PUERTO_HTTPS
 LECTURA = ('ims_op_actor', 'ims_op_cliente', 'ims_op_inventario', 'ims_op_permiso',
            'ims_op_linea', 'ims_op_detalle_linea', 'ims_auth_usuario')
 PRIVILEGIOS = {t: {'SELECT'} for t in LECTURA}
@@ -151,10 +155,10 @@ WantedBy=multi-user.target
 Listen 8445 https
 ''',
         'centro-mando-ims-ensayo-ssl.conf': '''<VirtualHost *:8445>
-    ServerName apps.flexnetuio.com
+    ServerName {DOMINIO}
     SSLEngine on
-    SSLCertificateFile /etc/ssl/certs/apps.flexnetuio.com.crt
-    SSLCertificateKeyFile /etc/ssl/private/apps.flexnetuio.com.key
+    SSLCertificateFile {CERT}
+    SSLCertificateKeyFile {CERT_CLAVE}
     SSLProtocol -all +TLSv1.2 +TLSv1.3
     ProxyRequests Off
     ProxyPreserveHost On
