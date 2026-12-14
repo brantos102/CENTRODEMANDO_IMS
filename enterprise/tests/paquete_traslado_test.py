@@ -38,6 +38,13 @@ class PaqueteTest(unittest.TestCase):
         self.lista.write_text(json.dumps(self.manifest))
         self.zip = self.root / 'paquete.zip'
         self.dest = self.root / 'recibido'
+        # El ZIP y su extracción son reales. Solo simulamos la capacidad
+        # para que un /tmp pequeño no cambie qué validación se prueba.
+        capacidad = patch.object(m.shutil, 'disk_usage')
+        self.disco = capacidad.start()
+        self.addCleanup(capacidad.stop)
+        self.minimo = sum(map(len, self.payload.values())) + 1024**3
+        self.disco.return_value.free = self.minimo
 
     def tearDown(self):
         self.temp.cleanup()
@@ -64,6 +71,7 @@ class PaqueteTest(unittest.TestCase):
         with zipfile.ZipFile(self.zip) as z:
             self.assertNotIn('ruta_local', z.read('paquete.json').decode())
         out = self.recibir()
+        self.disco.assert_called_once_with(self.dest.parent)
         self.assertFalse(out['datos_importados'])
         self.assertTrue(out['validacion_semantica_pendiente'])
         for name, body in self.payload.items():
@@ -82,7 +90,7 @@ class PaqueteTest(unittest.TestCase):
     def test_contenido_alterado_falla_aunque_se_recalcule_hash_del_zip_y_limpia_solo_su_salida(self):
         m.empaquetar(self.lista, self.zip)
         f = self.alterar(replace=('plan/catalogo.jsonl', b'otra cuenta xxxx\n'))
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'Integridad de archivo incompatible'):
             self.recibir(f)
         self.assertFalse(self.dest.exists())
         self.assertTrue(self.zip.is_file())
@@ -127,11 +135,12 @@ class PaqueteTest(unittest.TestCase):
 
     def test_falta_de_espacio_o_archivo_configurado_ajeno_detienen_la_operacion(self):
         m.empaquetar(self.lista, self.zip)
-        with patch.object(m.shutil, 'disk_usage') as disk:
-            disk.return_value.free = 0
-            with self.assertRaises(ValueError):
-                self.recibir()
-        self.assertFalse(self.dest.exists())
+        for libre in (0, self.minimo - 1):
+            with self.subTest(libre=libre):
+                self.disco.return_value.free = libre
+                with self.assertRaisesRegex(ValueError, 'Espacio libre insuficiente'):
+                    self.recibir()
+                self.assertFalse(self.dest.exists())
         self.zip.unlink()
         self.manifest['archivos'][0]['nombre'] = 'config/migracion.env'
         self.lista.write_text(json.dumps(self.manifest))
