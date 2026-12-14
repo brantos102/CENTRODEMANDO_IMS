@@ -16,10 +16,12 @@ export function validarPoliticaUI(s){
 export async function leerPoliticaUI(c){const [[r]]=await c.execute('SELECT version,datos FROM ims_cm_politica_ui WHERE id=1');return {version:String(r?.version||0),politica:validarPoliticaUI(r?(typeof r.datos==='string'?JSON.parse(r.datos):r.datos):{})};}
 export function modulosEfectivos(politica,rol,actor){const out=Object.fromEntries(MODULOS_UI.map(k=>[k,true]));if(rol==='ADMIN')return out;Object.assign(out,politica.roles[rol]||{});for(const g of politica.grupos)if(g.miembros.includes(actor))for(const [k,v]of Object.entries(g.modulos))if(v===false)out[k]=false;Object.assign(out,politica.usuarios[actor]||{});return out;}
 export function moduloRuta(path,method){
+ if(path==='/api/operacion/nota')return 'conteo';
  if(path.startsWith('/api/conteos'))return 'conteo';
  if(/^\/api\/erp\//.test(path))return 'stock';
  if(/^\/api\/operacion(?:\/|$)/.test(path)){if(/\/(serie(?:\/consultar)?|series)$/.test(path))return 'series';if(/\/(hallazgo|hallazgos)$/.test(path))return 'adicionales';if(path.endsWith('/analisis'))return 'analitica';if(path.endsWith('/avance'))return null;if(path==='/api/operacion'||/^\/api\/operacion\/inventarios\/[a-f0-9-]+$/.test(path))return null;return 'gestion';}
  const r=path.replace('/api/centro/','');if(r==='responsable'||r==='observacion-inventario')return 'gestion';if(r==='perfil'||r==='clave'||r==='contexto'||r==='politica-ui')return null;
+ if(['avisos','solicitud','atender'].includes(r))return 'notificaciones';if(r==='tomar')return 'conteo';
  if(r==='documentos-inventario')return 'reportes';if(/^inventarios\/[^/]+\/(excel|csv|pdf)$/.test(r)||r.startsWith('clientes/'))return 'reportes';
  if(r==='inventarios'||r==='carpeta'||r==='drive/carpetas')return 'crear';if(r.startsWith('usuario'))return 'usuarios';if(r==='trazabilidad-inventario')return 'conteo';if(r==='consolidado-mysql')return 'analitica';if(r==='agenda-diagnostico')return 'notificaciones';if(r==='analitica')return 'analitica';if(r.startsWith('catalogos')||r==='layout')return 'ubicaciones';if(r==='mapa-inventario')return 'mapa';if(r==='recordatorio-destinatarios')return 'notificaciones';if(['dashboard','eventos'].includes(r))return 'centro';return null;
 }

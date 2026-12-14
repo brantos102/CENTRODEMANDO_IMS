@@ -2,9 +2,9 @@ import {politicaConteo} from '../mysql/politica-conteo.mjs';
 import {exigir,uuid} from './dominio.mjs';
 export const columnasConsolidado=['FECHA INICIO','FECHA FINAL','ID','N de línea','CLIENTE','ABC','PRODUCTO','DESCRIPCIÓN DEL PRODUCTO','SERIE','LOTE','N DESPACHO','N PARTIDA','CAT_LOG','EST_MER','POSICIÓN','UNI','DEPOT','CONTEO FISICO','DESFASE','RESULTADO UNIDADES','RESULTADO SERIES','CONTEO No. 1','CONTEO No. 2','CONTEO FINAL','AJUSTE','MOTIVO','JUSTIFICACION','OBSERVACION','NUEVA POSICION','ACTUALIZACION DEPOT'];
 export async function leerConsolidado(c,pf,q={},contexto=null){
- if(!contexto)exigir(pf.permisos.analitica&&['ADMIN','COORDINADOR'].includes(pf.rol)&&pf.sedes.length,'SIN_PERMISO','El consolidado requiere administración o coordinación de la sede.');
+ if(!contexto)exigir(pf.permisos.analitica&&['ADMIN','COORDINADOR','LIDER','AUDITOR'].includes(pf.rol)&&pf.sedes.length,'SIN_PERMISO','No tienes acceso al consolidado de esta sede.');
  else{
-  uuid(contexto.inventario);exigir(pf.sedes.length&&['ADMIN','COORDINADOR','LIDER','OPERARIO'].includes(pf.rol),'SIN_PERMISO','Perfil no autorizado.');
+  uuid(contexto.inventario);exigir(pf.sedes.length&&['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'].includes(pf.rol),'SIN_PERMISO','Perfil no autorizado.');
   const [[inv]]=await c.execute('SELECT i.sede,n.mostrar_depot FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.id=?',[contexto.inventario]);
   const [roles]=await c.execute('SELECT z.rol FROM ims_nat_perfil z JOIN ims_op_permiso p ON p.inventario_id=z.inventario_id AND p.cliente_id=z.cliente_id AND p.actor_id=z.actor_id WHERE z.inventario_id=? AND z.actor_id=?',[contexto.inventario,contexto.actorId]);
   exigir(inv&&pf.sedes.includes(inv.sede)&&roles.length,'SIN_PERMISO','Inventario no autorizado.');

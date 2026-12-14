@@ -1,3 +1,4 @@
+import {permiteEscritura} from '../centro/dominio.mjs';
 import {diagnosticarAgenda} from '../centro/agenda-diagnostico.mjs';
 import {consultarCarpetasDrive,crearCarpetaDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
 import {exportarCliente} from '../centro/exportar-cliente.mjs';
@@ -150,7 +151,9 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
       if(centroHabilitado&&!url.pathname.startsWith('/api/centro/')&&url.pathname!=='/api/sesion/cerrar'){
         const perfil=await consultarCentro(pool,principal,'perfil');
         if(perfil.perfil.cambiar_clave)throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
-        principal.sedes=perfil.perfil.sedes;const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
+        principal.sedes=perfil.perfil.sedes;principal.consulta=perfil.perfil.permisos.soloConsulta;
+        if(req.method==='POST'&&!permiteEscritura(perfil.perfil.rol,url.pathname))throw new ErrorAuth('SIN_PERMISO','Tu perfil no permite esta operación.',403);
+        const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
       }
       if(req.method==='POST'){
         if(!tokensIguales(req.headers['x-ims-csrf'],principal.csrf))throw new ErrorAuth('CSRF_INVALIDO','Vuelve a consultar la sesión.',403);
@@ -170,6 +173,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(!centroHabilitado)throw new ErrorAuth('NO_CONFIGURADO','El Centro de Mando aún no está preparado.',503);
         const ruta=url.pathname.slice('/api/centro/'.length);
         const perfil=await consultarCentro(pool,principal,'perfil');
+        if(req.method==='POST'&&!permiteEscritura(perfil.perfil.rol,url.pathname))throw new ErrorAuth('SIN_PERMISO','Tu perfil no permite esta operación.',403);
         if(perfil.perfil.cambiar_clave&&!['perfil','clave'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
         if(req.method==='POST'&&ruta==='drive/carpetas')return json(res,200,await crearCarpetaDrive(pool,principal,claveCentro,await leerJson(req),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
@@ -228,7 +232,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           const r=await reporteInventario(pool,principal,reporte[1],reporte[2]);res.writeHead(200,{'Content-Type':r.tipo,'Content-Disposition':'attachment; filename="'+r.nombre+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(r.contenido);
         }
         if(req.method==='POST'&&ruta==='google/sede-archivo')return json(res,200,await definirSedeArchivoGoogle(pool,principal,claveCentro,await leerJson(req)));
-        if(req.method==='GET'&&['trazabilidad-inventario','consolidado-mysql','conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
+        if(req.method==='GET'&&['avisos','trazabilidad-inventario','consolidado-mysql','conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
           const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja','columna','cursor','corte','estado_inventario','origen','columnas','novedades','ordenar','direccion','historico']);return json(res,200,await consultarCentro(pool,principal,ruta,q));
         }
         if(req.method==='POST'&&ruta==='inventarios'){
@@ -237,7 +241,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         }
         if(req.method==='POST'&&ruta==='consolidar')return json(res,200,await consolidarCentro(pool,principal,await leerJson(req)));
         if(req.method==='POST'&&ruta==='codigos/previsualizar')return json(res,200,await previsualizarCodigos(pool,principal,await leerJson(req,4*1024*1024)));
-        if(req.method==='POST'&&['observacion-inventario','responsable','evento','accion','vincular','carpeta','archivar','perfil','clave','usuario','usuario-estado','usuario-clave','usuario-rol','codigos'].includes(ruta))return json(res,200,await mutarCentro({pool,principal,claveCentro,tipo:ruta,solicitud:await leerJson(req,ruta==='codigos'?4*1024*1024:undefined)}));
+        if(req.method==='POST'&&['solicitud','atender','tomar','observacion-inventario','responsable','evento','accion','vincular','carpeta','archivar','perfil','clave','usuario','usuario-estado','usuario-clave','usuario-rol','codigos'].includes(ruta))return json(res,200,await mutarCentro({pool,principal,claveCentro,tipo:ruta,solicitud:await leerJson(req,ruta==='codigos'?4*1024*1024:undefined)}));
         return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
       }
       if(url.pathname.startsWith('/api/erp/')){
@@ -327,7 +331,11 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
       }
       if(req.method==='GET'&&url.pathname==='/api/inventarios')return json(res,200,await listarInventarios(pool,principal,opciones(url,['buscar','sede','cliente'])));
       const m=/^\/api\/inventarios\/([a-f0-9-]+)\/lineas$/.exec(url.pathname);
-      if(req.method==='GET'&&m)return json(res,200,await listarLineas(pool,principal,m[1],opciones(url,['buscar','posicion','cliente','sku','captura','resultado','agrupar','planilla','columnas']),{operacionNativa}));
+      if(req.method==='GET'&&m){
+       const listado=await listarLineas(pool,principal,m[1],opciones(url,['buscar','posicion','cliente','sku','captura','resultado','agrupar','planilla','columnas']),{operacionNativa});
+       if(principal.consulta)for(const l of listado.datos)l.puede_contar=false;
+       return json(res,200,listado);
+      }
       return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
     }catch(e){
       if(e.status===413)res.setHeader('Connection','close');

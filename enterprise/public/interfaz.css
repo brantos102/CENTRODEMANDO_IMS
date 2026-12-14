@@ -98,3 +98,16 @@ body.operacion-nativa:not(.ims-terminal) #op-visibilidad{display:none}
  .suite-ims #detalle #captura-tabla thead th:not([hidden]){display:block;flex:0 0 155px;position:static}
  .suite-ims #detalle #captura-tabla thead :is(input,select,button){width:100%;min-height:44px;font-size:16px;box-sizing:border-box}
 }
+
+.ims-bandeja{width:min(540px,94vw);max-height:84dvh;padding:0 18px 20px;border:1px solid #7898c5;border-radius:16px;color:inherit;background:var(--panel,#fff);overflow:auto;overflow-wrap:anywhere}
+.ims-bandeja::backdrop{background:#08193780}
+.ims-bandeja-barra,.ims-bandeja form,.ims-aviso-fila{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.ims-bandeja-barra{position:sticky;top:0;background:inherit;padding:12px 0;z-index:1}
+.ims-bandeja h2,.ims-bandeja p{margin:5px 0;flex:1 1 160px}
+.ims-bandeja h3,.ims-bandeja textarea{flex-basis:100%;margin:14px 0 4px}
+.ims-aviso-fila{border-bottom:1px solid #809cc34a;padding:6px 0}
+.ims-bandeja button{min-height:36px}
+.ims-bandeja .error{color:#c93743;font-weight:bold}
+body:not(.claro) .ims-bandeja{background:#132339;color:#edf4ff}
+body.claro .ims-bandeja{background:white;color:#183459}
+body[data-rol-interfaz=COORDINADOR] :is(#ims-scan-form,#ims-guardar-masivo,#ims-camara-rapida,#op-estado,#op-asignar,#op-cuentas,#op-ajustar),body[data-rol-interfaz=AUDITOR] :is(#ims-scan-form,#ims-guardar-masivo,#ims-camara-rapida,#op-estado,#op-asignar,#op-cuentas,#op-ajustar){display:none!important}

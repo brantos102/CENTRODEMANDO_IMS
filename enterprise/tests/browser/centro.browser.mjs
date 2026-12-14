@@ -697,3 +697,21 @@ test('anular desde análisis vuelve a mostrar la línea pendiente sin recargar',
  const [[x]]=await pool.execute('SELECT COUNT(*) n FROM ims_op_linea WHERE inventario_id=? AND conteo_1 IS NULL',[r.inventarioId]);
  assert.ok(Number(x.n)>0);
 });
+
+test('avisos globales permiten solicitar desde conteo y atender desde el Centro',async t=>{
+ const f=await fixture(t),p=f.page;
+ await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO',rol_wms='OPERADOR' WHERE actor_id=?",[f.actor]);
+ await p.goto(ERP_ORIGIN+'/ims');
+ const abrir=async()=>{await p.locator('button:visible').filter({hasText:/^Avisos( · \d+)?$/}).first().click({timeout:12000});return p.locator('.ims-bandeja[open]');};
+ let d=await abrir();
+ await d.locator('textarea').fill('Solicito conteo cíclico SG');
+ await d.getByText('Enviar solicitud').click();
+ await d.getByText(/Solicito conteo cíclico SG · Pendiente/).waitFor({timeout:8000});
+ assert.equal(await d.getByText('Marcar atendida').count(),0);
+ await pool.execute("UPDATE ims_cm_perfil SET rol='LIDER',rol_wms='ADMIN' WHERE actor_id=?",[f.actor]);
+ await p.goto(ERP_ORIGIN+'/centro');
+ await p.locator('#contenido').waitFor();
+ d=await abrir();
+ await d.locator('.ims-aviso-fila').filter({hasText:'Solicito conteo cíclico SG'}).getByText('Marcar atendida').click({timeout:10000});
+ await d.getByText(/Solicito conteo cíclico SG · Atendida/).waitFor({timeout:8000});
+});

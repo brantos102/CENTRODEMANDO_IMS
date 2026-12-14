@@ -57,7 +57,7 @@ export async function consolidarCentro(pool,p,s){
  uuid(s.operacionId);return transaccionOperativa(pool,p,async c=>{
  // La consolidación conserva la autorización con bloqueo compartido: las
  // consultas del administrador deben seguir disponibles durante el cálculo.
- const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN','SIN_PERMISO','La consolidación corresponde al administrador.');const d=hash({tipo:'consolidar',publicar:s.publicar===true});
+ const pf=await perfilCentro(c,p);exigir(pf.permisos.consolidar&&(!s.publicar||pf.rol==='ADMIN'),'SIN_PERMISO','Los líderes pueden consolidar. Solo administración publica los KPI.');const d=hash({tipo:'consolidar',publicar:s.publicar===true});
  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===d,'OPERACION_REUTILIZADA','La operación corresponde a otra solicitud.');return {...parse(prev.resultado),repetida:true};}
  const [invs]=pf.sedes.length?await c.execute('SELECT id,estado FROM ims_op_inventario WHERE sede IN ('+pf.sedes.map(()=>'?').join(',')+') ORDER BY id',pf.sedes):[[]],incidencias=[],resultados=[];
  for(const i of invs){if(i.estado!=='ENTREGADO')continue;

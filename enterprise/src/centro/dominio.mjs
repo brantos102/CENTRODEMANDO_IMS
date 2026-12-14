@@ -4,9 +4,23 @@ export function exigir(v,c='SOLICITUD_INVALIDA',m='Revisa los datos enviados.'){
 export const hash=x=>createHash('sha256').update(JSON.stringify(ordenar(x))).digest('hex');
 function ordenar(x){return Array.isArray(x)?x.map(ordenar):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordenar(x[k])])):x;}
 export const normal=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
-export const RANGO={ADMIN:4,COORDINADOR:3,LIDER:2,OPERARIO:1,AUDITOR:1};
-export function permisos(rol){return {carpetas:['ADMIN','COORDINADOR','LIDER','OPERARIO'].includes(rol),planillas:['ADMIN','COORDINADOR','LIDER','OPERARIO'].includes(rol),administrar:rol==='ADMIN',crear:['ADMIN','COORDINADOR','LIDER'].includes(rol),exportar:['ADMIN','COORDINADOR'].includes(rol),usuarios:['ADMIN','COORDINADOR','LIDER'].includes(rol),analitica:['ADMIN','COORDINADOR','LIDER'].includes(rol),recordatorios:['ADMIN','COORDINADOR'].includes(rol)};}
-export function puedeCrearRol(rol,nuevo){return !!RANGO[nuevo]&&(rol==='ADMIN'||RANGO[rol]>RANGO[nuevo]);}
+export const RANGO={ADMIN:4,LIDER:3,COORDINADOR:2,OPERARIO:1,AUDITOR:1};
+export function permisos(rol){
+ const gestionar=['ADMIN','LIDER'].includes(rol),auditar=['COORDINADOR','AUDITOR'].includes(rol);
+ return {administrar:rol==='ADMIN',crear:gestionar,usuarios:gestionar,carpetas:gestionar,planillas:gestionar,
+  exportar:gestionar||rol==='COORDINADOR',analitica:gestionar||rol==='COORDINADOR',recordatorios:gestionar,consolidar:gestionar,
+  contar:gestionar||rol==='OPERARIO',solicitar:rol==='OPERARIO',soloConsulta:auditar};
+}
+export function puedeCrearRol(rol,nuevo){
+ return Object.hasOwn(RANGO,nuevo)&&(rol==='ADMIN'||rol==='LIDER'&&['OPERARIO','AUDITOR'].includes(nuevo));
+}
+export function permiteEscritura(rol,ruta){
+ if(rol==='ADMIN')return true;
+ if(['/api/centro/perfil','/api/centro/clave','/api/centro/presencia','/api/operacion/serie/consultar'].includes(ruta))return true;
+ if(rol==='LIDER')return !['/api/operacion/usuario','/api/centro/usuario-rol','/api/centro/usuario-estado','/api/centro/usuario-clave'].includes(ruta);
+ return rol==='OPERARIO'&&['/api/conteos','/api/conteos/grupo','/api/operacion/nota','/api/operacion/serie','/api/operacion/hallazgo',
+  '/api/centro/accion','/api/centro/evidencias','/api/centro/solicitud','/api/centro/tomar'].includes(ruta);
+}
 export function texto(x,max=255,requerido=false){exigir(typeof x==='string'&&[...x].length<=max&&(!requerido||!!x.trim()));return x.trim();}
 export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x));return x;}
 export function fecha(x){exigir(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>='1900-01-01'&&x<='2199-12-31'&&!isNaN(Date.parse(x+'T12:00:00Z'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x);return x;}
@@ -18,11 +32,12 @@ export function evento(s){
  exigir(['UIO','GYE'].includes(r.sede)&&Number.isInteger(r.duracion)&&r.duracion>=1&&r.duracion<=3660&&['Baja','Media','Alta','Urgente'].includes(r.prioridad));exigir(!r.fecha_fin||r.fecha_fin>=r.fecha_inicio);return r;
 }
 export function transicion(e,accion,p,actorId){
- const propio=e.responsable_id===actorId,perm=permisos(p.rol);
+ const perm=permisos(p.rol);
  exigir(p.sedes.includes(e.sede),'SIN_PERMISO','Sede no autorizada.');
- if(accion==='eliminar'){exigir(p.rol==='ADMIN'||propio||(!e.responsable_id&&perm.crear),'SIN_PERMISO','Solo el responsable o administrador puede eliminar este evento.');return {eliminado:1};}
+ exigir(perm.crear||p.rol==='OPERARIO'&&accion==='apoyar','SIN_PERMISO','Tu perfil no puede cambiar la tarea.');
+ if(accion==='eliminar'){exigir(perm.crear,'SIN_PERMISO','Solo líderes y administración pueden eliminar eventos.');return {eliminado:1};}
  if(accion==='apoyar'){exigir(e.estado!=='Entregado','INVENTARIO_NO_EDITABLE','El evento ya se entregó.');return {};}
- exigir(p.rol==='ADMIN'||propio||(!e.responsable_id&&perm.crear),'SIN_PERMISO','Esta acción corresponde al responsable de la tarea.');
+ exigir(perm.crear,'SIN_PERMISO','Esta acción corresponde al responsable de la tarea.');
  exigir(e.estado!=='Entregado','INVENTARIO_NO_EDITABLE','El evento ya se entregó.');
  if(accion==='iniciar'||accion==='reanudar')return {estado:'En curso',responsable_id:e.responsable_id||actorId};
  if(accion==='pausar'){exigir(e.estado==='En curso','INVENTARIO_NO_EDITABLE','Solo puedes pausar una tarea en curso.');return {estado:'Pausado'};}

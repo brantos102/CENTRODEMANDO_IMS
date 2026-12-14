@@ -66,7 +66,7 @@ export async function crearCarpetaDrive(pool,p,clave,s,{cliente=clienteCarpetasD
  const espejo=await transaccionOperativa(pool,p,async c=>{await autorizar(c);const espejo=await replicarRutaDrive(c,nueva);await c.execute("INSERT IGNORE INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,'drive-carpeta-confirmada',?,?,'null',?)",[p.actorId,uuidEstable('cm-drive-confirmacion',[s.operacionId]),digest,JSON.stringify({...reserva,estado:'CONFIRMADO',...espejo}),JSON.stringify(nueva)]);return espejo;});
  let permisosGoogle;
  try{
-  const [usuarios]=await pool.execute(`SELECT DISTINCT u.correo FROM ims_auth_usuario u JOIN ims_op_actor a ON a.id=u.actor_id AND a.activo=1 JOIN ims_cm_perfil cp ON cp.actor_id=u.actor_id JOIN ims_cm_acceso ac ON ac.actor_id=u.actor_id AND ac.sede=? WHERE cp.rol IN ('ADMIN','COORDINADOR','LIDER','OPERARIO')`,[s.sede]);
+  const [usuarios]=await pool.execute(`SELECT DISTINCT u.correo FROM ims_auth_usuario u JOIN ims_op_actor a ON a.id=u.actor_id AND a.activo=1 JOIN ims_cm_perfil cp ON cp.actor_id=u.actor_id JOIN ims_cm_acceso ac ON ac.actor_id=u.actor_id AND ac.sede=? WHERE cp.rol IN ('ADMIN','LIDER')`,[s.sede]);
   exigir(typeof api.compartir==='function','GOOGLE_PERMISOS_PENDIENTES');permisosGoogle=await api.compartir(f.id,usuarios);
  }catch(e){permisosGoogle={pendiente:true,codigo:e.codigo||'GOOGLE_PERMISOS_PENDIENTES',mensaje:'Carpeta creada en Drive e IMS; faltan permisos de editor por confirmar. No crees otra carpeta.'};}
  return {permisosGoogle,carpeta:{...nueva,seleccion:nueva.puedeCrear?cifrar({...nueva,formato:'ims-destino-drive-v1',actorId:p.actorId,cuenta:cfg.cuenta,expira:Date.now()+3600000},clave):null},...espejo,estado:'CONFIRMADO',drive:true,servidor:true};

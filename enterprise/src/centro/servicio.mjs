@@ -20,7 +20,7 @@ export async function perfilCentro(c,p,bloquear=false){
  exigir(r,'SIN_PERMISO','Tu cuenta aún no tiene un perfil del Centro de Mando.');
  if(p.autenticacion==='GOOGLE')r.cambiar_clave=0;
  const [as]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=?',[p.actorId]);
- const {politica,version}=await leerPoliticaUI(c),modulos=modulosEfectivos(politica,r.rol,p.actorId),per=permisos(r.rol);for(const [k,m]of Object.entries({carpetas:'crear',planillas:'reportes',crear:'crear',usuarios:'usuarios',analitica:'analitica',exportar:'reportes',recordatorios:'notificaciones'}))per[k]=per[k]&&modulos[m];return {...r,sedes:as.map(x=>x.sede),permisos:per,modulos,politicaVersion:version};
+ const {politica,version}=await leerPoliticaUI(c),modulos=modulosEfectivos(politica,r.rol,p.actorId),per=permisos(r.rol);for(const [k,m]of Object.entries({consolidar:'reportes',contar:'conteo',solicitar:'notificaciones',carpetas:'crear',planillas:'reportes',crear:'crear',usuarios:'usuarios',analitica:'analitica',exportar:'reportes',recordatorios:'notificaciones'}))per[k]=per[k]&&modulos[m];return {...r,sedes:as.map(x=>x.sede),permisos:per,modulos,politicaVersion:version};
 }
 const marcador=a=>a.map(()=>'?').join(',');
 async function cargarEventos(c,pf){
@@ -37,6 +37,23 @@ async function personas(c,pf){
 export async function consultarCentro(pool,p,recurso,query={}){
  return transaccionOperativa(pool,p,async c=>{
  let pf=await perfilCentro(c,p);if(['dashboard','eventos','analitica'].includes(recurso)&&query.sede){exigir(pf.sedes.includes(query.sede),'SIN_PERMISO','Sede no autorizada.');pf={...pf,sedes:[query.sede]};}
+ if(recurso==='avisos'){
+  exigir(pf.modulos.notificaciones!==false,'SIN_PERMISO','Notificaciones deshabilitadas.');
+  const [trabajos]=await c.execute('SELECT id,tipo,estado,progreso,actualizado_en FROM ims_cm_trabajo WHERE actor_id=? ORDER BY actualizado_en DESC LIMIT 12',[p.actorId]);
+  const [solicitudes]=await c.execute(`SELECT a.operacion_id id,a.resultado,u.nombre,a.creado_en,
+   EXISTS(SELECT 1 FROM ims_cm_auditoria x WHERE x.tipo='atender' AND JSON_UNQUOTE(JSON_EXTRACT(x.resultado,'$.solicitudId'))=a.operacion_id AND JSON_UNQUOTE(JSON_EXTRACT(x.resultado,'$.autor'))=a.actor_id) atendida
+   FROM ims_cm_auditoria a JOIN ims_auth_usuario u ON u.actor_id=a.actor_id
+   JOIN ims_cm_acceso ac ON ac.actor_id=? AND ac.sede=JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.sede'))
+   WHERE a.tipo='solicitud' AND (a.actor_id=? OR ?=1) ORDER BY atendida,a.creado_en DESC LIMIT 50`,[p.actorId,p.actorId,Number(pf.permisos.crear)]);
+  const [tareas]=await c.execute(`SELECT e.id,e.sede,e.titulo,e.estado,e.fecha_inicio FROM ims_cm_evento e JOIN ims_cm_acceso a ON a.actor_id=? AND a.sede=e.sede
+   WHERE e.eliminado=0 AND e.estado<>'Entregado' AND (e.responsable_id=? OR EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.actor_id=? AND q.evento_id=e.id AND q.estado='ACTIVO')) ORDER BY e.fecha_inicio LIMIT 20`,[p.actorId,p.actorId,p.actorId]);
+  const [disponibles]=pf.permisos.solicitar&&pf.permisos.contar&&pf.rol_wms!=='AUDITOR'?await c.execute(`SELECT DISTINCT i.id,i.codigo_operativo,i.sede,
+    EXISTS(SELECT 1 FROM ims_cm_auditoria t WHERE t.tipo='tomar' AND t.actor_id=a.actor_id AND JSON_UNQUOTE(JSON_EXTRACT(t.resultado,'$.inventarioId'))=i.id) tomado FROM ims_op_inventario i
+   JOIN ims_cm_acceso a ON a.actor_id=? AND a.sede=i.sede JOIN ims_nat_inventario n ON n.inventario_id=i.id AND n.borrador=0
+   JOIN ims_op_permiso pe ON pe.actor_id=a.actor_id AND pe.inventario_id=i.id AND pe.puede_contar=1
+   WHERE i.estado='EN_PROCESO' ORDER BY i.codigo_operativo DESC LIMIT 100`,[p.actorId]):[[]];
+  return {trabajos,tareas,disponibles,solicitudes:solicitudes.map(({resultado,...x})=>({...x,...parse(resultado)}))};
+ }
  if(recurso==='auditoria-inventarios')return auditoriaInventarios(c,p,pf);
  if(recurso==='conteos-google-estado'){
   const id=uuid(query.inventario),[[i]]=await c.execute('SELECT i.sede FROM ims_op_inventario i WHERE i.id=? AND EXISTS(SELECT 1 FROM ims_op_permiso p WHERE p.inventario_id=i.id AND p.actor_id=?)',[id,p.actorId]);exigir(i&&pf.sedes.includes(i.sede),'SIN_PERMISO','Inventario no autorizado.');
@@ -78,7 +95,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre');
   const [carpetas]=pf.sedes.length?await c.execute(`SELECT * FROM ims_cm_carpeta WHERE sede IN (${marcador(pf.sedes)}) ORDER BY nombre`,pf.sedes):[[]];
   const [fuentes]=await c.execute('SELECT clave,filas,metadatos,importado_en FROM ims_cm_fuente ORDER BY importado_en,clave');
-  return {perfil:pf,clientes,carpetas,personas:await personas(c,pf),fuentes:fuentes.map(x=>({...x,metadatos:parse(x.metadatos)})),hoy:diaEcuador()};
+  return {perfil:pf,clientes,carpetas,personas:pf.rol==='OPERARIO'?[]:await personas(c,pf),fuentes:fuentes.map(x=>({...x,metadatos:parse(x.metadatos)})),hoy:diaEcuador()};
  }
  if(recurso==='inventario'){
   const id=uuid(query.inventario),[[i]]=await c.execute('SELECT DISTINCT i.id,i.sede,i.codigo_operativo,i.estado FROM ims_op_inventario i JOIN ims_op_permiso a ON a.inventario_id=i.id AND a.actor_id=? WHERE i.id=?',[p.actorId,id]);exigir(i&&pf.sedes.includes(i.sede),'SIN_PERMISO','Inventario no autorizado.');return {inventario:i};
@@ -93,6 +110,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [[lecturaAgenda]]=await c.execute("SELECT resultado,actualizado_en FROM ims_cm_trabajo WHERE tipo='GOOGLE_ESTADOS' AND estado='COMPLETO' AND JSON_CONTAINS(resultado, '\"UIO\"', '$.sedesConsultadas') ORDER BY creado_en DESC LIMIT 1");
   const agendaGoogle=(parse(lecturaAgenda?.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede));
   es=conciliarAgenda(es,agendaGoogle);
+  if(pf.rol==='OPERARIO')es=es.filter(e=>e.responsable_id===p.actorId||e.equipo?.some(q=>q.actor_id===p.actorId&&q.estado!=='EXCLUIDO'));
   if(recurso==='eventos')return {eventos:query.desde?calendario(es,query.desde,query.hasta):es};
   if(recurso==='analitica'){
    exigir(pf.permisos.analitica,'SIN_PERMISO','Tu rol no consulta la analítica del equipo.');
@@ -142,7 +160,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
   const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
   const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panel.map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panel.filter(x=>pf.rol!=='OPERARIO'||x.inventarios?.some(i=>es.some(e=>e.inventarios?.some(y=>y.inventario_id===i.id)))).map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');
@@ -179,7 +197,7 @@ async function asignarEquipo(c,id,actor,papel){
 export async function permisosEquipo(c,id){
  const [es]=await c.execute(`SELECT q.actor_id,q.papel,v.inventario_id,ic.cliente_id FROM ims_cm_equipo q JOIN ims_cm_vinculo v ON v.evento_id=q.evento_id JOIN ims_nat_inventario n ON n.inventario_id=v.inventario_id JOIN ims_op_inventario_cliente ic ON ic.inventario_id=v.inventario_id WHERE q.evento_id=? AND q.estado='ACTIVO'`,[id]);
  for(const q of es){
-  const [[pf]]=await c.execute('SELECT rol,rol_wms FROM ims_cm_perfil WHERE actor_id=?',[q.actor_id]);const rol=pf?.rol_wms==='AUDITOR'?'AUDITOR':q.papel==='RESPONSABLE'?'SUPERVISOR':'OPERADOR';
+  const [[pf]]=await c.execute('SELECT rol,rol_wms FROM ims_cm_perfil WHERE actor_id=?',[q.actor_id]);const rol=!pf||['COORDINADOR','AUDITOR'].includes(pf.rol)||pf.rol_wms==='AUDITOR'?'AUDITOR':q.papel==='RESPONSABLE'&&pf.rol!=='OPERARIO'?'SUPERVISOR':'OPERADOR';
   // Nunca revoca ni reduce una autorización existente al vincular un evento.
   await c.execute('INSERT INTO ims_op_permiso(actor_id,inventario_id,cliente_id,puede_contar) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE puede_contar=GREATEST(puede_contar,VALUES(puede_contar))',[q.actor_id,q.inventario_id,q.cliente_id,rol==='AUDITOR'?0:1]);
   await c.execute("INSERT INTO ims_nat_perfil(actor_id,inventario_id,cliente_id,rol) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE rol=CASE WHEN rol='SUPERVISOR' OR VALUES(rol)='SUPERVISOR' THEN 'SUPERVISOR' WHEN rol='OPERADOR' OR VALUES(rol)='OPERADOR' THEN 'OPERADOR' ELSE VALUES(rol) END",[q.actor_id,q.inventario_id,q.cliente_id,rol]);
@@ -198,7 +216,29 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    return {...r,repetida:true};
   }
   let resultado={},antes=null,despues=null;
-  if(tipo==='politica-ui'){
+  exigir(!pf.permisos.soloConsulta||['perfil','clave'].includes(tipo),'SIN_PERMISO','Perfil de consulta.');
+  exigir(pf.rol!=='OPERARIO'||['perfil','clave','accion','solicitud','tomar'].includes(tipo),'SIN_PERMISO','Operación reservada al líder.');
+  if(tipo==='solicitud'){
+   exigir(pf.permisos.solicitar&&pf.sedes.includes(s.sede),'SIN_PERMISO','Solicitud fuera de tu sede.');
+   exigir(['INVENTARIO','EVENTO'].includes(s.clase));
+   resultado={sede:s.sede,clase:s.clase,detalle:texto(s.detalle,400,true),autor:p.actorId};
+  }else if(tipo==='atender'){
+   exigir(pf.permisos.crear&&pf.modulos.notificaciones,'SIN_PERMISO','Solo los responsables pueden atender solicitudes.');
+   await c.execute("SELECT actor_id FROM ims_cm_perfil WHERE actor_id=? FOR UPDATE",[uuid(s.autor)]);
+   const [[a]]=await c.execute("SELECT resultado FROM ims_cm_auditoria WHERE tipo='solicitud' AND actor_id=? AND operacion_id=? FOR SHARE",[uuid(s.autor),uuid(s.solicitudId)]);
+   exigir(a&&pf.sedes.includes(parse(a.resultado).sede),'SIN_PERMISO','Solicitud no autorizada.');
+   const [[previa]]=await c.execute("SELECT 1 FROM ims_cm_auditoria WHERE tipo='atender' AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.solicitudId'))=? AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.autor'))=? LIMIT 1 FOR SHARE",[s.solicitudId,s.autor]);
+   exigir(!previa,'VERSION_DESACTUALIZADA','La solicitud ya fue atendida.');
+   resultado={solicitudId:s.solicitudId,autor:s.autor,sede:parse(a.resultado).sede};
+  }else if(tipo==='tomar'){
+   exigir(pf.rol==='OPERARIO'&&pf.permisos.contar&&pf.rol_wms!=='AUDITOR','SIN_PERMISO','Perfil sin captura.');
+   const [filas]=await c.execute(`SELECT i.sede,pe.cliente_id FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id
+    JOIN ims_op_permiso pe ON pe.inventario_id=i.id AND pe.actor_id=? AND pe.puede_contar=1
+    WHERE i.id=? AND i.estado='EN_PROCESO' AND n.borrador=0 FOR UPDATE`,[p.actorId,uuid(s.inventarioId)]);
+   exigir(filas.length&&pf.sedes.includes(filas[0].sede),'SIN_PERMISO','Inventario no autorizado o cerrado.');
+   for(const x of filas)await c.execute("INSERT IGNORE INTO ims_nat_perfil(actor_id,inventario_id,cliente_id,rol) VALUES (?,?,?,'OPERADOR')",[p.actorId,s.inventarioId,x.cliente_id]);
+   resultado={inventarioId:s.inventarioId,sede:filas[0].sede};
+  }else if(tipo==='politica-ui'){
    exigir(pf.rol==='ADMIN'&&['UIO','GYE'].every(s=>pf.sedes.includes(s)),'SIN_PERMISO','La política global requiere administración de UIO y GYE.');const politica=validarPoliticaUI(s.politica),[[old]]=await c.execute('SELECT version,datos FROM ims_cm_politica_ui WHERE id=1 FOR UPDATE');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','La política cambió. Vuelve a abrir Administración antes de guardar.');const ids=[...Object.keys(politica.usuarios),...politica.grupos.flatMap(g=>g.miembros)];const disponibles=new Set((await personas(c,pf)).map(u=>u.actor_id));exigir(ids.every(id=>disponibles.has(id)),'SIN_PERMISO','Hay cuentas fuera de las sedes administradas.');antes=parse(old.datos);despues=politica;await c.execute('UPDATE ims_cm_politica_ui SET datos=?,version=version+1,actualizado_por=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=1',[JSON.stringify(politica),p.actorId]);resultado={guardado:true,version:String(BigInt(old.version)+1n)};
   }else if(tipo==='observacion-inventario'){
    exigir(pf.permisos.crear&&['ADMIN','COORDINADOR','LIDER'].includes(pf.rol),'SIN_PERMISO','Solo líderes y administración registran el seguimiento.');
@@ -215,7 +255,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    await c.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND papel='RESPONSABLE' AND actor_id<>?",[e.id,s.responsableId]);await asignarEquipo(c,e.id,s.responsableId,'RESPONSABLE');await permisosEquipo(c,e.id);despues={responsableId:s.responsableId,responsableNombre:u.nombre};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),...despues};
   }else if(tipo==='evento'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no crea eventos.');const e=evento(s);exigir(pf.sedes.includes(e.sede),'SIN_PERMISO','Sede no autorizada.');
-   if(s.eventoId){uuid(s.eventoId);const [[old]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[s.eventoId]);exigir(old&&pf.sedes.includes(old.sede),'SIN_PERMISO','Evento no autorizado.');exigir(['ADMIN','COORDINADOR'].includes(pf.rol)||old.responsable_id===p.actorId||!old.responsable_id&&pf.permisos.crear,'SIN_PERMISO','Solo la coordinación o el responsable puede modificar esta tarea y sus colaboradores.');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de guardar.');exigir(old.estado!=='Entregado','INVENTARIO_NO_EDITABLE','La entrega ya está registrada.');
+   if(s.eventoId){uuid(s.eventoId);const [[old]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[s.eventoId]);exigir(old&&pf.sedes.includes(old.sede),'SIN_PERMISO','Evento no autorizado.');exigir(['ADMIN','LIDER'].includes(pf.rol)||old.responsable_id===p.actorId||!old.responsable_id&&pf.permisos.crear,'SIN_PERMISO','Solo líderes y administración pueden modificar esta tarea y sus colaboradores.');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de guardar.');exigir(old.estado!=='Entregado','INVENTARIO_NO_EDITABLE','La entrega ya está registrada.');
     if(old.sede!==e.sede||old.cliente!==e.cliente){const [[v]]=await c.execute('SELECT COUNT(*) n FROM ims_cm_vinculo WHERE evento_id=?',[s.eventoId]);exigir(Number(v.n)===0,'INVENTARIO_NO_EDITABLE','El evento vinculado conserva su sede y cliente. Crea otro evento para una operación distinta.');}
     if(!Object.hasOwn(s,'fechaFin'))e.fecha_fin=date(old.fecha_fin);
     antes=old;await c.execute(`UPDATE ims_cm_evento SET ${Object.keys(e).map(k=>'`'+k+'`=?').join(',')},version=version+1 WHERE id=?`,[...Object.values(e),s.eventoId]);resultado={eventoId:s.eventoId,version:String(BigInt(old.version)+1n)};
@@ -227,6 +267,10 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
   }else if(tipo==='accion'){
    const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[uuid(s.eventoId)]);exigir(e,'SIN_PERMISO','Evento no disponible.');exigir(String(e.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de continuar.');
    const cambios=transicion(e,s.accion,pf,p.actorId);if(cambios.responsable_id&&!e.responsable_id){const [[u]]=await c.execute('SELECT nombre FROM ims_auth_usuario WHERE actor_id=?',[cambios.responsable_id]);cambios.responsable_nombre=u?.nombre||e.responsable_nombre;}antes=e;
+   if(pf.rol==='OPERARIO'){
+    const [[asignado]]=await c.execute("SELECT 1 FROM ims_cm_equipo WHERE evento_id=? AND actor_id=? AND estado='ACTIVO'",[e.id,p.actorId]);
+    exigir(pf.permisos.contar&&pf.rol_wms!=='AUDITOR'&&(asignado||e.responsable_id===p.actorId),'SIN_PERMISO','Solo puedes participar en tareas asignadas.');
+   }
    if(s.accion==='apoyar')await asignarEquipo(c,e.id,p.actorId,'APOYO');
    if(s.accion==='finalizar'){
     evidenciaEntrega(s);const fin=fecha(s.fechaFin);exigir(fin>=date(e.fecha_inicio),'SOLICITUD_INVALIDA','La entrega no puede ser anterior al inicio.');cambios.fecha_fin=fin;
@@ -267,8 +311,8 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    exigir(pf.permisos.usuarios&&puedeCrearRol(pf.rol,s.rol),'SIN_PERMISO','Solo puedes crear perfiles de menor nivel que el tuyo.');
    const correo=correoCanonico(s.correo),nombre=texto(s.nombre,255,true);exigir(Array.isArray(s.sedes)&&s.sedes.length&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
    const [[old]]=await c.execute('SELECT actor_id FROM ims_auth_usuario WHERE correo=? FOR SHARE',[correo]);exigir(!old,'SOLICITUD_INVALIDA','El correo ya existe. No se reemplazan cuentas ni claves.');const clave=await crearHashPassword(s.contrasena),id=randomUUID();
-   await c.execute('INSERT INTO ims_op_actor(id,activo) VALUES (?,1)',[id]);await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[id,correo,nombre,clave]);await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave) VALUES (?,?,?,?,?)',[id,s.rol,['ADMIN','COORDINADOR','LIDER'].includes(s.rol)?'ADMIN':s.rol==='AUDITOR'?'AUDITOR':'OPERADOR',texto(s.telefono??'',80),s.cambiarClaveInicial===true?1:0]);
-   for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}
+   await c.execute('INSERT INTO ims_op_actor(id,activo) VALUES (?,1)',[id]);await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[id,correo,nombre,clave]);await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave) VALUES (?,?,?,?,?)',[id,s.rol,['ADMIN','LIDER'].includes(s.rol)?'ADMIN':s.rol==='OPERARIO'?'OPERADOR':'AUDITOR',texto(s.telefono??'',80),s.cambiarClaveInicial===true?1:0]);
+   for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(['ADMIN','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}
    resultado={actorId:id,correo};
   }else if(tipo==='usuario-clave'){
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId,'SIN_PERMISO','Usa Mi perfil para cambiar tu propia contraseña.');uuid(s.actorId);
@@ -278,12 +322,12 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId&&['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'].includes(s.rol),'SIN_PERMISO','Solo el administrador modifica otros perfiles.');uuid(s.actorId);
    exigir(Array.isArray(s.sedes)&&s.sedes.length>0&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
    const [[u]]=await c.execute('SELECT actor_id FROM ims_cm_perfil WHERE actor_id=? FOR UPDATE',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');
-   exigir(['ADMIN','OPERADOR','AUDITOR'].includes(s.rolWms),'SOLICITUD_INVALIDA','Selecciona un rol WMS válido.');await c.execute('UPDATE ims_cm_perfil SET rol=?,rol_wms=?,version=version+1 WHERE actor_id=?',[s.rol,s.rolWms,s.actorId]);await c.execute('DELETE FROM ims_cm_acceso WHERE actor_id=?',[s.actorId]);await c.execute('DELETE FROM ims_nat_ambito WHERE actor_id=?',[s.actorId]);
-   for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[s.actorId,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[s.actorId,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}
+   exigir(['ADMIN','OPERADOR','AUDITOR'].includes(s.rolWms),'SOLICITUD_INVALIDA','Selecciona un rol WMS válido.');await c.execute('UPDATE ims_cm_perfil SET rol=?,rol_wms=?,version=version+1 WHERE actor_id=?',[s.rol,['COORDINADOR','AUDITOR'].includes(s.rol)?'AUDITOR':s.rol==='OPERARIO'&&s.rolWms==='ADMIN'?'OPERADOR':s.rolWms,s.actorId]);await c.execute('DELETE FROM ims_cm_acceso WHERE actor_id=?',[s.actorId]);await c.execute('DELETE FROM ims_nat_ambito WHERE actor_id=?',[s.actorId]);
+   for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[s.actorId,sede]);if(['ADMIN','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[s.actorId,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}
    await c.execute('DELETE p FROM ims_nat_perfil p JOIN ims_op_inventario i ON i.id=p.inventario_id WHERE p.actor_id=? AND i.sede NOT IN ('+s.sedes.map(()=>'?').join(',')+')',[s.actorId,...s.sedes]);
    await c.execute('DELETE p FROM ims_op_permiso p JOIN ims_op_inventario i ON i.id=p.inventario_id JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE p.actor_id=? AND i.sede NOT IN ('+s.sedes.map(()=>'?').join(',')+')',[s.actorId,...s.sedes]);
-   const rol=s.rolWms==='ADMIN'?'SUPERVISOR':s.rolWms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('UPDATE ims_nat_perfil SET rol=? WHERE actor_id=?',[rol,s.actorId]);await c.execute('UPDATE ims_op_permiso p JOIN ims_nat_inventario n ON n.inventario_id=p.inventario_id SET p.puede_contar=? WHERE p.actor_id=?',[rol==='AUDITOR'?0:1,s.actorId]);
-   await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,rol:s.rol,rolWms:s.rolWms,sedes:s.sedes};
+   const rolWms=['COORDINADOR','AUDITOR'].includes(s.rol)?'AUDITOR':s.rol==='OPERARIO'&&s.rolWms==='ADMIN'?'OPERADOR':s.rolWms;const rol=rolWms==='ADMIN'?'SUPERVISOR':rolWms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('UPDATE ims_nat_perfil SET rol=? WHERE actor_id=?',[rol,s.actorId]);await c.execute('UPDATE ims_op_permiso p JOIN ims_nat_inventario n ON n.inventario_id=p.inventario_id SET p.puede_contar=? WHERE p.actor_id=?',[rol==='AUDITOR'?0:1,s.actorId]);
+   await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,rol:s.rol,rolWms,sedes:s.sedes};
   }else if(tipo==='usuario-estado'){
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId&&typeof s.activo==='boolean','SIN_PERMISO','Solo el administrador modifica otras cuentas.');uuid(s.actorId);
    const [[u]]=await c.execute('SELECT actor_id FROM ims_cm_perfil WHERE actor_id=?',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');await c.execute('UPDATE ims_op_actor SET activo=? WHERE id=?',[s.activo?1:0,s.actorId]);await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,activo:s.activo};
@@ -300,8 +344,8 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
 }
 
 export async function accesoWmsNuevo(c,id){
- const [us]=await c.execute('SELECT p.actor_id,p.rol_wms,ic.cliente_id FROM ims_cm_perfil p JOIN ims_cm_acceso a ON a.actor_id=p.actor_id JOIN ims_op_inventario i ON i.sede=a.sede JOIN ims_op_inventario_cliente ic ON ic.inventario_id=i.id WHERE i.id=?',[id]);
- for(const u of us){const rol=u.rol_wms==='ADMIN'?'SUPERVISOR':u.rol_wms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('INSERT IGNORE INTO ims_op_permiso VALUES (?,?,?,?)',[u.actor_id,id,u.cliente_id,rol==='AUDITOR'?0:1]);await c.execute('INSERT IGNORE INTO ims_nat_perfil VALUES (?,?,?,?)',[u.actor_id,id,u.cliente_id,rol]);}
+ const [us]=await c.execute('SELECT p.actor_id,p.rol,p.rol_wms,ic.cliente_id FROM ims_cm_perfil p JOIN ims_cm_acceso a ON a.actor_id=p.actor_id JOIN ims_op_inventario i ON i.sede=a.sede JOIN ims_op_inventario_cliente ic ON ic.inventario_id=i.id WHERE i.id=?',[id]);
+ for(const u of us){const rol=['COORDINADOR','AUDITOR'].includes(u.rol)?'AUDITOR':u.rol_wms==='ADMIN'&&u.rol!=='OPERARIO'?'SUPERVISOR':u.rol_wms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('INSERT IGNORE INTO ims_op_permiso VALUES (?,?,?,?)',[u.actor_id,id,u.cliente_id,rol==='AUDITOR'?0:1]);await c.execute('INSERT IGNORE INTO ims_nat_perfil VALUES (?,?,?,?)',[u.actor_id,id,u.cliente_id,rol]);}
 }
 
 export async function previsualizarCodigos(pool,p,s){return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes(s.sede),'SIN_PERMISO','La programación corresponde al administrador de la sede.');const cliente=texto(s.cliente,255,true),[actuales]=await c.execute('SELECT id,sku,abc,meses FROM ims_cm_codigo WHERE sede=? AND cliente=? ORDER BY sku',[s.sede,cliente]),plan=planificarCodigos({...s,cliente},actuales);return {firma:plan.firma,resumen:plan.resumen,muestra:plan.propuestas.slice(0,30)};});}

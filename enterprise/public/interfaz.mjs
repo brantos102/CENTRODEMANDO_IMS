@@ -13,7 +13,7 @@ function contexto(){actualizarEnlacesInventario(document.getElementById('op-inve
 document.addEventListener('ims:inventario',e=>{if(e.detail?.usuario?.actorId)identificarInterfaz(e.detail.usuario.actorId);actualizarEnlacesInventario(e.detail?.id);});document.getElementById('op-inventario')?.addEventListener('change',contexto);contexto();
 window.addEventListener('storage',e=>{if(location.pathname==='/ims'){if(e.key==='ims_terminal_tema')document.body.classList.toggle('claro',e.newValue!=='oscuro');return;}if(e.key==='ims_tema')document.body.classList.toggle('claro',e.newValue==='claro');});
 let navegacionUI;
-async function permisos(){try{const r=await fetch('/api/sesion',{credentials:'same-origin',cache:'no-store'});if(!r.ok){navegacionUI?.actualizar(null,null);nav.hidden=true;const propio=document.getElementById('navegacion');if(propio)propio.hidden=true;estado.textContent='Acceso individual';return;}const s=await r.json();identificarInterfaz(s.usuario?.actorId);let crear=false,perfil=null;exportarUI=false;nav.hidden=false;if(s.centroDisponible){const p=await fetch('/api/centro/perfil',{credentials:'same-origin',cache:'no-store'});if(p.ok){perfil=(await p.json()).perfil;crear=perfil?.permisos?.crear===true&&!perfil.cambiar_clave;exportarUI=perfil?.modulos?.reportes!==false&&!perfil.cambiar_clave;actualizarDescargas();}}else if(s.operacionNativa){const p=await fetch('/api/operacion',{credentials:'same-origin',cache:'no-store'});if(p.ok)crear=(await p.json()).ambitos?.length>0;}for(const a of nav.querySelectorAll('a')){if(['/crear','/erp','/operacion'].includes(a.dataset.area))a.hidden=!crear;if(perfil?.cambiar_clave)a.hidden=true;}actualizarDescargas();const propio=document.getElementById('navegacion');if(propio)propio.hidden=!!perfil?.cambiar_clave;estado.textContent=perfil?.cambiar_clave?'Completa tu clave inicial':'Sesión activa';navegacionUI?.actualizar(perfil,s,{crear});document.body.dataset.rolInterfaz=perfil?.rol||'';actualizarContexto(perfil);aplicarPolitica(perfil);}catch{}}
+async function permisos(){try{const r=await fetch('/api/sesion',{credentials:'same-origin',cache:'no-store'});if(!r.ok){configurarAvisos(null,null);navegacionUI?.actualizar(null,null);nav.hidden=true;const propio=document.getElementById('navegacion');if(propio)propio.hidden=true;estado.textContent='Acceso individual';return;}const s=await r.json();identificarInterfaz(s.usuario?.actorId);let crear=false,perfil=null;exportarUI=false;nav.hidden=false;if(s.centroDisponible){const p=await fetch('/api/centro/perfil',{credentials:'same-origin',cache:'no-store'});if(p.ok){perfil=(await p.json()).perfil;crear=perfil?.permisos?.crear===true&&!perfil.cambiar_clave;exportarUI=perfil?.modulos?.reportes!==false&&!perfil.cambiar_clave;actualizarDescargas();}}else if(s.operacionNativa){const p=await fetch('/api/operacion',{credentials:'same-origin',cache:'no-store'});if(p.ok)crear=(await p.json()).ambitos?.length>0;}for(const a of nav.querySelectorAll('a')){if(['/crear','/erp','/operacion'].includes(a.dataset.area))a.hidden=!crear;if(perfil?.cambiar_clave)a.hidden=true;}actualizarDescargas();const propio=document.getElementById('navegacion');if(propio)propio.hidden=!!perfil?.cambiar_clave;estado.textContent=perfil?.cambiar_clave?'Completa tu clave inicial':'Sesión activa';navegacionUI?.actualizar(perfil,s,{crear});document.body.dataset.rolInterfaz=perfil?.rol||'';actualizarContexto(perfil);aplicarPolitica(perfil);configurarAvisos(perfil,s);}catch{}}
 document.addEventListener('ims:sesion',()=>void permisos());void permisos();
 
 instalarAyudaIMS();
@@ -62,3 +62,83 @@ document.addEventListener('ims:inventario',()=>{if(politicaPerfil)queueMicrotask
 
 for(const marca of document.querySelectorAll('body.centro-mando>header .marca,body.crear-inventario>header .marca')){const img=make('img');img.src='/assets/itsa-marca.svg';img.alt='Itsanet';img.className='itsa-logotipo';marca.replaceChildren(img);}
 const logoTerminal=document.querySelector('.ims-logo');if(logoTerminal){const img=make('img');img.src='/assets/itsa-marca.svg';img.alt='Itsanet';img.className='itsa-logotipo';logoTerminal.replaceChildren(img,make('strong','IMS'));}
+
+// Misma bandeja en todos los módulos. Los mensajes de pantalla solo viven
+// durante esta sesión. Las solicitudes y los trabajos se consultan en IMS.
+let bandeja=null;
+function configurarAvisos(perfil,s){
+ bandeja?.cerrar();bandeja=null;
+ if(!perfil||perfil.cambiar_clave||perfil.modulos?.notificaciones===false)return;
+ const dialog=make('dialog',null,'ims-bandeja'),barra=make('div',null,'ims-bandeja-barra'),estadoAvisos=make('p'),lista=make('section'),local=make('section'),formulario=make('div');
+ const boton=(texto,fn)=>{const b=make('button',texto);b.type='button';b.onclick=fn;return b;};
+ let activo=true,abriendo=false,anterior='',pendientes=0;
+ const botones=[header,document.querySelector('body.centro-mando>header'),document.querySelector('.ims-header-acciones')].filter(Boolean).map(h=>{
+  const b=boton('Avisos',()=>{pendientes=0;marcar();dialog.showModal();void cargar();});b.hidden=true;h.append(b);b.hidden=false;return b;
+ });
+ function marcar(){for(const b of botones)b.textContent=pendientes?'Avisos · '+pendientes:'Avisos';}
+ barra.append(make('h2','Avisos de IMS'),boton('Actualizar',()=>void cargar()),boton('Cerrar',()=>dialog.close()));
+ estadoAvisos.setAttribute('role','status');dialog.setAttribute('aria-label','Avisos de IMS');dialog.append(barra,estadoAvisos,formulario,local,lista);document.body.append(dialog);
+ const cerrar=()=>{activo=false;clearInterval(reloj);obs.disconnect();dialog.close();dialog.remove();botones.forEach(b=>b.remove());document.removeEventListener('ims:sesion-cerrada',cerrar);};
+ const obs=new MutationObserver(ms=>{
+  for(const m of ms){
+   const el=m.target.nodeType===1?m.target:m.target.parentElement;
+   const aviso=el?.closest('#aviso,#op-aviso,#erp-aviso,#alta-aviso,#api-progreso,#drive-estado,#catalogo-estado,#ims-sheets-estado,#reporte-estado,#erp-progreso');
+   if(!aviso||aviso.hidden||aviso.closest('form[hidden]')||!aviso.getClientRects().length)continue;
+   const texto=aviso.textContent.trim().slice(0,300);
+   if(!texto||local.firstChild?.dataset.mensaje===texto)continue;
+   const p=make('p',new Date().toLocaleTimeString('es-EC')+' · '+texto);p.dataset.mensaje=texto;
+   if(aviso.matches('.error,.fallo,[role=alert]'))p.className='error';
+   local.prepend(p);if(local.children.length>5)local.lastChild.remove();
+   if(!dialog.open){pendientes++;marcar();}
+  }
+ });
+ obs.observe(document.body,{childList:true,characterData:true,subtree:true});
+ const reloj=setInterval(()=>{if(!document.hidden)void cargar();},15000);
+ bandeja={cerrar};document.addEventListener('ims:sesion-cerrada',cerrar);
+ async function consulta(ruta,body){
+  const r=await fetch('/api/centro/'+ruta,{cache:'no-store',credentials:'same-origin',...(body?{method:'POST',headers:{'Content-Type':'application/json','X-IMS-CSRF':s.csrf},body:JSON.stringify({operacionId:crypto.randomUUID(),...body})}:{})});
+  if(!activo)throw Error('Sesión cerrada.');
+  if(r.status===401){cerrar();throw Error('Sesión cerrada.');}
+  const x=await r.json();if(!r.ok)throw Error(x.mensaje||'No se confirmó la operación.');return x;
+ }
+ async function ejecutar(b,ruta,body){
+  if(b.disabled)return;
+  b.disabled=true;estadoAvisos.textContent='Procesando…';
+  try{const x=await consulta(ruta,body);if(!activo)return;
+   if(ruta==='tomar'){location.assign('/ims?inventario='+encodeURIComponent(x.inventarioId));return;}
+   if(ruta==='solicitud')formulario.querySelector('textarea').value='';
+   await cargar();estadoAvisos.textContent=ruta==='atender'?'Solicitud atendida.':'Solicitud registrada para los responsables de la sede.';
+  }catch(e){estadoAvisos.textContent=e.message;}finally{b.disabled=false;}
+ }
+ if(perfil.permisos.solicitar){
+  const form=make('form'),sede=make('select'),clase=make('select'),detalle=make('textarea'),b=make('button','Enviar solicitud');
+  sede.setAttribute('aria-label','Sede de solicitud');clase.setAttribute('aria-label','Tipo de solicitud');
+  for(const x of perfil.sedes)sede.add(new Option(x,x));clase.add(new Option('Inventario','INVENTARIO'));clase.add(new Option('Evento','EVENTO'));
+  detalle.placeholder='Cliente, fecha y motivo';detalle.maxLength=400;detalle.required=true;
+  form.append(make('h3','Solicitar creación'),sede,clase,detalle,b);formulario.append(form);
+  form.onsubmit=e=>{e.preventDefault();void ejecutar(b,'solicitud',{sede:sede.value,clase:clase.value,detalle:detalle.value});};
+ }
+ async function cargar(){
+  if(abriendo||!activo)return;abriendo=true;
+  try{
+   const datos=await consulta('avisos');if(!activo)return;
+   const firma=JSON.stringify(datos);
+   if(firma!==anterior){
+    lista.replaceChildren();
+    const grupo=(titulo,filas,pintar)=>{if(!filas.length)return;lista.append(make('h3',titulo));for(const x of filas){const fila=make('div',null,'ims-aviso-fila');pintar(fila,x);lista.append(fila);}};
+    grupo('Solicitudes',datos.solicitudes,(fila,x)=>{
+     fila.append(make('p',[x.sede,x.clase,x.nombre,x.detalle,Number(x.atendida)?'Atendida':'Pendiente'].join(' · ')));
+     if(!Number(x.atendida)&&perfil.permisos.crear){const b=boton('Marcar atendida',()=>ejecutar(b,'atender',{autor:x.autor,solicitudId:x.id}));fila.append(b);}
+    });
+    grupo('Mis tareas',datos.tareas,(fila,x)=>fila.append(make('p',[String(x.fecha_inicio).slice(0,10),x.sede,x.titulo,x.estado].join(' · '))));
+    grupo('Mis trabajos',datos.trabajos,(fila,x)=>fila.append(make('p',x.tipo.replaceAll('_',' ')+' · '+x.estado+(x.estado==='EJECUTANDO'?' · '+x.progreso+'%':''),x.estado==='ERROR'?'error':'')));
+    grupo('Inventarios disponibles',datos.disponibles,(fila,x)=>{const b=boton((Number(x.tomado)?'Continuar conteo · ':'Tomar como operador · ')+x.codigo_operativo,()=>Number(x.tomado)?location.assign('/ims?inventario='+encodeURIComponent(x.id)):ejecutar(b,'tomar',{inventarioId:x.id}));fila.append(b);});
+    if(!lista.children.length)lista.append(make('p','Sin solicitudes, trabajos ni tareas pendientes.'));
+    if(!dialog.open){pendientes=anterior?pendientes+1:datos.solicitudes.filter(x=>!Number(x.atendida)).length+datos.trabajos.filter(x=>x.estado==='ERROR').length;marcar();}
+    anterior=firma;
+   }
+   estadoAvisos.textContent='Actualizado '+new Date().toLocaleTimeString('es-EC');
+  }catch(e){estadoAvisos.textContent='Sin actualizar · '+e.message;}finally{abriendo=false;}
+ }
+ void cargar();
+}

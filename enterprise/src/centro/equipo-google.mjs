@@ -4,7 +4,7 @@ import {exigir} from './dominio.mjs';
 // Un permiso parcial nunca habilita la lectura del resto del documento en Drive.
 export async function editoresInventario(pool,id){
  const [rs]=await pool.execute(`SELECT DISTINCT u.actor_id,u.correo,cp.rol FROM ims_auth_usuario u JOIN ims_op_actor a ON a.id=u.actor_id AND a.activo=1
- JOIN ims_cm_perfil cp ON cp.actor_id=u.actor_id AND cp.rol IN ('ADMIN','COORDINADOR','LIDER','OPERARIO')
+ JOIN ims_cm_perfil cp ON cp.actor_id=u.actor_id AND cp.rol IN ('ADMIN','LIDER')
  JOIN ims_nat_inventario n ON n.inventario_id=? JOIN ims_op_inventario i ON i.id=n.inventario_id
  WHERE EXISTS(SELECT 1 FROM ims_cm_acceso ac WHERE ac.actor_id=u.actor_id AND ac.sede=i.sede)
  AND (n.creador_id=u.actor_id OR EXISTS(SELECT 1 FROM ims_cm_equipo eq JOIN ims_cm_vinculo v ON v.evento_id=eq.evento_id WHERE v.inventario_id=i.id AND eq.actor_id=u.actor_id AND eq.estado='ACTIVO'))
