@@ -5,6 +5,20 @@ const PARAMS={N:32768,r:8,p:1,maxmem:64*1024*1024};
 export class ErrorAuth extends Error {
   constructor(codigo,mensaje,status=401){super(mensaje);this.name='ErrorAuth';this.codigo=codigo;this.status=status;}
 }
+/* Identificador de acceso. Una operacion puede tener personal sin correo
+   corporativo -los operarios de Argentina-, de modo que el ingreso admite un
+   usuario a secas ademas del correo. Solo vale para IDENTIFICAR: para ENVIAR
+   correo se sigue exigiendo correoCanonico, porque un usuario no tiene buzon. */
+const USUARIO=/^[a-z0-9][a-z0-9._-]{2,39}$/;
+export function identificadorAcceso(value){
+  if(typeof value!=='string')throw new ErrorAuth('SOLICITUD_INVALIDA','Identificador inválido.',400);
+  const limpio=value.trim().toLowerCase();
+  if(limpio.includes('@'))return correoCanonico(limpio);
+  if(!USUARIO.test(limpio))throw new ErrorAuth('SOLICITUD_INVALIDA','Usuario inválido: de 3 a 40 caracteres, empieza por letra o número y admite punto, guion y guion bajo.',400);
+  return limpio;
+}
+export const esCorreo=v=>typeof v==='string'&&/^\S+@[^\s@]+\.[^\s@]+$/.test(v);
+
 export function correoCanonico(value){
   if(typeof value!=='string')throw new ErrorAuth('SOLICITUD_INVALIDA','Correo inválido.',400);
   const correo=value.trim().toLowerCase();

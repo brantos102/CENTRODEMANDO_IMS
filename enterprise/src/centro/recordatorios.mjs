@@ -3,6 +3,8 @@ import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
 import {uuid,exigir} from './dominio.mjs';
 /** La agenda no convierte a todos los integrantes en destinatarios de correo.
+    Quien accede con usuario en vez de correo -operarios sin buzon corporativo-
+    queda fuera de los envios: no hay a donde escribirle.
  * Solo líderes activos, autorizados para la sede y asignados a esta tarea.
  */
 export async function lideresRecordatorio(c,eventoId){
@@ -12,7 +14,7 @@ export async function lideresRecordatorio(c,eventoId){
  JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
  JOIN ims_cm_perfil pf ON pf.actor_id=a.id AND pf.rol='LIDER'
  JOIN ims_auth_usuario u ON u.actor_id=a.id
- WHERE e.id=? AND e.eliminado=0 AND (e.responsable_id=a.id OR EXISTS(
+ WHERE e.id=? AND e.eliminado=0 AND u.correo LIKE '%@%' AND (e.responsable_id=a.id OR EXISTS(
  SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO'))
  ORDER BY u.correo LIMIT 101`,[eventoId]);return us;
 }

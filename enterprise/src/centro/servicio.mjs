@@ -11,7 +11,7 @@ import {archivoLegado} from './legado.mjs';
 import {filasOcultasPanel,panelVisible,ocultarFilaPanel} from './panel-oculto.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
-import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
+import {correoCanonico,identificadorAcceso,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
 import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores} from './dominio.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
 import {LOCALE,diaOperativo} from '../dominio/zona.mjs';
@@ -264,7 +264,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
   }else if(tipo==='usuario'){
    exigir(s.cambiarClaveInicial===undefined||typeof s.cambiarClaveInicial==='boolean','SOLICITUD_INVALIDA','Indica si la clave inicial debe cambiarse.');
    exigir(pf.permisos.usuarios&&puedeCrearRol(pf.rol,s.rol),'SIN_PERMISO','Solo puedes crear perfiles de menor nivel que el tuyo.');
-   const correo=correoCanonico(s.correo),nombre=texto(s.nombre,255,true);exigir(Array.isArray(s.sedes)&&s.sedes.length&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
+   const correo=identificadorAcceso(s.correo),nombre=texto(s.nombre,255,true);exigir(Array.isArray(s.sedes)&&s.sedes.length&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
    const [[old]]=await c.execute('SELECT actor_id FROM ims_auth_usuario WHERE correo=? FOR SHARE',[correo]);exigir(!old,'SOLICITUD_INVALIDA','El correo ya existe. No se reemplazan cuentas ni claves.');const clave=await crearHashPassword(s.contrasena),id=randomUUID();
    await c.execute('INSERT INTO ims_op_actor(id,activo) VALUES (?,1)',[id]);await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[id,correo,nombre,clave]);await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave) VALUES (?,?,?,?,?)',[id,s.rol,['ADMIN','COORDINADOR','LIDER'].includes(s.rol)?'ADMIN':s.rol==='AUDITOR'?'AUDITOR':'OPERADOR',texto(s.telefono??'',80),s.cambiarClaveInicial===true?1:0]);
    for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}

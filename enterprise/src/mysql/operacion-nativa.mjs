@@ -5,7 +5,7 @@ import {politicaConteo} from './politica-conteo.mjs';
 import {serieYaCapturada,entregarCronograma} from '../centro/legado.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {ErrorConteo} from '../dominio/conteo.mjs';
-import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
+import {correoCanonico,identificadorAcceso,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
 import {exigirOperacion as exigir,uuid,texto,fecha,version,campos,filaStock,ajusteExacto} from '../dominio/operacion.mjs';
 import {acumuladorWms,resultadoWms,decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {prepararCaptura,consultarSerieInterna,exigirClienteCaptura} from './series.mjs';
@@ -96,7 +96,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
  const digest=hash({tipo,...s,...(tipo==='usuario'?{contrasena:undefined}:{})});
 
  if(tipo==='usuario'){
-  correoCanonico(s.correo);texto(s.nombre,255,false);
+  identificadorAcceso(s.correo);texto(s.nombre,255,false);
   exigir(typeof s.contrasena==='string'&&s.contrasena.length>=12&&Buffer.byteLength(s.contrasena)<=1024);
 
  }
@@ -141,7 +141,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    }
    result={inventarioId:id,version:'0',borrador:true};
   }else if(tipo==='usuario'){
-   const correo=correoCanonico(s.correo);
+   const correo=identificadorAcceso(s.correo);
    const [[prevUser]]=await c.execute('SELECT actor_id FROM ims_auth_usuario WHERE correo=? FOR SHARE',[correo]);
    exigir(!prevUser,'SOLICITUD_INVALIDA','El correo ya tiene una cuenta propia. No se cambia su identidad ni su contraseña.');
    const actor=randomUUID();await c.execute('INSERT INTO ims_op_actor VALUES (?,1)',[actor]);
