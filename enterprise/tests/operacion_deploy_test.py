@@ -129,6 +129,17 @@ class OperacionDeployTests(unittest.TestCase):
    comprobar(lento,user,1,1,centro=True,progreso=progreso.append)
   self.assertNotIn('SECRETO',str(fallo.exception));self.assertNotIn('SECRETO',json.dumps(progreso));self.assertNotIn(user['correo'],json.dumps(progreso))
   self.assertTrue(any(p['etapa']=='CENTRO_DASHBOARD' and p['estado']=='INICIO' for p in progreso))
+ def test_dashboard_html_identifica_http_y_no_imprime_cuerpo_ni_cabeceras(self):
+  request,calls,user=self.transporte(centro=True);progreso=[]
+  def proxy(method,path,body=None,headers=None):
+   if path=='/api/centro/dashboard':
+    return 504,{'content-type':'text/html; charset=utf-8','set-cookie':'PRIVADO'},b'<html>PRIVADO</html>'
+   return request(method,path,body,headers)
+  with self.assertRaisesRegex(actualizar.https.PublicacionError,'CENTRO_DASHBOARD.*504') as fallo:
+   comprobar(proxy,user,1,1,centro=True,progreso=progreso.append)
+  self.assertNotIn('PRIVADO',str(fallo.exception)+json.dumps(progreso))
+  self.assertTrue(any(x['estado']=='JSON_INVALIDO' and x['tipo']=='text/html' for x in progreso))
+  self.assertTrue(any(x['etapa']=='LOGOUT' for x in progreso))
  def test_progreso_de_centro_recorre_todas_las_funciones_y_no_incluye_solicitudes(self):
   request,_,user=self.transporte(centro=True);progreso=[]
   self.assertTrue(comprobar(request,user,1,1,centro=True,progreso=progreso.append)['centro_mando'])

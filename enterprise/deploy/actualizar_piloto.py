@@ -267,7 +267,7 @@ def main():
             validar_origen_conteo(estado, args.revision)
         exigir(actual['contenido'] == esperado and actual['sha256'] == sha(esperado), 'La unidad propia cambió; no se sobrescribe.')
         transporte = https.TransporteTLS(https.CERTIFICADO,
-                                        **({'tiempo_espera': 30, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
+                                        **({'tiempo_espera': 45, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
         esperar(transporte, previa)
         if args.actualizar_conteo and os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
             from comprobar_operacion import lector_interactivo, comprobar

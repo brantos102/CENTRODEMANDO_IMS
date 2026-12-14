@@ -23,6 +23,30 @@ export async function perfilCentro(c,p,bloquear=false){
  const {politica,version}=await leerPoliticaUI(c),modulos=modulosEfectivos(politica,r.rol,p.actorId),per=permisos(r.rol);for(const [k,m]of Object.entries({consolidar:'reportes',contar:'conteo',solicitar:'notificaciones',carpetas:'crear',planillas:'reportes',crear:'crear',usuarios:'usuarios',analitica:'analitica',exportar:'reportes',recordatorios:'notificaciones'}))per[k]=per[k]&&modulos[m];return {...r,sedes:as.map(x=>x.sede),permisos:per,modulos,politicaVersion:version};
 }
 const marcador=a=>a.map(()=>'?').join(',');
+// Ordenar solo claves antes de leer el LONGTEXT. La última lectura puede
+// corresponder a otra sede, así que se continúa hasta encontrar UIO.
+async function ultimaAgenda(c){
+ let offset=0;
+ for(;;){
+  const limite=offset===0?1:64;
+  const [ids]=await c.execute(`SELECT id FROM ims_cm_trabajo WHERE tipo='GOOGLE_ESTADOS' AND estado='COMPLETO'
+    ORDER BY creado_en DESC,id DESC LIMIT ${limite} OFFSET ${offset}`);
+  if(!ids.length)return null;
+  const [[fila]]=await c.execute(`SELECT resultado,actualizado_en FROM ims_cm_trabajo
+    WHERE id IN (${marcador(ids)}) AND JSON_CONTAINS(resultado,JSON_QUOTE('UIO'),'$.sedesConsultadas')
+    ORDER BY creado_en DESC,id DESC LIMIT 1`,ids.map(x=>x.id));
+  if(fila||ids.length<limite)return fila||null;
+  offset+=ids.length;
+ }
+}
+function porEvento(filas){
+ const grupos=new Map();
+ for(const x of filas){
+  if(!grupos.has(x.evento_id))grupos.set(x.evento_id,[]);
+  grupos.get(x.evento_id).push(x);
+ }
+ return grupos;
+}
 async function cargarEventos(c,pf){
  if(!pf.sedes.length)return [];
  const [es]=await c.execute(`SELECT * FROM ims_cm_evento WHERE sede IN (${marcador(pf.sedes)}) AND eliminado=0 ORDER BY fecha_inicio,id LIMIT 20000`,pf.sedes);
@@ -106,8 +130,9 @@ export async function consultarCentro(pool,p,recurso,query={}){
   let es=await cargarEventos(c,pf);
   const [eq]=pf.sedes.length?await c.execute(`SELECT q.*,u.nombre FROM ims_cm_equipo q JOIN ims_cm_evento e ON e.id=q.evento_id JOIN ims_auth_usuario u ON u.actor_id=q.actor_id WHERE e.eliminado=0 AND e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
   const [vs]=pf.sedes.length?await c.execute(`SELECT v.*,i.codigo_operativo,i.estado,n.borrador,n.version,(SELECT MIN(l.origen_drive) FROM ims_op_linea l WHERE l.inventario_id=i.id) origen_drive FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id JOIN ims_op_inventario i ON i.id=v.inventario_id LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE e.sede IN (${marcador(pf.sedes)})`,pf.sedes):[[]];
-  for(const e of es){e.equipo=eq.filter(x=>x.evento_id===e.id);e.inventarios=vs.filter(x=>x.evento_id===e.id).map(x=>({...x,version:String(x.version??'0')}));e.cerradoSinConsolidar=e.inventarios.length>0&&e.inventarios.every(i=>i.estado==='CERRADO_SIN_CONSOLIDAR');}
-  const [[lecturaAgenda]]=await c.execute("SELECT resultado,actualizado_en FROM ims_cm_trabajo WHERE tipo='GOOGLE_ESTADOS' AND estado='COMPLETO' AND JSON_CONTAINS(resultado, '\"UIO\"', '$.sedesConsultadas') ORDER BY creado_en DESC LIMIT 1");
+  const equipos=porEvento(eq),vinculos=porEvento(vs);
+  for(const e of es){e.equipo=equipos.get(e.id)||[];e.inventarios=(vinculos.get(e.id)||[]).map(x=>({...x,version:String(x.version??'0')}));e.cerradoSinConsolidar=e.inventarios.length>0&&e.inventarios.every(i=>i.estado==='CERRADO_SIN_CONSOLIDAR');}
+  const lecturaAgenda=await ultimaAgenda(c);
   const agendaGoogle=(parse(lecturaAgenda?.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede));
   es=conciliarAgenda(es,agendaGoogle);
   if(pf.rol==='OPERARIO')es=es.filter(e=>e.responsable_id===p.actorId||e.equipo?.some(q=>q.actor_id===p.actorId&&q.estado!=='EXCLUIDO'));
@@ -156,11 +181,16 @@ export async function consultarCentro(pool,p,recurso,query={}){
     return null;
    });
   }
-  const [trabajos]=await c.execute('SELECT id,tipo,estado,progreso,resultado,actualizado_en FROM ims_cm_trabajo WHERE actor_id=? ORDER BY creado_en DESC LIMIT 10',[p.actorId]);
+  const [trabajos]=await c.execute('SELECT j.id,j.tipo,j.estado,j.progreso,j.resultado,j.actualizado_en FROM (SELECT id,creado_en FROM ims_cm_trabajo WHERE actor_id=? ORDER BY creado_en DESC,id DESC LIMIT 10) t JOIN ims_cm_trabajo j ON j.id=t.id ORDER BY t.creado_en DESC,t.id DESC',[p.actorId]);
   const [[pub]]=await c.execute('SELECT COUNT(*) AS n FROM ims_cm_publicacion');
   const sedesGoogle=new Set([...actualesGoogle.values()].map(f=>f.sede));
   const panelMetricas=[...panel.filter(r=>!sedesGoogle.has(r.sede)),...[...actualesGoogle.values()].map(f=>({cliente:f.cliente,sede:f.sede,estado:f.estadoOrigen,fecha_inicio:f.fechaInicio,fecha_fin:f.fechaFin,unidades:f.unidades,referencias:f.referencias,posiciones:f.posiciones}))];
-  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>({...x,resultado:x.tipo==='GOOGLE_ESTADOS'?{...parse(x.resultado),agenda:(parse(x.resultado)?.agenda||[]).filter(e=>pf.sedes.includes(e.sede))}:parse(x.resultado)})),panel:panel.filter(x=>pf.rol!=='OPERARIO'||x.inventarios?.some(i=>es.some(e=>e.inventarios?.some(y=>y.inventario_id===i.id)))).map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
+  return {monitor:await monitorEnConexion(c,p,pf),indicadores:indicadores(es.filter(e=>!e.cerradoSinConsolidar),panelMetricas),eventos:es,actualizadoEn:new Date().toISOString(),publicados:Number(pub.n),detalleIndicadores:Object.fromEntries(['vencidos','hoy','proximos'].map(k=>[k,tareasIndicador(es,k,diaEcuador()).map(e=>e.id)])),ultimaLecturaAgenda:lecturaAgenda?.actualizado_en||null,trabajos:trabajos.map(x=>{
+   const resultado=parse(x.resultado);
+   // El panel ya incluye los eventos conciliados. Evitar diez copias de la agenda.
+   if(x.tipo==='GOOGLE_ESTADOS'&&resultado&&typeof resultado==='object')delete resultado.agenda;
+   return {...x,resultado};
+  }),panel:panel.filter(x=>pf.rol!=='OPERARIO'||x.inventarios?.some(i=>es.some(e=>e.inventarios?.some(y=>y.inventario_id===i.id)))).map(({datos,...r})=>r),kpiOrigen:panelGoogle.length?'PANEL_GOOGLE_ACTUAL':'PANEL_DEL_CORTE_ELEGIDO',ultimaLecturaPanel:panelGoogle.map(f=>f.actualizado_en).sort().at(-1)||null};
  }
  if(recurso==='calidad'){
   exigir(pf.rol==='ADMIN','SIN_PERMISO','La revisión de datos corresponde al administrador.');

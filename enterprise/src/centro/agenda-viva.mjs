@@ -3,10 +3,17 @@ const codigo=x=>normal(x).replace(/\s/g,'');
 const unicos=(xs,k)=>[...new Map(xs.map(x=>[x[k],x])).values()];
 // Proyección reversible. Conserva en SQL todos los eventos y sus auditorías.
 export function conciliarAgenda(eventos,fuentes=[]){
+ const clave=e=>JSON.stringify([e.sede,normal(e.cliente),normal(e.titulo)]);
+ const indice=new Map();
+ for(const f of fuentes){
+  const k=clave(f);
+  if(!indice.has(k))indice.set(k,[]);
+  indice.get(k).push(f);
+ }
  const es=eventos.map(e=>({...e,equipo:[...(e.equipo||[])],inventarios:[...(e.inventarios||[])],referenciasConservadas:[]}));
  for(const e of es){
   e.explicacionEstado='Estado registrado en IMS; la prioridad y la frecuencia no cambian el estado automáticamente.';
-  const fs=fuentes.filter(f=>f.sede===e.sede&&normal(f.cliente)===normal(e.cliente)&&normal(f.titulo)===normal(e.titulo)&&(Number(f.origen_fila)===Number(e.origen_fila)||f.fecha_inicio===e.fecha_inicio));
+  const fs=(indice.get(clave(e))||[]).filter(f=>(Number(f.origen_fila)===Number(e.origen_fila)||f.fecha_inicio===e.fecha_inicio));
   if(fs.length===1){const f=fs[0];e.referenciaArchivo=f.referenciaArchivo||'';
    e.planificacionGoogle=Object.fromEntries(['mes','categoria','frecuencia','prioridad','observacion','fecha_inicio','fecha_fin','duracion','estado','responsable_nombre','origen_fila'].map(k=>[k,f[k]??null]));
    if(e.origen!=='NATIVO'&&Number(e.version)===0){for(const k of ['categoria','frecuencia','prioridad','observacion','fecha_inicio','fecha_fin','duracion','estado','avance'])if(f[k]!==undefined)e[k]=f[k];e.explicacionEstado='Estado de la última lectura confirmada del cronograma de Google Sheets.';}

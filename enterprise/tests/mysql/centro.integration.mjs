@@ -820,3 +820,15 @@ test('perfiles de sede protegen conteos y enrutan solicitudes sin otorgar admini
  assert.equal((await post('centro/trabajos',{tipo:'PUBLICACION'})).response.status,403);
  assert.equal((await post('centro/trabajos',{tipo:'AUDITORIA'})).response.status,202);
 });
+
+test('dashboard conserva la lectura UIO aunque existan más de 64 lecturas posteriores de otra sede y evita repetir agendas',async t=>{
+ const f=await fixtureCentro(pool,t),p={actorId:f.actor};
+ const filas=Array.from({length:67},(_,i)=>[randomUUID(),f.actor,'GOOGLE_ESTADOS','COMPLETO','{}',
+  JSON.stringify({sedesConsultadas:[i?'GYE':'UIO'],agenda:[{sede:i?'GYE':'UIO',titulo:'Prueba'}],mensaje:'Lectura'}),
+  new Date(Date.UTC(2035,0,1,0,0,i)),new Date(Date.UTC(2035,0,1,0,0,i))]);
+ await pool.query('INSERT INTO ims_cm_trabajo(id,actor_id,tipo,estado,parametros,resultado,creado_en,actualizado_en) VALUES ?',[filas]);
+ const r=await consultarCentro(runtime,p,'dashboard');
+ assert.match(String(r.ultimaLecturaAgenda),/2035-01-01[ T]00:00:00/);
+ assert.equal(r.trabajos.length,10);
+ assert.ok(r.trabajos.every(x=>x.resultado.mensaje==='Lectura'&&!('agenda' in x.resultado)));
+});

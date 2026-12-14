@@ -144,7 +144,7 @@ def main():
     estado = json.loads(p.privado(carpeta / 'estado_despliegue.json').read_text())
     solicitud = json.loads(p.privado(carpeta / 'solicitud.json').read_text())
     p.exigir(estado.get('revision') == args.revision, 'La instalación de esta revisión no está confirmada.')
-    transporte = https.TransporteTLS(https.CERTIFICADO, tiempo_espera=75, limite_respuesta=8 * 1024 * 1024)
+    transporte = https.TransporteTLS(https.CERTIFICADO, tiempo_espera=60, limite_respuesta=8 * 1024 * 1024)
     if os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
         from comprobar_operacion import lector_interactivo
         solicitud['lector'] = lector_interactivo(solicitud['lector'])

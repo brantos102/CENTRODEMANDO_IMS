@@ -42,7 +42,14 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         try:
             datos = json.loads(raw)
         except (ValueError, UnicodeError):
-            raise PublicacionError('Respuesta incompatible en ' + etapa + '.') from None
+            tipo = str(h.get('content-type', '')).split(';')[0].strip().lower()
+            if tipo not in ('text/html', 'application/json', 'text/plain'):
+                tipo = 'otro'
+            ms = round((time.monotonic() - inicio) * 1000)
+            if progreso:
+                progreso({'etapa': etapa, 'estado': 'JSON_INVALIDO', 'http': status,
+                          'milisegundos': ms, 'bytes': len(raw), 'tipo': tipo})
+            raise PublicacionError(f'Respuesta incompatible en {etapa} (HTTP {status}, {tipo}, {len(raw)} bytes, {ms} ms).') from None
         if progreso:
             progreso({'etapa': etapa, 'estado': 'RESPUESTA', 'http': status,
                       'milisegundos': round((time.monotonic() - inicio) * 1000)})
