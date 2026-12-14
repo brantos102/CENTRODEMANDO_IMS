@@ -378,10 +378,29 @@ async function comprobarAgenda(e){
   const r=await api('/api/centro/agenda-diagnostico?evento='+encodeURIComponent(e.id));d.replaceChildren();
   d.append(nodo('p',r.nota),nodo('p','Comprobado: '+new Date(r.consultadoEn).toLocaleString('es-EC')),nodo('h3','Google Calendar'));
   d.append(nodo('p',r.calendar.error||(!r.calendar.encontrado?'Evento no encontrado en Google.':r.calendar.cancelado?'Evento cancelado en Google.':'Evento encontrado en Google.')));
-  if(!r.calendar.error)d.append(nodo('p','Sincronización automática: '+(r.calendar.automatico?'activa':'inactiva')+' · Avisos al equipo: '+(r.calendar.notificarEquipo?'activos':'inactivos')+' · Líderes y administradores de sede: '+(r.calendar.invitarMandos&&r.calendar.notificarEquipo?'incluidos':'solo asignados')));
+  if(!r.calendar.error)d.append(nodo('p','Sincronización automática: '+(r.calendar.automatico?'activa':'inactiva')+' · Avisos al equipo: '+(r.calendar.notificarEquipo?'activos':'inactivos')+' · Líderes, coordinadores y administradores de sede: '+(r.calendar.invitarMandos&&r.calendar.notificarEquipo?'incluidos':'solo asignados')));
+  const faltan=r.calendar.faltantes||[];
+  if(r.calendar.encontrado&&!r.calendar.cancelado&&faltan.length){
+   d.append(nodo('p','Faltan '+faltan.length+' de '+r.equipo.length+' invitados previstos.','error'));
+   if(r.calendar.notificarEquipo&&r.estado!=='Entregado'){
+    const reparar=nodo('button','Sincronizar e invitar al equipo','principal'),estado=nodo('p');
+    reparar.onclick=async()=>{
+     if(!confirm('Google notificará cambios al equipo de esta tarea. ¿Sincronizar el evento?'))return;
+     reparar.disabled=true;estado.textContent='Comprobando la sincronización…';
+     try{const j=await encolar('CALENDARIO',{eventoId:e.id});await esperarTrabajo(j.trabajoId);await comprobarAgenda(e);}
+     catch(err){estado.textContent=err.message+' Actualiza la comprobación antes de repetir.';}
+    };
+    d.append(reparar,estado);
+   }
+  }
   const t=nodo('div',undefined,'scroll');d.append(t);const nombres={accepted:'Aceptada',declined:'Rechazada',tentative:'Tentativa',needsAction:'Pendiente de respuesta'};
   tabla(t,['Destinatario de Calendar','Correo','Invitación en Google'],r.equipo.map(u=>{const a=r.calendar.invitados?.find(a=>a.correo?.toLowerCase()===u.correo.toLowerCase());return [u.nombre,u.correo,r.calendar.error?'Sin verificar':a?(nombres[a.respuesta]||a.respuesta):'No figura como invitado'];}));
   d.append(nodo('h3','Correos de recordatorio'),nodo('p',r.correo.configurado?'Canal: '+r.correo.canal+' · Automáticos: '+(r.correo.automaticos?'activos':'inactivos'):'No hay un canal de correo configurado.'));
+  d.append(nodo('p','Recordatorios para el equipo asignado: '+(r.asignados.join(', ')||'sin destinatarios activos')+'.'),
+   nodo('p','Periodo automático: '+r.correo.desde+' a '+r.correo.hasta+(r.estado==='Entregado'?' · Tarea entregada':r.correo.enPeriodo?' · Dentro del periodo':' · Fuera del periodo')));
+  if(!r.trabajos.some(x=>x.tipo==='RECORDATORIO'))d.append(nodo('p','No aparecen recordatorios en los últimos trabajos de esta tarea.'));
+  if(r.asignados.length&&r.estado!=='Entregado')d.append(boton('Preparar recordatorio',()=>recordatorio(e)));
+  d.append(nodo('h3','Historial de Calendar y correo'));
   const j=nodo('div',undefined,'scroll');d.append(j);tabla(j,['Tipo','Estado','Fecha','Confirmación','Destinatarios confirmados'],r.trabajos.map(x=>[x.tipo,x.estado,x.fecha,x.omitido?'Omitido':x.enviado?'Envío confirmado por proveedor':x.sincronizado?'Calendar sincronizado':'Sin confirmación de envío',x.destinatarios?.join(', ')||'No registrados en este trabajo']));
   if(!r.trabajos.length)d.append(nodo('p','No hay trabajos individuales registrados para este evento. La consulta remota también detecta eventos sincronizados por lote.'));
   d.append(boton('Actualizar comprobación',()=>comprobarAgenda(e)),boton('Volver a la tarea',()=>detalleEvento(e)));

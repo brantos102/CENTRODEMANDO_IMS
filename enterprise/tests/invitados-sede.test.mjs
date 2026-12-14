@@ -12,12 +12,27 @@ test('Calendar amplía solo a líderes y admins activos de la sede sin duplicar 
  CREATE TABLE ims_cm_equipo(evento_id,actor_id,estado);
  INSERT INTO ims_cm_evento VALUES('${id}','GYE',0,1);
  INSERT INTO ims_cm_equipo VALUES('${id}',1,'ACTIVO'),('${id}',4,'ACTIVO');`);
- for(const [i,rol] of ['LIDER','ADMIN','LIDER','OPERARIO','OPERARIO','ADMIN','LIDER'].entries()){
+ for(const [i,rol] of ['LIDER','ADMIN','LIDER','OPERARIO','OPERARIO','ADMIN','LIDER','COORDINADOR'].entries()){
  const n=i+1;db.exec(`INSERT INTO ims_cm_acceso VALUES(${n},'${n===6?'UIO':'GYE'}');
  INSERT INTO ims_op_actor VALUES(${n},${n===7?0:1});
  INSERT INTO ims_cm_perfil VALUES(${n},'${rol}');
  INSERT INTO ims_auth_usuario VALUES(${n},'Prueba','${n}@example.org');`);}
  const c={execute:(sql,args)=>[db.prepare(sql).all(...args)]};
  assert.deepEqual((await equipoRecordatorio(c,id)).map(x=>x.actor_id),[1,4]);
- assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4]);db.close();
+ assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4,8]);db.close();
+});
+import {sincronizarAgendaVerificada} from '../src/centro/conectores.mjs';
+test('repara el mismo evento, exige confirmación de invitados y evita repetir avisos',async()=>{
+ const id='11111111-1111-4111-8111-111111111111',cfg={notificarEquipo:true,calendario:'primary'},e={id,fecha_inicio:'2026-12-14',duracion:1,asistentes:['a@example.org','b@example.org']};
+ let evento={extendedProperties:{private:{imsEvento:id}},attendees:[{email:e.asistentes[0],responseStatus:'accepted'}]},writes=0;
+ const mock=async(url,o)=>{
+  if(url.includes('oauth2'))return Response.json({access_token:'fake'});
+  if(o.method){assert.equal(o.method,'PUT');assert.match(url,/sendUpdates=all/);evento=JSON.parse(o.body);if(++writes===1)evento.attendees.pop();}
+  return Response.json(evento);
+ };
+ await assert.rejects(sincronizarAgendaVerificada(cfg,e,mock),/no confirmó/);
+ assert.equal((await sincronizarAgendaVerificada(cfg,e,mock)).invitadosConfirmados,2);
+ assert.equal(evento.attendees[0].responseStatus,'accepted');
+ assert.equal((await sincronizarAgendaVerificada(cfg,e,mock)).sinCambios,true);
+ assert.equal(writes,2);
 });

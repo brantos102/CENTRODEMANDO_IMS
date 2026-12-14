@@ -38,7 +38,14 @@ export async function sincronizarEventoGoogle(config,e,fetchImpl=fetch){
  e={...e,fecha_inicio:e.fecha_inicio instanceof Date?e.fecha_inicio.toISOString().slice(0,10):e.fecha_inicio,fecha_fin:e.fecha_fin instanceof Date?e.fecha_fin.toISOString().slice(0,10):e.fecha_fin};
  const id='ims'+e.id.replaceAll('-',''),prop={private:{imsEvento:e.id}},inicio=e.fecha_inicio,fin=new Date(Date.parse(finalEvento(e)+'T12:00Z')+86400000).toISOString().slice(0,10),body={id,summary:e.cliente+' · '+e.titulo,description:[e.observacion||'','Sede: '+(e.sede||''),'Estado: '+e.estado,'Responsable: '+(e.responsable_nombre||'Sin asignar'),'ITSANET IMS'].join('\n'),reminders:{useDefault:false,overrides:[{method:'popup',minutes:1440},{method:'email',minutes:1440},{method:'popup',minutes:60}]},start:{date:inicio},end:{date:fin},extendedProperties:prop};
  if(config.notificarEquipo){body.attendees=(e.asistentes||[]).map(email=>({email:correoCanonico(email)}));}const aviso=config.notificarEquipo?'all':'none';
- const prev=await google(config,'/events/'+id,{},fetchImpl);if(prev.status===200){const dato=await prev.json();exigir(dato.extendedProperties?.private?.imsEvento===e.id,'CONEXION_RECHAZADA','El evento remoto no pertenece a este Centro de Mando.');if(!config.notificarEquipo&&dato.attendees)body.attendees=dato.attendees;const comparable=x=>JSON.stringify([x.summary||'',x.description||'',x.start?.date,x.end?.date,(x.attendees||[]).map(a=>a.email.toLowerCase()).sort(),x.reminders]);if(!e.eliminado&&comparable(dato)===comparable(body))return {sincronizado:true,sinCambios:true};const r=await google(config,'/events/'+id+'?sendUpdates='+aviso,{method:e.eliminado?'DELETE':'PUT',body:e.eliminado?undefined:JSON.stringify(body)},fetchImpl);exigir(r.ok,'CONEXION_RECHAZADA','No se confirmó la actualización del calendario.');}
+ const prev=await google(config,'/events/'+id,{},fetchImpl);if(prev.status===200){const dato=await prev.json();exigir(dato.extendedProperties?.private?.imsEvento===e.id,'CONEXION_RECHAZADA','El evento remoto no pertenece a este Centro de Mando.');if(!config.notificarEquipo&&dato.attendees)body.attendees=dato.attendees;if(!e.eliminado){
+ exigir(dato.status!=='cancelled'&&!dato.attendeesOmitted,'CONEXION_RECHAZADA','Evento cancelado o lista de invitados incompleta.');
+ if(config.notificarEquipo){
+  const previos=new Map((dato.attendees||[]).map(a=>[a.email.toLowerCase(),a]));
+  body.attendees=body.attendees.map(a=>previos.get(a.email.toLowerCase())||a);
+ }
+}
+const comparable=x=>JSON.stringify([x.summary||'',x.description||'',x.start?.date,x.end?.date,(x.attendees||[]).map(a=>a.email.toLowerCase()).sort(),x.reminders]);if(!e.eliminado&&comparable(dato)===comparable(body))return {sincronizado:true,sinCambios:true};const r=await google(config,'/events/'+id+'?sendUpdates='+aviso,{method:e.eliminado?'DELETE':'PUT',body:e.eliminado?undefined:JSON.stringify(body)},fetchImpl);exigir(r.ok,'CONEXION_RECHAZADA','No se confirmó la actualización del calendario.');}
  else if(prev.status===404){if(!e.eliminado){const r=await google(config,'/events?sendUpdates='+aviso,{method:'POST',body:JSON.stringify(body)},fetchImpl);exigir(r.ok,'CONEXION_RECHAZADA','No se confirmó la creación del evento en el calendario.');}}
  else exigir(false,'CONEXION_RECHAZADA','No se pudo consultar el calendario.');return {sincronizado:true};
 }
@@ -50,6 +57,21 @@ export async function verificarEventoGoogle(config,eventoId,esperados,fetchImpl=
  if(r.status===404)return {encontrado:false,http:404,invitados:[],faltantes:esperados};
  exigir(r.ok,'CONEXION_RECHAZADA','Google no permitió comprobar el evento.');
  const d=await r.json();exigir(d.extendedProperties?.private?.imsEvento===eventoId,'CONEXION_RECHAZADA','El evento de Google no corresponde a IMS.');
+ exigir(!d.attendeesOmitted,'CONEXION_RECHAZADA','Google devolvió invitados incompletos.');
  const invitados=(d.attendees||[]).map(a=>({correo:a.email,respuesta:a.responseStatus||'needsAction'}));
  return {encontrado:true,cancelado:d.status==='cancelled',actualizadoEn:d.updated||null,invitados,faltantes:esperados.filter(x=>!invitados.some(a=>a.correo?.toLowerCase()===x.toLowerCase()))};
+}
+
+// El trabajador solo confirma invitaciones tras comprobar el evento de IMS.
+export async function sincronizarAgendaVerificada(config,e,fetchImpl=fetch){
+ const r=await sincronizarEventoGoogle(config,e,fetchImpl);
+ if(e.eliminado||!config.notificarEquipo)return r;
+ const esperados=e.asistentes||[];
+ if(!esperados.length)return {...r,invitadosConfirmados:0,sinDestinatarios:true};
+ if(!r.sinCambios){
+  const v=await verificarEventoGoogle(config,e.id,esperados,fetchImpl);
+  exigir(v.encontrado&&!v.cancelado&&!v.faltantes.length,'CONEXION_RECHAZADA',
+   'Calendar no confirmó todos los invitados. Revisa la tarea antes de reintentar.');
+ }
+ return {...r,invitadosConfirmados:esperados.length};
 }

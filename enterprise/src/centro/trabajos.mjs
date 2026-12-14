@@ -21,7 +21,7 @@ import {uuidEstable} from '../migracion/modelo.mjs';
 import {correoCanonico} from '../auth/credenciales.mjs';
 import {consolidarCentro,reporteInventario} from './reportes.mjs';
 import {zip} from './archivos.mjs';
-import {obtenerConector,sincronizarEventoGoogle} from './conectores.mjs';
+import {obtenerConector,sincronizarAgendaVerificada} from './conectores.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 export async function solicitarTrabajo(pool,p,s){
  uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO','ZIP','REPORTE','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
@@ -52,7 +52,7 @@ export async function descargarTrabajo(pool,p,id){uuid(id);return transaccionOpe
  });}
 // La sincronización conserva prioridad corta; un trabajo antiguo no queda postergado indefinidamente.
 export async function seleccionarTrabajoPendiente(pool){const [[job]]=await pool.execute("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE' ORDER BY (creado_en<=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 1 MINUTE)) DESC,(tipo='PLANILLA_GOOGLE') DESC,(tipo='CONTEOS_GOOGLE') DESC,creado_en,id LIMIT 1");return job;}
-export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarEventoGoogle,cronograma=sincronizarCronogramaGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
+export function iniciarTrabajadorCentro({pool,clave,actorAutomatico,enviar,google=sincronizarAgendaVerificada,cronograma=sincronizarCronogramaGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
  const enviarAgenda=async(config,e,publicarCronograma=false)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await equipoRecordatorio(pool,e.id,{invitarMandos:config.invitarMandos===true});exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien asistentes de Calendar.');asistentes=[...new Set(us.map(u=>u.correo.trim().toLowerCase()))];}if(!publicarCronograma)return google(config,{...e,asistentes});const resultados=await Promise.allSettled([google(config,{...e,asistentes}),cronograma(config,e)]);for(const r of resultados)if(r.status==='rejected')throw r.reason;return {...resultados[0].value,cronograma:resultados[1].value};};
  const correo=async mensaje=>enviar?enviar(await obtenerConector(pool,'SMTP',clave),mensaje):enviarCorreoConfigurado(pool,clave,mensaje);
  let ocupado=false,cerrado=false,enCurso=Promise.resolve(),ultimoPlan='',ultimoConteos=0;
