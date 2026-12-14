@@ -226,6 +226,8 @@ def main():
     parser.add_argument('--operacion-nativa', action='store_true', help='Usa el perfil propio preparado; solo inventarios nuevos, histórico protegido.')
     parser.add_argument('--erp-consulta', action='store_true', help='Habilita consulta ERP sin importación ni cambios de inventario.')
     parser.add_argument('--erp-creacion', action='store_true', help='Habilita creación nativa desde extracciones revisadas.')
+    parser.add_argument('--erp-en-base', action='store_true', dest='erp_en_base',
+                        help='El registro ERP vive cifrado en la base: las cuentas se dan de alta desde la interfaz.')
     parser.add_argument('--centro', action='store_true', help='Habilita el Centro de Mando previamente recuperado.')
     parser.add_argument('--actualizar-conteo', action='store_true', help='Aplica la migración 018 sobre el Centro ya instalado.')
     parser.add_argument('--conteos-esperados', type=int, required=True)
@@ -234,6 +236,7 @@ def main():
                         help='Instalacion limpia: el historico se comprueba en cero.')
     args = parser.parse_args()
     exigir(not args.erp_creacion or args.erp_consulta and args.operacion_nativa,'Creación ERP requiere consulta y operación nativa.')
+    exigir(not args.erp_en_base or args.erp_consulta,'El registro ERP en base requiere habilitar la consulta.')
     os.umask(0o077)
     exigir(bool(re.fullmatch('[a-f0-9]{40}', args.revision)), 'Revisión inválida.')
     if args.sin_datos:
@@ -319,7 +322,7 @@ def main():
         if args.erp_consulta:
             exigir(args.operacion_nativa, 'ERP requiere el perfil operativo propio.')
             from preparar_erp import validar_entorno
-            erp_meta=validar_entorno(repo,datos,args.revision,creacion=args.erp_creacion)
+            erp_meta=validar_entorno(repo,datos,args.revision,creacion=args.erp_creacion,en_base=args.erp_en_base)
         nueva = unidad_release(release, carpeta, args.revision, operacion=args.operacion_nativa, erp=args.erp_consulta,centro=args.centro)
         validar = carpeta / ('unidad_validar_' + args.revision + '.service')
         if validar.exists():
@@ -339,7 +342,7 @@ def main():
             interfaz = comprobar_interfaz(transporte, release) if args.centro else {}
             if args.operacion_nativa:
                 from comprobar_operacion import comprobar
-                return {**interfaz,'perfil_operacion_verificado':True,**comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas, erp_conexiones=erp_meta['conexiones'] if erp_meta else None,erp_creacion=args.erp_creacion,centro=args.centro,
+                return {**interfaz,'perfil_operacion_verificado':True,**comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas, erp_conexiones=erp_meta.get('conexiones') if erp_meta else None,erp_creacion=args.erp_creacion,centro=args.centro,
                                  progreso=lambda dato: print(json.dumps({'comprobacion_despliegue': dato}), flush=True))}
             return https.comprobar_acceso(transporte, s['lector'], args.conteos_esperados,
                                          filas_esperadas=args.filas_esperadas)

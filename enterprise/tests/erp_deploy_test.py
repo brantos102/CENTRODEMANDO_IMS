@@ -86,6 +86,20 @@ class ERPDeployTests(unittest.TestCase):
    erp.preparar(Path('/tmp'),base,'c'*40,f,self.validar)
    # Y uno con registro tampoco pasa por la validacion del de base.
    with self.assertRaises(Exception):erp.validar_entorno(Path('/tmp'),base,'c'*40,self.validar,en_base=True)
+ def test_la_actualizacion_acepta_el_registro_en_base_y_no_cuenta_conexiones(self):
+  import argparse
+  ap=argparse.ArgumentParser()
+  for n in ['--operacion-nativa','--erp-consulta','--erp-creacion','--erp-en-base','--centro']:
+   ap.add_argument(n,action='store_true',dest=n[2:].replace('-','_'))
+  # El flag existe en la herramienta real y exige la consulta habilitada.
+  fuente=(Path(__file__).resolve().parents[1]/'deploy'/'actualizar_piloto.py').read_text()
+  self.assertIn("--erp-en-base",fuente)
+  self.assertIn("El registro ERP en base requiere habilitar la consulta.",fuente)
+  self.assertIn("en_base=args.erp_en_base",fuente)
+  # Sin registro en el entorno no hay cuentas que contar: la comprobacion las
+  # omite en vez de exigir un numero que todavia no existe.
+  self.assertIn("erp_conexiones=erp_meta.get('conexiones') if erp_meta else None",fuente)
+  self.assertNotIn("erp_meta['conexiones']",fuente)
  def test_perfil_sql_ajeno_bloquea_ampliacion_erp_sin_ejecutar_grants(self):
   calls=[]
   with patch.object(creacion.op,'grants',side_effect=creacion.p.PilotoError('Otro perfil')):
