@@ -7,7 +7,37 @@ export const hash=x=>createHash('sha256').update(JSON.stringify(ordenar(x))).dig
 function ordenar(x){return Array.isArray(x)?x.map(ordenar):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordenar(x[k])])):x;}
 export const normal=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 export const RANGO={ADMIN:4,COORDINADOR:3,LIDER:2,OPERARIO:1,AUDITOR:1};
-export function permisos(rol){return {administrar:rol==='ADMIN',crear:['ADMIN','COORDINADOR','LIDER'].includes(rol),exportar:['ADMIN','COORDINADOR'].includes(rol),usuarios:['ADMIN','COORDINADOR','LIDER'].includes(rol),analitica:['ADMIN','COORDINADOR','LIDER'].includes(rol),recordatorios:['ADMIN','COORDINADOR'].includes(rol)};}
+/* Que puede hacer cada rol. Lo que trae el codigo es la operacion de Ecuador;
+   otra operacion puede repartirlo distinto y lo declara con IMS_PERMISOS_ROL,
+   en la forma permiso=ROL,ROL;permiso=ROL. ADMIN conserva siempre todo: un
+   despliegue no puede dejarse sin administracion por una variable mal escrita.
+   La politica de interfaz sigue pudiendo RESTRINGIR sobre esto, nunca ampliar. */
+const PERMISOS_BASE=Object.freeze({
+ administrar:['ADMIN'],
+ crear:['ADMIN','COORDINADOR','LIDER'],
+ exportar:['ADMIN','COORDINADOR'],
+ usuarios:['ADMIN','COORDINADOR','LIDER'],
+ analitica:['ADMIN','COORDINADOR','LIDER'],
+ recordatorios:['ADMIN','COORDINADOR']
+});
+const ROLES=['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'];
+export function permisosDesde(valor,base=PERMISOS_BASE){
+ const mapa={...base};
+ for(const par of String(valor??'').split(';')){
+  const texto=par.trim();if(!texto)continue;
+  const corte=texto.indexOf('=');
+  exigir(corte>0,'SOLICITUD_INVALIDA','IMS_PERMISOS_ROL usa permiso=ROL,ROL separados por punto y coma.');
+  const permiso=texto.slice(0,corte).trim();
+  exigir(Object.hasOwn(base,permiso),'SOLICITUD_INVALIDA','IMS_PERMISOS_ROL nombra un permiso que no existe: '+permiso+'.');
+  const roles=texto.slice(corte+1).split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+  exigir(roles.length&&roles.every(r=>ROLES.includes(r)),'SOLICITUD_INVALIDA','IMS_PERMISOS_ROL nombra un rol que no existe en '+permiso+'.');
+  mapa[permiso]=[...new Set(roles.includes('ADMIN')?roles:['ADMIN',...roles])];
+ }
+ exigir(mapa.administrar.length===1&&mapa.administrar[0]==='ADMIN','SOLICITUD_INVALIDA','La administracion no se delega: administrar es solo de ADMIN.');
+ return Object.freeze(mapa);
+}
+export const PERMISOS_ROL=permisosDesde(process.env.IMS_PERMISOS_ROL);
+export function permisos(rol){return Object.fromEntries(Object.entries(PERMISOS_ROL).map(([k,rs])=>[k,rs.includes(rol)]));}
 export function puedeCrearRol(rol,nuevo){return !!RANGO[nuevo]&&(rol==='ADMIN'||RANGO[rol]>RANGO[nuevo]);}
 export function texto(x,max=255,requerido=false){exigir(typeof x==='string'&&[...x].length<=max&&(!requerido||!!x.trim()));return x.trim();}
 export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x));return x;}
