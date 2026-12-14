@@ -1,4 +1,6 @@
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -261,6 +263,71 @@ class InstalacionLimpiaTest(unittest.TestCase):
             # el entorno del Centro quedo escrito
             self.assertTrue((datos / 'centro' / ('a' * 40 + '.env')).exists())
 
+
+class RepartoDeRangosTest(unittest.TestCase):
+ """El reparto de rangos viaja al servicio en el entorno del Centro. Sin el, el
+ proceso arranca con el de Ecuador aunque la base sea de otra operacion."""
+ def entorno(self, datos, extra=''):
+  carpeta = datos/'centro'; carpeta.mkdir(parents=True, exist_ok=True); os.chmod(carpeta, 0o700)
+  clave = 'a'*64
+  (carpeta/'clave_propia').write_text(clave+'\n'); (carpeta/'clave_propia').chmod(0o600)
+  env = carpeta/(('b'*40)+'.env')
+  env.write_text('IMS_CENTRO_HABILITADO=1\nIMS_CENTRO_CLAVE='+clave+'\nIMS_CENTRO_ADMIN_ID='+('c'*8)+'-'+('c'*4)+'-'+('c'*4)+'-'+('c'*4)+'-'+('c'*12)+'\n'+extra)
+  env.chmod(0o600)
+  return env
+ def test_el_entorno_que_se_escribe_lleva_el_reparto_declarado(self):
+  clave='a'*64; actor=('c'*8)+'-'+('c'*4)+'-'+('c'*4)+'-'+('c'*4)+'-'+('c'*12)
+  base='IMS_CENTRO_HABILITADO=1\nIMS_CENTRO_CLAVE='+clave+'\nIMS_CENTRO_ADMIN_ID='+actor+'\n'
+  # Ecuador: el entorno queda exactamente como antes de este cambio.
+  self.assertEqual(cm.texto_entorno(clave,actor,{}),base)
+  # Argentina: el reparto se escribe a continuacion, o el servicio arranca con
+  # el de Ecuador aunque la base sea de otra operacion.
+  escrito=cm.texto_entorno(clave,actor,{'IMS_PERMISOS_ROL':'conexionesErp=LIDER',
+                                        'IMS_ROL_WMS':'COORDINADOR=AUDITOR'})
+  self.assertEqual(escrito,base+'IMS_PERMISOS_ROL=\'conexionesErp=LIDER\'\nIMS_ROL_WMS=\'COORDINADOR=AUDITOR\'\n')
+  self.assertTrue(escrito.startswith(base))
+  # y el escritor del entorno es el que usa esta funcion, no otra copia del texto
+  fuente=(Path(__file__).resolve().parents[1]/'deploy'/'preparar_centro.py').read_text()
+  self.assertIn("texto=texto_entorno(k,actor)",fuente)
+  self.assertEqual(fuente.count("IMS_CENTRO_HABILITADO=1\\nIMS_CENTRO_CLAVE="),1)
+ def test_sin_declarar_nada_el_entorno_del_centro_queda_como_estaba(self):
+  self.assertEqual(cm.lineas_rangos({}), '')
+  with tempfile.TemporaryDirectory() as tmp:
+   datos = Path(tmp); os.chmod(datos, 0o700)
+   self.entorno(datos)
+   self.assertTrue(cm.validar_entorno(datos, 'b'*40))
+ def test_el_reparto_declarado_viaja_al_entorno_y_se_valida(self):
+  arg = {'IMS_PERMISOS_ROL':'crear=LIDER;conexionesErp=LIDER',
+         'IMS_AMBITO_ROL':'COORDINADOR=NINGUNO','IMS_ROL_WMS':'COORDINADOR=AUDITOR'}
+  lineas = cm.lineas_rangos(arg)
+  self.assertEqual(lineas, "IMS_PERMISOS_ROL='crear=LIDER;conexionesErp=LIDER'\n"
+                           "IMS_AMBITO_ROL='COORDINADOR=NINGUNO'\n"
+                           "IMS_ROL_WMS='COORDINADOR=AUDITOR'\n")
+  with tempfile.TemporaryDirectory() as tmp:
+   datos = Path(tmp); os.chmod(datos, 0o700)
+   self.entorno(datos, lineas)
+   self.assertTrue(cm.validar_entorno(datos, 'b'*40))
+  # solo algunas de las tres, en el orden de RANGOS
+  self.assertEqual(cm.lineas_rangos({'IMS_ROL_WMS':'COORDINADOR=AUDITOR'}),
+                   "IMS_ROL_WMS='COORDINADOR=AUDITOR'\n")
+ def test_una_declaracion_mal_escrita_se_detiene_antes_de_escribir_el_entorno(self):
+  for malo in [{'IMS_PERMISOS_ROL':'crear'}, {'IMS_PERMISOS_ROL':'crear=lider'},
+               {'IMS_AMBITO_ROL':'COORDINADOR='}, {'IMS_ROL_WMS':'COORDINADOR=AUDITOR\nOTRA=1'},
+               {'IMS_AMBITO_ROL':'x'*1100}]:
+   with self.assertRaises(Exception):
+    cm.lineas_rangos(malo)
+ def test_el_entorno_del_centro_no_admite_lineas_ajenas_ni_repetidas(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   datos = Path(tmp); os.chmod(datos, 0o700)
+   for extra in ['IMS_OTRA_COSA=1\n',
+                 "IMS_ROL_WMS='COORDINADOR=AUDITOR'\nIMS_ROL_WMS='COORDINADOR=AUDITOR'\n",
+                 "IMS_ROL_WMS='COORDINADOR=AUDITOR'\nIMS_AMBITO_ROL='COORDINADOR=NINGUNO'\n",
+                 "IMS_PERMISOS_ROL='crear=lider'\n",
+                 'IMS_PERMISOS_ROL=crear=LIDER\n',
+                 "IMS_PERMISOS_ROL='crear=LIDER\n"]:
+    self.entorno(datos, extra)
+    with self.assertRaises(Exception):
+     cm.validar_entorno(datos, 'b'*40)
 
 class RutasInstalacionTest(unittest.TestCase):
     """Rutas y controles de ejecucion de una instalacion distinta a Ecuador."""

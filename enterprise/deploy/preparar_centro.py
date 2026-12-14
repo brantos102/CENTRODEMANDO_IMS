@@ -199,16 +199,58 @@ def preparar(repo,datos,revision,sin_datos=False):
     clave=carpeta/'clave_propia'
     if not clave.exists():p.escribir(clave,secrets.token_hex(32)+'\n')
     k=p.privado(clave).read_text().strip();p.exigir(bool(re.fullmatch('[a-f0-9]{64}',k)),'Clave de conexiones incompatible.')
-    env=carpeta/(revision+'.env');texto='IMS_CENTRO_HABILITADO=1\nIMS_CENTRO_CLAVE='+k+'\nIMS_CENTRO_ADMIN_ID='+actor+'\n'
+    env=carpeta/(revision+'.env');texto=texto_entorno(k,actor)
     if env.exists():p.exigir(p.privado(env).read_text()==texto,'Entorno del Centro incompatible.')
     else:p.escribir(env,texto)
     resumen=carpeta/('resumen_'+revision+'.json')
     if not resumen.exists():p.escribir(resumen,json.dumps(result,ensure_ascii=False,indent=2)+'\n')
     return {**result,'apache_modificado':False,'puertos_abiertos':[],'otros_proyectos_modificados':False}
 
+# Reparto de rangos de la operacion. Viaja al servicio en el entorno del Centro
+# porque, sin el, el proceso arranca con el reparto de Ecuador aunque la base
+# sea de otra operacion. Lo que no se declara no se escribe: la instalacion
+# conserva el reparto que trae el codigo.
+RANGOS = ('IMS_PERMISOS_ROL', 'IMS_AMBITO_ROL', 'IMS_ROL_WMS')
+FORMA_RANGO = re.compile(r'[A-Za-z]+=[A-Z]+(?:,[A-Z]+)*(?:;[A-Za-z]+=[A-Z]+(?:,[A-Z]+)*)*')
+
+
+def rangos_declarados(entorno=None):
+    entorno = os.environ if entorno is None else entorno
+    declarados = {}
+    for k in RANGOS:
+        v = (entorno.get(k) or '').strip()
+        if not v:
+            continue
+        p.exigir(len(v) <= 1024 and bool(FORMA_RANGO.fullmatch(v)),
+                 k + ' usa la forma clave=ROL,ROL separadas por punto y coma.')
+        declarados[k] = v
+    return declarados
+
+
+def lineas_rangos(entorno=None):
+    d = rangos_declarados(entorno)
+    return ''.join(k + "='" + d[k] + "'\n" for k in RANGOS if k in d)
+
+
+def texto_entorno(clave,actor,entorno=None):
+    """Entorno del Centro para una revision: la llave y el administrador, y a
+    continuacion el reparto de rangos que declare la operacion."""
+    return ('IMS_CENTRO_HABILITADO=1\nIMS_CENTRO_CLAVE='+clave+'\nIMS_CENTRO_ADMIN_ID='+actor+'\n'
+            + lineas_rangos(entorno))
+
+
 def validar_entorno(datos,revision):
     texto=p.privado(datos/'centro'/(revision+'.env')).read_text();lineas=texto.splitlines()
-    p.exigir(len(lineas)==3 and lineas[0]=='IMS_CENTRO_HABILITADO=1' and bool(re.fullmatch('IMS_CENTRO_CLAVE=[a-f0-9]{64}',lineas[1])) and bool(re.fullmatch('IMS_CENTRO_ADMIN_ID=[a-f0-9-]{36}',lineas[2])),'Entorno del Centro incompatible.')
+    p.exigir(len(lineas)>=3 and lineas[0]=='IMS_CENTRO_HABILITADO=1' and bool(re.fullmatch('IMS_CENTRO_CLAVE=[a-f0-9]{64}',lineas[1])) and bool(re.fullmatch('IMS_CENTRO_ADMIN_ID=[a-f0-9-]{36}',lineas[2])),'Entorno del Centro incompatible.')
+    # Las lineas siguientes, si las hay, son el reparto de rangos declarado: en
+    # el orden de RANGOS, sin repetir y con la forma que valida el servicio.
+    esperadas=list(RANGOS)
+    for linea in lineas[3:]:
+        clave,_,valor=linea.partition('=')
+        p.exigir(clave in esperadas,'Entorno del Centro incompatible.')
+        esperadas=esperadas[esperadas.index(clave)+1:]
+        p.exigir(len(valor)<=1026 and valor[:1]=="'" and valor[-1:]=="'"
+                 and bool(FORMA_RANGO.fullmatch(valor[1:-1])),'Reparto de rangos incompatible.')
     p.exigir(lineas[1].split('=',1)[1]==p.privado(datos/'centro/clave_propia').read_text().strip(),'Clave privada distinta; no se activa.')
     return True
 

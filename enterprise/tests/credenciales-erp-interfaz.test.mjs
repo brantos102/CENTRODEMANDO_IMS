@@ -6,7 +6,7 @@ process.env.IMS_SEDES??='UIO,GYE';
 const {origenRegistroERP,referenciaERP,metadatosConexionesERP,validarRegistroRuntimeERP}=await import('../src/conexiones/registro-runtime.mjs');
 const {credencialERP}=await import('../src/centro/conectores.mjs');
 const {crearGestorVistasERP}=await import('../src/conexiones/vistas-erp.mjs');
-const {permisosDesde}=await import('../src/centro/dominio.mjs');
+const {permisosDesde,ambitosDesde,rolesWmsDesde,sinComillas}=await import('../src/centro/dominio.mjs');
 const SEDE='UIO',USER='api.bgh',PASS='Clave-Depot-2026';
 const base=()=>({sede:SEDE,etiqueta:'bgh',clienteId:null,clienteNombre:'BGH S.A.',codigosCliente:[' bgh ','bgh2'],userid:USER,password:PASS});
 const codigo=fn=>{try{fn();return 'SIN_ERROR';}catch(e){return e.codigo||e.message;}};
@@ -101,4 +101,25 @@ test('los errores del alta ERP salen con un codigo que la API sabe traducir',asy
  const usados=new Set([...modulo.slice(inicio).matchAll(/exigir\([^;]*?,'([A-Z_]+)'/g)].map(x=>x[1]));
  assert.ok(usados.size>=3,'el bloque ERP deberia declarar codigos de error');
  assert.deepEqual([...usados].filter(c=>!mapeados.has(c)),[],'estos codigos saldrian como 500');
+});
+
+/* El reparto llega en el EnvironmentFile de la unidad. El valor se escribe entre
+   comillas simples para que un shell que haga source del archivo no corte en el
+   punto y coma; systemd tambien las quita. Los dos casos deben dar lo mismo. */
+test('el reparto se lee igual con comillas que sin ellas',()=>{
+ const crudo='crear=LIDER;exportar=COORDINADOR,LIDER;conexionesErp=LIDER';
+ const esperado=JSON.stringify(permisosDesde(crudo));
+ for(const forma of ["'"+crudo+"'",'"'+crudo+'"',' '+crudo+' ',"  '"+crudo+"'  "])
+  assert.equal(JSON.stringify(permisosDesde(forma)),esperado,'forma rechazada: '+forma);
+ assert.equal(ambitosDesde("'COORDINADOR=NINGUNO'").COORDINADOR,'NINGUNO');
+ assert.equal(rolesWmsDesde('"COORDINADOR=AUDITOR"').COORDINADOR,'AUDITOR');
+ assert.equal(sinComillas("'x'"),'x');
+ assert.equal(sinComillas('"x"'),'x');
+ // una comilla suelta no se adivina: el valor esta mal escrito y debe doler
+ assert.equal(sinComillas("'x"),"'x");
+ assert.throws(()=>permisosDesde("'crear=LIDER"));
+ assert.throws(()=>permisosDesde('crear=LIDER"'));
+ // y el reparto vacio sigue siendo el del codigo
+ for(const vacio of ['',"''",'""','   ',undefined,null])
+  assert.deepEqual(permisosDesde(vacio).crear,['ADMIN','COORDINADOR','LIDER']);
 });

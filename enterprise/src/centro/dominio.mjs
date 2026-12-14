@@ -21,10 +21,18 @@ const PERMISOS_BASE=Object.freeze({
  recordatorios:['ADMIN','COORDINADOR'],
  conexionesErp:['ADMIN']
 });
+/* El valor llega del EnvironmentFile de la unidad. systemd admite comillas
+   alrededor del valor y un shell que haga source del archivo las necesita,
+   porque el punto y coma separa ordenes. Se aceptan las dos formas: asi el
+   servicio arranca con el mismo reparto lea quien lea el archivo. */
+export function sinComillas(valor){
+ const v=String(valor??'').trim();
+ return v.length>=2&&(v[0]==="'"&&v.at(-1)==="'"||v[0]==='"'&&v.at(-1)==='"')?v.slice(1,-1).trim():v;
+}
 const ROLES=['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'];
 export function permisosDesde(valor,base=PERMISOS_BASE){
  const mapa={...base};
- for(const par of String(valor??'').split(';')){
+ for(const par of sinComillas(valor).split(';')){
   const texto=par.trim();if(!texto)continue;
   const corte=texto.indexOf('=');
   exigir(corte>0,'SOLICITUD_INVALIDA','IMS_PERMISOS_ROL usa permiso=ROL,ROL separados por punto y coma.');
@@ -48,7 +56,7 @@ const AMBITO_BASE=Object.freeze({ADMIN:'ADMIN',COORDINADOR:'SUPERVISOR',LIDER:'S
 const AMBITOS=['ADMIN','SUPERVISOR','NINGUNO'];
 export function ambitosDesde(valor,base=AMBITO_BASE){
  const mapa={...base};
- for(const par of String(valor??'').split(';')){
+ for(const par of sinComillas(valor).split(';')){
   const texto=par.trim();if(!texto)continue;
   const corte=texto.indexOf('=');
   exigir(corte>0,'SOLICITUD_INVALIDA','IMS_AMBITO_ROL usa ROL=AMBITO separados por punto y coma.');
@@ -72,7 +80,7 @@ const WMS_BASE=Object.freeze({ADMIN:'ADMIN',COORDINADOR:'ADMIN',LIDER:'ADMIN',OP
 const WMS=['ADMIN','OPERADOR','AUDITOR'];
 export function rolesWmsDesde(valor,base=WMS_BASE){
  const mapa={...base};
- for(const par of String(valor??'').split(';')){
+ for(const par of sinComillas(valor).split(';')){
   const texto=par.trim();if(!texto)continue;
   const corte=texto.indexOf('=');
   exigir(corte>0,'SOLICITUD_INVALIDA','IMS_ROL_WMS usa ROL=ROL_WMS separados por punto y coma.');
