@@ -19,7 +19,7 @@ export function planConteosGoogle(locales,remotas,{reiniciadas=new Set()}={}){
  for(const [rs,m]of [[locales,lm],[remotas,gm]])for(const r of rs){const k=identidad(r);m.set(k,[...(m.get(k)||[]),r]);}
  for(const [k,ls]of lm){const gs=gm.get(k)||[];const l=ls[0],g=gs[0],dato={lineaId:l.id,sku:l.sku,posicion:l.posicion};let motivo;
   if(ls.length!==1||gs.length!==1)motivo='EXISTENCIA_NO_UNIVOCA';
-  else if(reiniciadas.has(l.id))motivo='CONTEO_REINICIADO_EN_IMS';
+  else if(reiniciadas.has(l.id)&&(reiniciadas.get?.(l.id)!==2||l.conteo_1!==g.conteo_1||campos.some(c=>g[c]!=null&&g[c]!==l[c])))motivo='CONTEO_REINICIADO_EN_IMS';
   else if(!secuencia(l)||!secuencia(g))motivo='SECUENCIA_REQUIERE_REVISION';
   else if(String(l.ajuste??'0.000000000')!==String(g.ajuste??'0.000000000'))motivo='AJUSTE_DISTINTO';
   else if(campos.some(c=>l[c]!=null&&g[c]!=null&&l[c]!==g[c]))motivo='CAPTURAS_DISTINTAS';
@@ -49,7 +49,7 @@ export async function sincronizarConteosGoogle(pool,p,clave,{inventarioId=null,f
   try{
    exigir(/^[A-Za-z0-9_-]{20,120}$/.test(inv.archivo),'GOOGLE_REFERENCIA_INVALIDA','Archivo no válido.');
    const cargar=(auxiliar=false)=>transaccionOperativa(pool,p,async c=>{const d=await datosReporteAutorizado(c,p,inv.id);exigir(!d.ciego&&(auxiliar?['EN_PROCESO','EN_VALIDACION','ENTREGADO'].includes(d.inventario.estado):d.inventario.estado==='EN_PROCESO'),'SIN_PERMISO','El inventario no está disponible para sincronizar.');return d;});
-   let local=await cargar(true);const [reset]=await pool.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='reiniciar'",[inv.id]),reiniciadas=new Set(reset.map(r=>JSON.parse(r.resultado).lineaId));
+   let local=await cargar(true);const [reset]=await pool.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='reiniciar' ORDER BY creado_en",[inv.id]),reiniciadas=new Map(reset.map(r=>{const x=JSON.parse(r.resultado);return [x.lineaId,x.desdeEtapa||1];}));
    const base='https://sheets.googleapis.com/v4/spreadsheets/'+inv.archivo;
    const meta=await json(base+'?fields=sheets.properties',{headers}),h=meta.sheets?.find(s=>s.properties.title==='PLANILLA DE CONTEO FISICO')?.properties;exigir(h&&h.gridProperties.rowCount<=10001,'GOOGLE_FORMATO_INVALIDO','Planilla no reconocida.');
    const leer=async()=>{const d=await json(base+'?'+new URLSearchParams({ranges:"'PLANILLA DE CONTEO FISICO'!A1:AD"+h.gridProperties.rowCount,includeGridData:'true',fields:'sheets(data(rowData(values(effectiveValue,formattedValue))))'}),{headers}),rows=d.sheets?.[0]?.data?.[0]?.rowData?.map(r=>r.values||[])||[];

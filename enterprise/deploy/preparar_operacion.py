@@ -85,17 +85,17 @@ def triggers(repo, admin=p.admin_mysql, series=False):
         esperado = [m[1], m[2], m[3]]
         temporal = 'ims_nat_guard_linea_actualizacion'
         guardia = []
-        hash_anterior = 'f40959c52da658878be5b96247c3df47e95b48406ece6e7cef5bcf56361cd872'
+        hashes_anteriores = ('f6fbbd847c81b0a4293be40a1c1ca0a2c1a81330027f2b4f835e64a63b2d0b27', 'f40959c52da658878be5b96247c3df47e95b48406ece6e7cef5bcf56361cd872')
         if nombre == 'ims_nat_guard_linea_update':
             guardia = admin(f"SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{DB}' AND TRIGGER_NAME='{temporal}';")
             if guardia:
                 p.exigir(len(guardia) == 1 and guardia[0][:3] == esperado and
-                         hashlib.sha256(bytes.fromhex(guardia[0][3])).hexdigest() == hash_anterior,
+                         hashlib.sha256(bytes.fromhex(guardia[0][3])).hexdigest() in hashes_anteriores,
                          'La protección temporal no coincide con la actualización autorizada.')
         if rows:
             if nombre == 'ims_nat_guard_linea_update' and len(rows) == 1 and rows[0][:3] == esperado:
                 anterior = bytes.fromhex(rows[0][3]).decode()
-                if hashlib.sha256(anterior.encode()).hexdigest() == hash_anterior:
+                if hashlib.sha256(anterior.encode()).hexdigest() in hashes_anteriores:
                     if not guardia:
                         admin(f'USE `{DB}`;\nDELIMITER $$\nCREATE TRIGGER {temporal} BEFORE UPDATE ON ims_op_linea FOR EACH ROW {anterior}$$\nDELIMITER ;')
                         guardia = True

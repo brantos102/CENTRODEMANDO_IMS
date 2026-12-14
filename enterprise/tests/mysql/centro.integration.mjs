@@ -504,6 +504,14 @@ test('ajustes exigen tres conteos, catálogos canónicos y el reinicio del líde
  await assert.rejects(()=>ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:sol}),e=>e.codigo==='SIN_PERMISO');
  await pool.execute("UPDATE ims_cm_perfil SET rol='LIDER' WHERE actor_id=?",[f.actor]);
  await assert.rejects(()=>ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',solicitud:{operacionId:randomUUID(),inventarioId:id,versionEsperada:sol.versionEsperada,estado:'CANCELADO'}}),e=>e.codigo==='SOLICITUD_INVALIDA');
+ const parcial={...sol,operacionId:randomUUID(),desdeEtapa:2};
+ await assert.rejects(()=>runtime.execute('UPDATE ims_op_linea SET conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[linea.id]));
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:parcial});
+ const parcialEstado=(await estado()).lineas[0];
+ assert.deepEqual([parcialEstado.conteo_1,parcialEstado.conteo_2,parcialEstado.conteo_final,parcialEstado.ajuste],['1.000000000',null,null,'0.000000000']);
+ assert.equal((await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:parcial})).repetida,true);
+ for(const etapa of [2,3]){const d=await estado();await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:id,lineaId:linea.id,versionEsperada:d.lineas[0].version,etapa,cantidad:String(etapa)}});}
+ const actualizado=await estado();sol.versionEsperada=actualizado.inventario.version;sol.versionLinea=actualizado.lineas[0].version;
  const r=await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:sol});
  assert.equal((await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:sol})).repetida,true);
  const despues=await estado();assert.deepEqual([despues.lineas[0].conteo_1,despues.lineas[0].conteo_2,despues.lineas[0].conteo_final],[null,null,null]);

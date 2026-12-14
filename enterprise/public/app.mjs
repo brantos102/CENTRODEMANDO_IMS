@@ -270,7 +270,15 @@ function abrirConteo(row){
 }
 async function enviar(record,c){
   if(state.usuario?.actorId!==record.actorId)throw Error('Inicia sesión con la cuenta que capturó este envío.');
-  const data=await api(record.solicitud.firmaGrupo?'/api/conteos/grupo':'/api/conteos',{method:'POST',body:record.solicitud,csrf:state.csrf});
+  let data;
+  try{data=await api(record.solicitud.firmaGrupo?'/api/conteos/grupo':'/api/conteos',{method:'POST',body:record.solicitud,csrf:state.csrf});
+  }catch(e){
+    if(e.status!==409||e.codigo!=='VERSION_DESACTUALIZADA')throw e;
+    // Rechazo definitivo de esta operación. Nunca repetir automáticamente en otra etapa.
+    await confirmarPendiente(record.actorId,record.operacionId);
+    if(actual(c)&&state.inv?.id===record.solicitud.inventarioId){await actualizarPendientes();await cargarLineas();}
+    throw Error('IMS rechazó C'+record.solicitud.etapa+' de '+record.sku+' ('+mostrarCantidad(record.solicitud.cantidad)+'). La línea cambió. Revisa los conteos actuales antes de volver a registrar.');
+  }
   if(!acuseValido(data,record.solicitud))throw Error('La respuesta no confirma esta captura. Conservamos el envío para revisión.');
   await confirmarPendiente(record.actorId,record.operacionId);try{await retirarBorrador(record.actorId,record.solicitud.inventarioId,record.lineaId);}catch{if(actual(c))aviso('Captura confirmada. El borrador local requiere revisión al actualizar.');}if(actual(c)){borradores.delete(record.lineaId);elegidas.delete(record.lineaId);}document.dispatchEvent(new CustomEvent('ims:captura-confirmada',{detail:{id:record.solicitud.inventarioId}}));
   if(actual(c)){ultimaCaptura={lineaId:record.lineaId,sku:record.sku,etapa:record.solicitud.etapa,cantidad:record.solicitud.cantidad,version:data.version};pintarUltimaCaptura();}

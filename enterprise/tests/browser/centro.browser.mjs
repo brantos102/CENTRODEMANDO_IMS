@@ -629,3 +629,23 @@ test('cantidad manual conserva foco al ordenar tabla y guarda 44 solo con Enter'
  await p.keyboard.press('Enter');await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='44');
  [[l]]=await pool.execute('SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);assert.equal(l.conteo_1,'44.000000000');assert.equal(l.conteo_2,null);
 });
+
+test('reconteo manual 318 y 324 recupera un conflicto sin avanzar de etapa',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=conteo]').click();
+ const campo=p.locator('#lineas input[data-borrador]').first();
+ async function contar(v){await campo.fill(v);await campo.press('Enter');}
+ await contar('318');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='318');
+ await pool.execute('UPDATE ims_op_linea SET version=version+1 WHERE inventario_id=?',[r.inventarioId]);
+ await contar('324');
+ await p.getByText('Descartar borrador',{exact:true}).first().click();
+ await p.waitForFunction(()=>!document.querySelector('#lineas input[data-borrador]')?.value);
+ await contar('324');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(4)')?.textContent==='324');
+ await contar('324');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(5)')?.textContent==='324');
+ const [[l]]=await pool.execute('SELECT conteo_1,conteo_2,conteo_final FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);
+ assert.deepEqual(Object.values(l),['318.000000000','324.000000000','324.000000000']);
+});

@@ -76,7 +76,7 @@ async function transaccion(pool,p,fn){
 export {transaccion as transaccionOperativa};
 const CAMPOS={
  retirar:['inventarioId','versionEsperada','codigo','motivo'],
- reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo'],
+ reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo','desdeEtapa'],
  crear:['sede','codigo','clientes','fechaInicio','fechaProgramada','responsable'],
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
@@ -212,11 +212,15 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    exigir(l&&n.perfiles.some(r=>r.cliente_id===l.cliente_id),'SIN_PERMISO','Línea no autorizada.');
    exigir(String(l.version)===s.versionLinea,'VERSION_DESACTUALIZADA','La línea cambió. Actualiza antes de reiniciar.');
    exigir([l.conteo_1,l.conteo_2,l.conteo_final].some(v=>v!==null),'SOLICITUD_INVALIDA','La línea ya está pendiente de contar.');
+   const desdeEtapa=s.desdeEtapa===undefined?1:s.desdeEtapa;
+   exigir(desdeEtapa===1||desdeEtapa===2,'SOLICITUD_INVALIDA','Etapa de anulación inválida.');
+   exigir(desdeEtapa!==2||(l.conteo_1!=null&&l.conteo_2!=null),'SOLICITUD_INVALIDA','No hay segundo conteo confirmado para anular.');
    antes={...antes,lineaId:l.id,versionLinea:String(l.version),conteo_1:l.conteo_1,conteo_2:l.conteo_2,conteo_final:l.conteo_final,ajuste:l.ajuste,motivo:l.motivo,justificacion:l.justificacion};
-   result={inventarioId:n.id,lineaId:l.id,motivo:motivo.trim(),versionLinea:String(BigInt(l.version)+1n),version:await nuevaVersion(c,n)};
+   result={inventarioId:n.id,lineaId:l.id,desdeEtapa,motivo:motivo.trim(),versionLinea:String(BigInt(l.version)+1n),version:await nuevaVersion(c,n)};
    persistir=async()=>{
     await c.execute("UPDATE ims_nat_linea SET ajuste=0,motivo='',justificacion='' WHERE linea_id=?",[l.id]);
-    await c.execute('UPDATE ims_op_linea SET conteo_1=NULL,conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[l.id]);
+    if(desdeEtapa===2)await c.execute('UPDATE ims_op_linea SET conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[l.id]);
+    else await c.execute('UPDATE ims_op_linea SET conteo_1=NULL,conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[l.id]);
    };
   }else if(tipo==='ajustar'){
    exigir(!n.borrador&&['EN_PROCESO','EN_VALIDACION'].includes(n.estado),'INVENTARIO_NO_EDITABLE','El inventario no admite ajustes.');

@@ -21,3 +21,9 @@ test('permisos Drive preservan propietarios, promueven lectores y no envían cor
  const json=async(url,o)=>{calls.push({url,...o});if(o.method==='GET')return {permissions:[{id:'1',role:'owner',type:'user',emailAddress:'owner@example.test'},{id:'2',role:'reader',type:'user',emailAddress:'reader@example.test'}]};return {};};
  const r=await compartirEquipoInventario(pool,'inv','archivo_sintetico_google_12345',json,{});assert.equal(r.editoresConservados,1);assert.equal(r.editoresConcedidos,2);assert.ok(calls.slice(1).every(c=>c.url.includes('sendNotificationEmail=false')));assert.equal(calls[1].method,'PATCH');assert.equal(JSON.parse(calls[2].body).role,'writer');
 });
+test('anulación parcial no recupera C2 anterior y permite publicar el nuevo en celda vacía',()=>{
+ const a={...l,conteo_1:'318.000000000'},b={...a,conteo_2:'324.000000000'},op={reiniciadas:new Map([[l.id,2]])};
+ const bloqueado=planConteosGoogle([a],[b],op);
+ assert.equal(bloqueado.entradas.length,0);assert.equal(bloqueado.incidencias.length,1);
+ assert.equal(planConteosGoogle([b],[a],op).salidas[0].etapa,2);
+});

@@ -30,11 +30,13 @@ BEGIN
      (OLD.conteo_2 IS NOT NULL AND NOT(OLD.conteo_2 <=> NEW.conteo_2)) OR
      (OLD.conteo_final IS NOT NULL AND NOT(OLD.conteo_final <=> NEW.conteo_final)) THEN
    IF NOT (
-    NEW.conteo_1 IS NULL AND NEW.conteo_2 IS NULL AND NEW.conteo_final IS NULL AND NEW.version=OLD.version+1
+    NEW.conteo_2 IS NULL AND NEW.conteo_final IS NULL AND NEW.version=OLD.version+1
     AND EXISTS(SELECT 1 FROM ims_nat_evento e
      JOIN ims_cm_perfil cm ON cm.actor_id=e.actor_id
      JOIN ims_nat_perfil pe ON pe.actor_id=e.actor_id AND pe.inventario_id=OLD.inventario_id AND pe.cliente_id=OLD.cliente_id
      WHERE e.tipo='reiniciar' AND e.inventario_id=OLD.inventario_id AND cm.rol IN ('ADMIN','LIDER') AND pe.rol='SUPERVISOR'
+     AND (NEW.conteo_1 IS NULL OR (OLD.conteo_1 IS NOT NULL AND NEW.conteo_1=OLD.conteo_1 AND OLD.conteo_2 IS NOT NULL
+          AND JSON_UNQUOTE(JSON_EXTRACT(e.resultado,'$.desdeEtapa'))='2'))
      AND JSON_UNQUOTE(JSON_EXTRACT(e.resultado,'$.lineaId'))=OLD.id
      AND JSON_UNQUOTE(JSON_EXTRACT(e.antes,'$.versionLinea'))=CAST(OLD.version AS CHAR)
      AND JSON_UNQUOTE(JSON_EXTRACT(e.resultado,'$.versionLinea'))=CAST(NEW.version AS CHAR))
