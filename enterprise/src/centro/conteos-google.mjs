@@ -1,3 +1,4 @@
+import {pareceCodigoEnCantidad} from '../../public/modelo.mjs';
 import {publicarAuxiliaresGoogle} from './auxiliares-google.mjs';
 import {respuestaLecturaGoogle,ritmoCompartido} from './lectura-google.mjs';
 import {obtenerConector} from './conectores.mjs';
@@ -19,7 +20,8 @@ export function planConteosGoogle(locales,remotas,{reiniciadas=new Set()}={}){
  for(const [rs,m]of [[locales,lm],[remotas,gm]])for(const r of rs){const k=identidad(r);m.set(k,[...(m.get(k)||[]),r]);}
  for(const [k,ls]of lm){const gs=gm.get(k)||[];const l=ls[0],g=gs[0],dato={lineaId:l.id,sku:l.sku,posicion:l.posicion};let motivo;
   if(ls.length!==1||gs.length!==1)motivo='EXISTENCIA_NO_UNIVOCA';
-  else if(reiniciadas.has(l.id)&&(reiniciadas.get?.(l.id)!==2||l.conteo_1!==g.conteo_1||campos.some(c=>g[c]!=null&&g[c]!==l[c])))motivo='CONTEO_REINICIADO_EN_IMS';
+  else if(campos.some(c=>pareceCodigoEnCantidad(l[c])||pareceCodigoEnCantidad(g[c])))motivo='POSIBLE_EAN_EN_CANTIDAD';
+  else if(reiniciadas.has(l.id)&&(![1,2].includes(reiniciadas.get?.(l.id))||(reiniciadas.get(l.id)===2&&l.conteo_1!==g.conteo_1)||campos.some(c=>g[c]!=null&&g[c]!==l[c])))motivo='CONTEO_REINICIADO_EN_IMS';
   else if(!secuencia(l)||!secuencia(g))motivo='SECUENCIA_REQUIERE_REVISION';
   else if(String(l.ajuste??'0.000000000')!==String(g.ajuste??'0.000000000'))motivo='AJUSTE_DISTINTO';
   else if(campos.some(c=>l[c]!=null&&g[c]!=null&&l[c]!==g[c]))motivo='CAPTURAS_DISTINTAS';

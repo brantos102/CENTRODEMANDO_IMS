@@ -1,3 +1,4 @@
+import {pareceCodigoEnCantidad} from '../../public/modelo.mjs';
 import {evaluarEstadoGoogle,guardarEstadoGoogle} from './estado-inventario-google.mjs';
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa,ejecutarOperacion} from '../mysql/operacion-nativa.mjs';
@@ -16,6 +17,7 @@ const identidad=l=>hash([l.cliente_id,l.sku,l.posicion||'',l.serie||'',l.lote||'
 async function autorizar(c,p){const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','La actualización desde Google requiere administración de una sede autorizada.');return pf;}
 async function revisarGrupo(c,p,g,{bloquear=false}={}){
  const pf=await autorizar(c,p);exigir(pf.sedes.includes(g.sede),'SIN_PERMISO','Sede no autorizada para este grupo.');
+ if(g.lineas.some(l=>campos.some(k=>pareceCodigoEnCantidad(l[k]))))return {bloqueo:'POSIBLE_EAN_EN_CANTIDAD',changes:[]};
  const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente ORDER BY id'),porNombre=new Map();for(const cli of clientes){const k=normalizar(cli.nombre);porNombre.set(k,porNombre.has(k)?null:cli.id);}
  // Respetar IDs existentes; solo las nuevas fuentes usan el nombre comercial.
  const [vinculados]=await c.execute('SELECT DISTINCT cl.id,cl.nombre FROM ims_op_linea l JOIN ims_op_inventario i ON i.id=l.inventario_id JOIN ims_op_cliente cl ON cl.id=l.cliente_id LEFT JOIN ims_cm_origen_google og ON og.inventario_id=i.id WHERE (l.origen_drive=? OR og.archivo=?) AND i.codigo_operativo=?',[g.archivo,g.archivo,g.codigo]);

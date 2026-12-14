@@ -1,3 +1,4 @@
+import {pareceCodigoEnCantidad,avisoCodigoCantidad} from '../../public/modelo.mjs';
 import {normalizarSolicitud,ErrorConteo} from '../dominio/conteo.mjs';
 import {distribuirConteo} from '../dominio/grupos-conteo.mjs';
 import {gruposAutorizados} from './consultas.mjs';
@@ -21,6 +22,7 @@ export async function guardarConteoGrupo({pool,principal:p,solicitud:s}){
   exigir(g.vista.version===n.versionEsperada&&g.vista.firmaGrupo===firmaGrupo,'VERSION_DESACTUALIZADA','El grupo cambió. Conserva el borrador y revisa sus capturas.');
   exigir(g.miembros.length<=1000,'SOLICITUD_INVALIDA','El grupo excede mil filas de origen; solicita revisión al administrador.');
   exigir(!n.serieEscaneada||g.miembros.length===1,'SERIE_AMBIGUA','La serie aparece en varias filas de origen. Revisa la existencia antes de registrarla.');
+  exigir(!pareceCodigoEnCantidad(n.cantidad),'SOLICITUD_INVALIDA',avisoCodigoCantidad);
   const asignaciones=distribuirConteo(g.miembros,n.etapa,n.cantidad),guardadas=[];
   for(const {linea,cantidad} of asignaciones){
    const r=await guardarConteo({pool,conexion:c,principal:p,soloNativos:true,solicitud:{...simple,operacionId:uuidEstable('captura-grupo',[n.operacionId,linea.id]),lineaId:linea.id,versionEsperada:String(linea.version),cantidad}});guardadas.push({lineaId:linea.id,cantidad,version:r.version});

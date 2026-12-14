@@ -649,3 +649,17 @@ test('reconteo manual 318 y 324 recupera un conflicto sin avanzar de etapa',asyn
  const [[l]]=await pool.execute('SELECT conteo_1,conteo_2,conteo_final FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);
  assert.deepEqual(Object.values(l),['318.000000000','324.000000000','324.000000000']);
 });
+
+test('EAN en cantidad con Enter no registra C1 y deja corregir a 44',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=conteo]').click();
+ const campo=p.locator('#lineas input[data-borrador]').first();
+ const envios=[];
+ p.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/conteos'))envios.push(req.postDataJSON().cantidad);});
+ await campo.fill('17891792031104');await campo.press('Enter');
+ assert.match(await campo.evaluate(e=>e.validationMessage),/código de barras/);
+ await campo.fill('44');await campo.press('Enter');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='44');
+ assert.deepEqual(envios,['44']);
+});

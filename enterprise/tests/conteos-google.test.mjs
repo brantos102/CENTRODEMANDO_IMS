@@ -27,3 +27,22 @@ test('anulación parcial no recupera C2 anterior y permite publicar el nuevo en 
  assert.equal(bloqueado.entradas.length,0);assert.equal(bloqueado.incidencias.length,1);
  assert.equal(planConteosGoogle([b],[a],op).salidas[0].etapa,2);
 });
+
+import {cantidadCaptura} from '../public/modelo.mjs';
+test('SG: el EAN solo o tras el 1 no es cantidad, tampoco desde Sheets',()=>{
+ for(const v of ['17891345785362','17891792031104','7891792031104','7891345535776']){
+  assert.throws(()=>cantidadCaptura(v),/código de barras/);
+  const mala={...l,conteo_1:v+'.000000000'};
+  for(const [a,b] of [[l,mala],[mala,l]]){
+   const r=planConteosGoogle([a],[b]);
+   assert.equal(r.incidencias[0].motivo,'POSIBLE_EAN_EN_CANTIDAD');
+   assert.equal(r.salidas.length+r.entradas.length,0);
+  }
+ }
+ for(const v of ['0','1','44','318','324','390','1.5'])assert.equal(cantidadCaptura(v),v);
+});
+test('tras anular C1 jamás recupera el valor anterior y publica el nuevo en hoja limpia',()=>{
+ const op={reiniciadas:new Map([[l.id,1]])},a={...l,conteo_1:'324.000000000'};
+ assert.equal(planConteosGoogle([l],[a],op).entradas.length,0);
+ assert.equal(planConteosGoogle([a],[l],op).salidas[0].cantidad,a.conteo_1);
+});

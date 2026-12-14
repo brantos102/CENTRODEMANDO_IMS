@@ -1,3 +1,4 @@
+import {pareceCodigoEnCantidad,avisoCodigoCantidad} from '../../public/modelo.mjs';
 import {randomUUID} from 'node:crypto';
 import {exigirCapturaNativa} from './operacion-nativa.mjs';
 import {ErrorConteo,normalizarSolicitud,prepararCambio} from '../dominio/conteo.mjs';
@@ -66,6 +67,7 @@ export async function guardarConteo({pool,principal,solicitud,soloNativos=false,
         [[serieFisica]]=await c.execute('SELECT id,linea_id FROM ims_nat_serie WHERE inventario_id=? AND cliente_id=? AND serie=? FOR SHARE',[p.inventarioId,linea.cliente_id,p.serieEscaneada]);
         exigir(!serieFisica||serieFisica.linea_id===p.lineaId,'SERIE_DUPLICADA','Esta serie ya está registrada en otra existencia del cliente.');
       }
+      exigir(!pareceCodigoEnCantidad(p.cantidad),'SOLICITUD_INVALIDA',avisoCodigoCantidad);
       const {antes,despues,target}=prepararCambio(linea,p);
       const resultado={ok:true,operacionId:p.operacionId,inventarioId:p.inventarioId,lineaId:p.lineaId,
         clienteId:linea.cliente_id,sku:linea.sku,etapa:p.etapa,cantidad:p.cantidad,version:despues.version};
