@@ -33,8 +33,8 @@ export function filaSeleccionadaERP(r,s){
 }
 /** Caché temporal de consultas de solo lectura, ligada al actor y a su sede.
  * Una extracción a la vez; sin conexiones SQL retenidas durante peticiones ERP. */
-export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,ttlMs=600000,maxFilas=100000,maxBytes=16*1024*1024,presupuestoMs=240000}){
- const trabajos=new Map();let ejecutando=false;
+export function crearGestorVistasERP({conexiones:iniciales,fetchImpl=fetch,ahora=Date.now,ttlMs=600000,maxFilas=100000,maxBytes=16*1024*1024,presupuestoMs=240000}){
+ const trabajos=new Map();let ejecutando=false,conexiones=iniciales;
  const limpiar=()=>{for(const [id,j] of trabajos)if(j.expira<=ahora())trabajos.delete(id);};
  const buscar=(actor,id)=>{exigir(UUID.test(id));limpiar();const j=trabajos.get(id);exigir(j&&j.actor===actor,'ERP_CONSULTA_VENCIDA','La consulta no está disponible. Extrae nuevamente el stock.',410);return j;};
  const estado=j=>({consultaId:j.id,sede:j.seleccion.sede,estado:j.estado,creadaEn:j.fecha,expiraEn:new Date(j.expira).toISOString(),progreso:{...j.progreso},...(j.error?{error:j.error}:{}),...(j.resultado?{totales:j.resultado.totales,cuentas:j.resultado.cuentas,diagnostico:j.resultado.diagnostico}:{}),soloPrevisualizacion:true});
@@ -72,6 +72,14 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
  }
  return {
   listar(sedes){return metadatosConexionesERP(conexiones.filter(c=>sedes.includes(c.sede)));},
+  /* El alta desde la interfaz reemplaza el registro completo. Se rechaza
+     mientras hay una extracción en curso para no cambiar las credenciales
+     bajo los pies de una consulta ya autorizada. */
+  recargar(nuevas){
+   exigir(Array.isArray(nuevas),'SOLICITUD_INVALIDA','Registro ERP inválido.');
+   exigir(!ejecutando,'ERP_OCUPADO','Hay una extracción ERP en curso. Guarda la credencial al terminar.',429);
+   trabajos.clear();conexiones=nuevas;return nuevas.length;
+  },
   iniciar(actor,solicitud,autorizar){
    const seleccion=seleccionERP(solicitud,conexiones),digest=createHash('sha256').update(JSON.stringify(seleccion)).digest('hex');limpiar();
    const previa=trabajos.get(seleccion.consultaId);

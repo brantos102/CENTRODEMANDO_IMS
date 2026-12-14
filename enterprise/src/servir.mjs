@@ -3,8 +3,9 @@ import {iniciarTrabajadorCentro} from './centro/trabajos.mjs';
 import {pathToFileURL} from 'node:url';
 import {crearPoolConteos} from './mysql/conteos.mjs';
 import {crearApi,origenPublico} from './http/api.mjs';
-import {registroERPDesdeEntorno} from './conexiones/registro-runtime.mjs';
+import {registroERPDesdeEntorno,origenRegistroERP} from './conexiones/registro-runtime.mjs';
 import {crearGestorVistasERP} from './conexiones/vistas-erp.mjs';
+import {registroERPDesdeBase} from './centro/conectores.mjs';
 import {validarEsquemaCreacionERP} from './mysql/esquema-erp.mjs';
 
 export function configuracionApi(env){
@@ -24,7 +25,9 @@ export function configuracionApi(env){
   if(env.IMS_CENTRO_HABILITADO!==undefined&&!['0','1'].includes(env.IMS_CENTRO_HABILITADO))throw Error('Modo de Centro inválido.');
   if(env.IMS_CENTRO_HABILITADO==='1'&&env.IMS_OPERACION_NATIVA!=='1')throw Error('Centro requiere operación nativa.');
   if(env.IMS_CENTRO_HABILITADO==='1'&&(!/^[a-f0-9]{64}$/.test(env.IMS_CENTRO_CLAVE||'')||!/^[a-f0-9-]{36}$/.test(env.IMS_CENTRO_ADMIN_ID||'')))throw Error('Centro requiere configuración privada completa.');
-  return {centroHabilitado:env.IMS_CENTRO_HABILITADO==='1',erpCreacion:env.IMS_ERP_CREACION==='1',erpHabilitado:env.IMS_ERP_HABILITADO==='1',operacionNativa:env.IMS_OPERACION_NATIVA==='1',host:'127.0.0.1',port,publicUrl:origenPublico(env.IMS_PUBLIC_URL),soloLectura:env.IMS_SOLO_LECTURA==='1',revision:env.IMS_RELEASE};
+  const erpCredencialesEnBase=origenRegistroERP(env)==='BASE';
+  if(erpCredencialesEnBase&&env.IMS_CENTRO_HABILITADO!=='1')throw Error('Las credenciales ERP en base requieren el Centro de Mando.');
+  return {centroHabilitado:env.IMS_CENTRO_HABILITADO==='1',erpCreacion:env.IMS_ERP_CREACION==='1',erpCredencialesEnBase,erpHabilitado:env.IMS_ERP_HABILITADO==='1',operacionNativa:env.IMS_OPERACION_NATIVA==='1',host:'127.0.0.1',port,publicUrl:origenPublico(env.IMS_PUBLIC_URL),soloLectura:env.IMS_SOLO_LECTURA==='1',revision:env.IMS_RELEASE};
 }
 async function main(){
   const config=configuracionApi(process.env),pool=await crearPoolConteos(process.env);
@@ -38,10 +41,12 @@ async function main(){
     await pool.query('SELECT id FROM ims_op_linea LIMIT 0');
     await pool.query('SELECT linea_id FROM ims_op_detalle_linea LIMIT 0');
     if(config.operacionNativa){await pool.query('SELECT inventario_id FROM ims_nat_inventario LIMIT 0');await pool.query('SELECT id FROM ims_nat_serie LIMIT 0');await pool.query('SELECT id FROM ims_nat_hallazgo LIMIT 0');}
-    const gestorERP=config.erpHabilitado?crearGestorVistasERP({conexiones:registroERPDesdeEntorno(process.env)}):null;
+    const registroBase=async()=>registroERPDesdeBase(pool,process.env.IMS_CENTRO_CLAVE);
+    const gestorERP=config.erpHabilitado?crearGestorVistasERP({conexiones:config.erpCredencialesEnBase?await registroBase():registroERPDesdeEntorno(process.env)}):null;
+    const recargarRegistroERP=gestorERP&&config.erpCredencialesEnBase?async()=>gestorERP.recargar(await registroBase()):null;
     if(config.erpCreacion)await validarEsquemaCreacionERP(pool);
     if(config.centroHabilitado)await pool.query('SELECT actor_id FROM ims_cm_perfil LIMIT 0');
-    server=crearApi({pool,publicUrl:config.publicUrl,soloLectura:config.soloLectura,revision:config.revision,operacionNativa:config.operacionNativa,gestorERP,erpCreacion:config.erpCreacion,centroHabilitado:config.centroHabilitado,claveCentro:process.env.IMS_CENTRO_CLAVE});
+    server=crearApi({pool,publicUrl:config.publicUrl,soloLectura:config.soloLectura,revision:config.revision,operacionNativa:config.operacionNativa,gestorERP,erpCreacion:config.erpCreacion,erpCredencialesEnBase:config.erpCredencialesEnBase,recargarRegistroERP,centroHabilitado:config.centroHabilitado,claveCentro:process.env.IMS_CENTRO_CLAVE});
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve);});
     console.log(`Centro de Mando candidato disponible en ${config.host}:${config.port}; modo ${config.soloLectura?'solo lectura':'operativo de ensayo'}.`);
     if(config.centroHabilitado)cerrarOcupacion=iniciarOcupacionAutomatica({pool,clave:process.env.IMS_CENTRO_CLAVE,actorId:process.env.IMS_CENTRO_ADMIN_ID});

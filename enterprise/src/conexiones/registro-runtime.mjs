@@ -3,8 +3,8 @@ import {SEDES} from '../dominio/sedes.mjs';
 const exigir=v=>{if(!v)throw Error('Perfil ERP privado incompatible. No se habilitó la consulta.');};
 const texto=(v,max)=>typeof v==='string'&&v.trim()&&[...v].length<=max&&!/[\x00-\x1f\x7f]/.test(v);
 /** Devuelve secretos solo al código del servidor. No serializar este resultado. */
-export function validarRegistroRuntimeERP(data){
- exigir(data?.formato==='ims-erp-runtime-v1'&&data.modo==='solo_previsualizacion'&&Array.isArray(data.conexiones)&&data.conexiones.length>0&&data.conexiones.length<=64);
+export function validarRegistroRuntimeERP(data,{permitirVacio=false}={}){
+ exigir(data?.formato==='ims-erp-runtime-v1'&&data.modo==='solo_previsualizacion'&&Array.isArray(data.conexiones)&&(permitirVacio||data.conexiones.length>0)&&data.conexiones.length<=64);
  exigir(Object.keys(data).every(k=>['formato','modo','conexiones'].includes(k)));
  const refs=new Set(),cuentas=new Set();
  const conexiones=data.conexiones.map(c=>{
@@ -28,4 +28,18 @@ export function registroERPDesdeEntorno(env){
 }
 export function metadatosConexionesERP(conexiones){
  return conexiones.map(c=>({referencia:c.referencia,sede:c.sede,etiqueta:c.etiqueta,clienteId:c.clienteId,clienteNombre:c.clienteNombre,codigosCliente:[...c.codigosCliente]}));
+}
+/* Origen del registro de credenciales ERP. ENTORNO es el valor por omisión:
+   el registro llega en el entorno privado del servicio y la interfaz no puede
+   escribirlo, que es como opera Ecuador. BASE lo guarda cifrado en la base y
+   habilita el alta desde Centro de Mando. */
+export function origenRegistroERP(env){
+ const v=env.IMS_ERP_CREDENCIALES;
+ if(v===undefined||v==='ENTORNO')return 'ENTORNO';
+ if(v==='BASE')return 'BASE';
+ throw Error('IMS_ERP_CREDENCIALES admite ENTORNO o BASE.');
+}
+export const REGISTRO_ERP_VACIO=Object.freeze({formato:'ims-erp-runtime-v1',modo:'solo_previsualizacion',conexiones:[]});
+export function referenciaERP(sede,etiqueta){
+ return createHash('sha256').update(JSON.stringify([sede,etiqueta])).digest('hex').slice(0,24);
 }

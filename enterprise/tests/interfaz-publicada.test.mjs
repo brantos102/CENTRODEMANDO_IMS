@@ -56,3 +56,66 @@ test('rutaDestino valida contra las sedes que recibe, no contra una lista fija',
   assert.throws(() => rutaDestino('MATRIZ', '2026-02-31', 'BGH', ['MATRIZ']));
   assert.throws(() => rutaDestino('MATRIZ', '2026-12-14', '  ', ['MATRIZ']));
 });
+
+/* Un $('id') sin elemento devuelve null y la primera asignacion sobre el
+   (.onclick, .hidden) rompe el modulo entero antes de pintar: la pantalla queda
+   en blanco sin error visible. Esta prueba exige que cada id literal que la
+   interfaz busca exista en algun HTML publicado o lo cree ella misma. */
+test('cada $(\'id\') de la interfaz tiene su elemento', async () => {
+  const nombres = await readdir(RAIZ);
+  const ids = new Set();
+  for (const h of nombres.filter(n => n.endsWith('.html')))
+    for (const m of (await readFile(new URL(h, RAIZ), 'utf8')).matchAll(/id="([^"]+)"/g)) ids.add(m[1]);
+  assert.ok(ids.size > 300, 'no se leyeron los identificadores de las paginas');
+  const modulos = nombres.filter(n => n.endsWith('.mjs'));
+  const fuentes = new Map();
+  for (const f of modulos) {
+    const t = await readFile(new URL(f, RAIZ), 'utf8');
+    fuentes.set(f, t);
+    // Elementos que la propia interfaz crea y nombra.
+    for (const m of t.matchAll(/\.id\s*=\s*'([A-Za-z][A-Za-z0-9_-]*)'/g)) ids.add(m[1]);
+    for (const m of t.matchAll(/setAttribute\('id',\s*'([A-Za-z][A-Za-z0-9_-]*)'\)/g)) ids.add(m[1]);
+  }
+  const huerfanos = [];
+  for (const [f, t] of fuentes)
+    for (const m of t.matchAll(/\$\('([A-Za-z][A-Za-z0-9_-]*)'\)/g))
+      if (!ids.has(m[1])) huerfanos.push(f + ' -> ' + m[1]);
+  assert.deepEqual(huerfanos, [], 'estos modulos buscan elementos que ninguna pagina publica');
+});
+
+/* En Argentina los operarios no tienen correo corporativo y entran con usuario.
+   Un campo type="email" hace que el propio navegador no envie el formulario:
+   no hay error del servidor que lo delate, el boton simplemente no hace nada. */
+test('el acceso admite usuario, no solo correo', async () => {
+  const nombres = (await readdir(RAIZ)).filter(n => n.endsWith('.html'));
+  const malos = [];
+  for (const nombre of nombres) {
+    const texto = await readFile(new URL(nombre, RAIZ), 'utf8');
+    for (const m of texto.matchAll(/<input[^>]*id="correo"[^>]*>/g))
+      if (/type="email"/.test(m[0])) malos.push(nombre);
+  }
+  assert.deepEqual(malos, [], 'estas paginas exigen formato de correo para entrar');
+  // y al menos una pagina publica el campo, para que la prueba no pase en vacio
+  const conCampo = [];
+  for (const nombre of nombres)
+    if (/<input[^>]*id="correo"/.test(await readFile(new URL(nombre, RAIZ), 'utf8'))) conCampo.push(nombre);
+  assert.ok(conCampo.length >= 2, 'no se encontraron los campos de acceso: ' + conCampo.join(', '));
+});
+
+/* La entrada de Conexiones la gobiernan DOS modulos: centro.mjs pone .hidden e
+   interfaz.mjs marca data-admin-oculto, que una regla CSS convierte en
+   display:none. Si solo uno de los dos contempla el permiso de credenciales
+   ERP, el lider de conteo ve el boton pero el navegador lo oculta igual. */
+test('la entrada de Conexiones mira el permiso de credenciales ERP en los dos modulos', async () => {
+  const interfaz = await readFile(new URL('interfaz.mjs', RAIZ), 'utf8');
+  const centro = await readFile(new URL('centro.mjs', RAIZ), 'utf8');
+  const lista = /administrar:\[([^\]]*)\]/.exec(interfaz);
+  assert.ok(lista, 'no se encontro la lista de elementos de administracion');
+  assert.equal(lista[1].includes("'conexiones'"), false,
+    'conexiones no puede depender solo de administrar en interfaz.mjs');
+  for (const [nombre, texto] of [['interfaz.mjs', interfaz], ['centro.mjs', centro]]) {
+    const linea = texto.split('\n').find(l => l.includes("conexiones") && l.includes('conexionesErp'));
+    assert.ok(linea, nombre + ' no decide la entrada de Conexiones con conexionesErp');
+    assert.ok(/administrar/.test(linea), nombre + ' debe seguir dejando entrar al administrador');
+  }
+});

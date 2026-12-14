@@ -18,7 +18,8 @@ const PERMISOS_BASE=Object.freeze({
  exportar:['ADMIN','COORDINADOR'],
  usuarios:['ADMIN','COORDINADOR','LIDER'],
  analitica:['ADMIN','COORDINADOR','LIDER'],
- recordatorios:['ADMIN','COORDINADOR']
+ recordatorios:['ADMIN','COORDINADOR'],
+ conexionesErp:['ADMIN']
 });
 const ROLES=['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'];
 export function permisosDesde(valor,base=PERMISOS_BASE){
@@ -36,6 +37,55 @@ export function permisosDesde(valor,base=PERMISOS_BASE){
  exigir(mapa.administrar.length===1&&mapa.administrar[0]==='ADMIN','SOLICITUD_INVALIDA','La administracion no se delega: administrar es solo de ADMIN.');
  return Object.freeze(mapa);
 }
+/* El ambito nativo es administrativo: decide quien consulta stock ERP, quien
+   crea inventarios desde el ERP y quien cierra sin consolidar. El esquema solo
+   admite ADMIN y SUPERVISOR (CHECK de ims_nat_ambito), y contar no depende de
+   el sino de ims_nat_perfil por inventario, asi que un operario no lleva fila.
+   Lo que trae el codigo es el reparto de Ecuador: COORDINADOR y LIDER como
+   SUPERVISOR. Cada operacion declara el suyo con IMS_AMBITO_ROL en la forma
+   ROL=AMBITO separados por punto y coma. NINGUNO no crea fila. */
+const AMBITO_BASE=Object.freeze({ADMIN:'ADMIN',COORDINADOR:'SUPERVISOR',LIDER:'SUPERVISOR',OPERARIO:'NINGUNO',AUDITOR:'NINGUNO'});
+const AMBITOS=['ADMIN','SUPERVISOR','NINGUNO'];
+export function ambitosDesde(valor,base=AMBITO_BASE){
+ const mapa={...base};
+ for(const par of String(valor??'').split(';')){
+  const texto=par.trim();if(!texto)continue;
+  const corte=texto.indexOf('=');
+  exigir(corte>0,'SOLICITUD_INVALIDA','IMS_AMBITO_ROL usa ROL=AMBITO separados por punto y coma.');
+  const rol=texto.slice(0,corte).trim().toUpperCase(),ambito=texto.slice(corte+1).trim().toUpperCase();
+  exigir(Object.hasOwn(base,rol),'SOLICITUD_INVALIDA','IMS_AMBITO_ROL nombra un rol que no existe: '+rol+'.');
+  exigir(AMBITOS.includes(ambito),'SOLICITUD_INVALIDA','IMS_AMBITO_ROL nombra un ambito que no existe en '+rol+'.');
+  mapa[rol]=ambito;
+ }
+ exigir(mapa.ADMIN==='ADMIN','SOLICITUD_INVALIDA','El ambito del administrador no se declara: ADMIN siempre es ADMIN.');
+ return Object.freeze(mapa);
+}
+export const AMBITO_ROL=ambitosDesde(process.env.IMS_AMBITO_ROL);
+/** Ambito nativo que corresponde a un rol del centro, o null si no lleva. */
+export function ambitoDe(rol){const a=AMBITO_ROL[rol];return !a||a==='NINGUNO'?null:a;}
+/* El rol WMS es lo que recibe la persona al asignarla a un inventario: ADMIN
+   se asigna como SUPERVISOR, OPERADOR cuenta y AUDITOR solo mira (puede_contar
+   queda en 0). Lo que trae el codigo es el reparto de Ecuador, donde el
+   coordinador asigna y cuenta. Se declara con IMS_ROL_WMS, en la forma
+   ROL=ROL_WMS separados por punto y coma. */
+const WMS_BASE=Object.freeze({ADMIN:'ADMIN',COORDINADOR:'ADMIN',LIDER:'ADMIN',OPERARIO:'OPERADOR',AUDITOR:'AUDITOR'});
+const WMS=['ADMIN','OPERADOR','AUDITOR'];
+export function rolesWmsDesde(valor,base=WMS_BASE){
+ const mapa={...base};
+ for(const par of String(valor??'').split(';')){
+  const texto=par.trim();if(!texto)continue;
+  const corte=texto.indexOf('=');
+  exigir(corte>0,'SOLICITUD_INVALIDA','IMS_ROL_WMS usa ROL=ROL_WMS separados por punto y coma.');
+  const rol=texto.slice(0,corte).trim().toUpperCase(),wms=texto.slice(corte+1).trim().toUpperCase();
+  exigir(Object.hasOwn(base,rol),'SOLICITUD_INVALIDA','IMS_ROL_WMS nombra un rol que no existe: '+rol+'.');
+  exigir(WMS.includes(wms),'SOLICITUD_INVALIDA','IMS_ROL_WMS nombra un rol WMS que no existe en '+rol+'.');
+  mapa[rol]=wms;
+ }
+ exigir(mapa.ADMIN==='ADMIN','SOLICITUD_INVALIDA','El rol WMS del administrador no se declara: ADMIN siempre es ADMIN.');
+ return Object.freeze(mapa);
+}
+export const ROL_WMS=rolesWmsDesde(process.env.IMS_ROL_WMS);
+export function rolWmsDe(rol){return ROL_WMS[rol]??'OPERADOR';}
 export const PERMISOS_ROL=permisosDesde(process.env.IMS_PERMISOS_ROL);
 export function permisos(rol){return Object.fromEntries(Object.entries(PERMISOS_ROL).map(([k,rs])=>[k,rs.includes(rol)]));}
 export function puedeCrearRol(rol,nuevo){return !!RANGO[nuevo]&&(rol==='ADMIN'||RANGO[rol]>RANGO[nuevo]);}

@@ -22,7 +22,7 @@ import {createServer} from 'node:http';
 import {consultarCentro,mutarCentro,previsualizarCodigos} from '../centro/servicio.mjs';
 import {crearDesdeCentro} from '../centro/crear.mjs';
 import {solicitarTrabajo,consultarTrabajo,descargarTrabajo} from '../centro/trabajos.mjs';
-import {consultarConectores,guardarConector} from '../centro/conectores.mjs';
+import {consultarConectores,guardarConector,consultarCredencialesERP,guardarCredencialERP,eliminarCredencialERP} from '../centro/conectores.mjs';
 import {reporteInventario,ics,consolidarCentro} from '../centro/reportes.mjs';
 import {ErrorAuth,tokensIguales} from '../auth/credenciales.mjs';
 import {iniciarSesion,autenticar,cerrarSesion} from '../auth/sesiones.mjs';
@@ -91,7 +91,7 @@ const STATUS={GOOGLE_CARPETAS_SIN_CONEXION:409,GOOGLE_CARPETA_NO_DISPONIBLE:503,
   ACTUALIZACION_EN_CURSO:409,ERP_CONSULTA_UTILIZADA:409,ERP_CLIENTE_PENDIENTE:409,CODIGO_EXISTENTE:409};
 
 /** No instala esquema ni crea usuarios. Todas las rutas de datos exigen sesión. */
-export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false,revision,gestorERP=null,erpCreacion=false,centroHabilitado=false,claveCentro,fetchGoogle=fetch,leerOcupacion}){
+export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false,revision,gestorERP=null,erpCreacion=false,erpCredencialesEnBase=false,recargarRegistroERP=null,centroHabilitado=false,claveCentro,fetchGoogle=fetch,leerOcupacion}){
   const origin=origenPublico(publicUrl);
   if(operacionNativa&&soloLectura)throw Error('Operación nativa incompatible con solo lectura.');
   if(gestorERP&&!operacionNativa)throw Error('ERP requiere operación nativa.');
@@ -209,6 +209,20 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         if(req.method==='POST'&&ruta==='google/iniciar'){const b=await leerJson(req);if(Object.keys(b).length)throw new ErrorAuth('SOLICITUD_INVALIDA','La cuenta se elige en Conexiones.',400);return json(res,200,await iniciarGoogleOAuth(pool,principal,claveCentro,origin));}
         if(req.method==='POST'&&ruta==='codigo-origen'){const body=await leerJson(req);if(Object.keys(body).length)throw new ErrorAuth('SOLICITUD_INVALIDA','Los proyectos permitidos ya están registrados.',400);return json(res,200,await resguardarCodigoOrigen(pool,principal,claveCentro,{fetchImpl:fetchGoogle}));}
         if(req.method==='GET'&&ruta==='conexiones')return json(res,200,await consultarConectores(pool,principal,claveCentro));
+        if(ruta==='erp/credenciales'||ruta==='erp/credenciales/baja'){
+          // El alta por interfaz solo existe donde la instalación declara que el
+          // registro ERP vive en la base; con el registro del entorno es fijo.
+          if(!erpCredencialesEnBase)throw new ErrorAuth('ERP_CREDENCIALES_FIJAS','Las credenciales ERP de esta instalación se declaran en el servidor.',403);
+          if(req.method==='GET'&&ruta==='erp/credenciales')return json(res,200,await consultarCredencialesERP(pool,principal,claveCentro));
+          if(req.method==='POST'){
+            const solicitud=await leerJson(req,65536);
+            const r=ruta==='erp/credenciales'
+              ?await guardarCredencialERP(pool,principal,solicitud,claveCentro)
+              :await eliminarCredencialERP(pool,principal,solicitud,claveCentro);
+            if(recargarRegistroERP)await recargarRegistroERP();
+            return json(res,200,r);
+          }
+        }
         if(req.method==='POST'&&ruta==='conexiones')return json(res,200,await guardarConector(pool,principal,await leerJson(req,65536),claveCentro));
         if(req.method==='POST'&&ruta==='trabajos')return json(res,202,await solicitarTrabajo(pool,principal,await leerJson(req)));
         const trabajo=/^trabajos\/([a-f0-9-]+)(\/archivo)?$/.exec(ruta);
@@ -228,7 +242,8 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
         }
         if(req.method==='POST'&&ruta==='google/sede-archivo')return json(res,200,await definirSedeArchivoGoogle(pool,principal,claveCentro,await leerJson(req)));
         if(req.method==='GET'&&['conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
-          const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja']);return json(res,200,await consultarCentro(pool,principal,ruta,q));
+          const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja']),r=await consultarCentro(pool,principal,ruta,q);
+          return json(res,200,ruta==='contexto'?{...r,erpCredencialesEnBase}:r);
         }
         if(req.method==='POST'&&ruta==='inventarios'){
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);

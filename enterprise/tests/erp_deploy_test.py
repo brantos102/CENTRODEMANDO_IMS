@@ -54,6 +54,38 @@ class ERPDeployTests(unittest.TestCase):
    if set(erp_extras)!={'ims_erp_inventario'} and not (calls and set(erp_extras)==set(creacion.op.ERP_TABLES)):raise creacion.p.PilotoError('Otro perfil')
   with patch.object(creacion.op,'grants',side_effect=verificar):creacion.ampliar(lambda sql:calls.append(sql))
   self.assertEqual(len(calls),1);self.assertIn('SELECT, INSERT',calls[0]);self.assertIn('ims_erp_linea',calls[0]);self.assertNotIn('UPDATE',calls[0]);self.assertNotIn('DELETE',calls[0]);self.assertNotIn('*.*',calls[0]);self.assertNotIn('ims_erp_inventario',calls[0])
+ def test_credenciales_en_base_habilitan_consulta_sin_registro_en_el_entorno(self):
+  llamadas=[]
+  def validar(repo,data,entorno=False):
+   llamadas.append(data);return {'ok':True,'conexiones':24,'sedes':['UIO'],'solo_previsualizacion':True}
+  with tempfile.TemporaryDirectory() as tmp:
+   base=Path(tmp);os.chmod(base,0o700)
+   r=erp.preparar_en_base(Path('/tmp'),base,'b'*40,validar)
+   self.assertTrue(r['credenciales_en_base']);self.assertTrue(r['perfil_erp_preparado'])
+   self.assertEqual(r['conexiones_en_entorno'],0)
+   # El perfil no lleva registro, asi que no hay nada que validar con node.
+   self.assertEqual(llamadas,[])
+   env=base/'erp'/('b'*40+'.env')
+   self.assertEqual(env.read_text(),'IMS_ERP_HABILITADO=1\nIMS_ERP_CREDENCIALES=BASE\n')
+   self.assertEqual(env.stat().st_mode&0o777,0o600)
+   self.assertNotIn('REGISTRO',env.read_text())
+   # Inmutable por huella, igual que el perfil con registro.
+   antes=env.read_text();erp.preparar_en_base(Path('/tmp'),base,'b'*40,validar);self.assertEqual(env.read_text(),antes)
+   env.write_text(antes+'IMS_ERP_REGISTRO_BASE64=x\n')
+   with self.assertRaises(Exception):erp.validar_entorno(Path('/tmp'),base,'b'*40,validar,en_base=True)
+ def test_el_perfil_con_registro_y_el_de_base_no_se_validan_entre_si(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   base=Path(tmp);os.chmod(base,0o700)
+   erp.preparar_en_base(Path('/tmp'),base,'b'*40,self.validar,creacion=True)
+   self.assertEqual((base/'erp'/('b'*40+'.env')).read_text(),
+                    'IMS_ERP_HABILITADO=1\nIMS_ERP_CREDENCIALES=BASE\nIMS_ERP_CREACION=1\n')
+   # Un perfil de base no pasa por la validacion del perfil con registro.
+   with self.assertRaises(Exception):erp.validar_entorno(Path('/tmp'),base,'b'*40,self.validar,creacion=True)
+   origen=base/('ERP_LECTURA_'+'a'*32);origen.mkdir(mode=0o700)
+   f=origen/'registro_erp_runtime_NO_COMPARTIR.json';f.write_text('{}');f.chmod(0o600)
+   erp.preparar(Path('/tmp'),base,'c'*40,f,self.validar)
+   # Y uno con registro tampoco pasa por la validacion del de base.
+   with self.assertRaises(Exception):erp.validar_entorno(Path('/tmp'),base,'c'*40,self.validar,en_base=True)
  def test_perfil_sql_ajeno_bloquea_ampliacion_erp_sin_ejecutar_grants(self):
   calls=[]
   with patch.object(creacion.op,'grants',side_effect=creacion.p.PilotoError('Otro perfil')):

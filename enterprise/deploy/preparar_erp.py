@@ -24,14 +24,47 @@ def validar_node(repo, datos, entorno=False):
     return meta
 
 
-def validar_entorno(repo, datos, revision, validar=validar_node, creacion=False):
+def validar_entorno(repo, datos, revision, validar=validar_node, creacion=False, en_base=False):
     carpeta = p.privado(Path(datos)/'erp', True)
     body = p.privado(carpeta/(revision+'.env')).read_text()
     manifest = json.loads(p.privado(carpeta/(revision+'.json')).read_text())
     p.exigir(manifest.get('revision') == revision and manifest.get('sha256_env') == hashlib.sha256(body.encode()).hexdigest(), 'El perfil privado ERP cambió.')
     lineas = body.splitlines()
+    if en_base:
+        # Sin registro en el entorno: las cuentas API las dan de alta en la
+        # interfaz quienes tienen el permiso, y viven cifradas en la base.
+        p.exigir(len(lineas) == (3 if creacion else 2) and lineas[0] == 'IMS_ERP_HABILITADO=1' and lineas[1] == 'IMS_ERP_CREDENCIALES=BASE' and (not creacion or lineas[2] == 'IMS_ERP_CREACION=1'), 'Entorno ERP incompatible.')
+        return {'ok': True, 'solo_previsualizacion': True, 'credenciales': 'BASE', 'conexiones_en_entorno': 0}
     p.exigir(len(lineas) == (3 if creacion else 2) and lineas[0] == 'IMS_ERP_HABILITADO=1' and lineas[1].startswith('IMS_ERP_REGISTRO_BASE64=') and (not creacion or lineas[2] == 'IMS_ERP_CREACION=1'), 'Entorno ERP incompatible.')
     return validar(repo, dict(line.split('=',1) for line in lineas), True)
+
+
+def escribir_perfil(datos, revision, body):
+    carpeta = Path(datos)/'erp'
+    if not carpeta.exists():
+        p.exigir(not os.path.lexists(carpeta), 'Ruta privada enlazada.')
+        carpeta.mkdir(mode=0o700)
+    p.privado(carpeta, True)
+    manifest = json.dumps({'revision': revision, 'sha256_env': hashlib.sha256(body.encode()).hexdigest()})+'\n'
+    for destino, contenido in [(carpeta/(revision+'.env'), body), (carpeta/(revision+'.json'), manifest)]:
+        if destino.exists():
+            p.exigir(p.privado(destino).read_text() == contenido, 'El perfil preparado difiere; no se sobrescribe.')
+        else:
+            p.escribir(destino, contenido)
+
+
+def preparar_en_base(repo, datos, revision, validar=validar_node, creacion=False):
+    """Habilita la consulta ERP sin registro en el entorno: las credenciales de
+    cada cliente se dan de alta desde Centro de Mando y quedan cifradas en la
+    base con la llave del centro. No toca SQL ni activa servicios."""
+    datos = p.privado(datos, True)
+    p.exigir(bool(re.fullmatch('[a-f0-9]{40}', revision)), 'Revisión incompatible.')
+    body = 'IMS_ERP_HABILITADO=1\nIMS_ERP_CREDENCIALES=BASE\n'+('IMS_ERP_CREACION=1\n' if creacion else '')
+    escribir_perfil(datos, revision, body)
+    meta = validar_entorno(repo, datos, revision, validar, creacion=creacion, en_base=True)
+    return {**meta, 'solo_previsualizacion': not creacion, 'creacion_nativa_preparada': creacion,
+            'perfil_erp_preparado': True, 'credenciales_en_base': True, 'aplicacion_activada': False,
+            'base_de_datos_modificada': False, 'apache_modificado': False, 'puertos_abiertos': []}
 
 
 def preparar(repo, datos, revision, registro, validar=validar_node, creacion=False):
@@ -43,34 +76,29 @@ def preparar(repo, datos, revision, registro, validar=validar_node, creacion=Fal
     raw = p.privado(registro).read_bytes()
     p.exigir(len(raw) <= 65536, 'Perfil ERP demasiado grande.')
     meta = validar(repo, json.loads(raw))
-    carpeta = datos/'erp'
-    if not carpeta.exists():
-        p.exigir(not os.path.lexists(carpeta), 'Ruta privada enlazada.')
-        carpeta.mkdir(mode=0o700)
-    p.privado(carpeta,True)
     body = 'IMS_ERP_HABILITADO=1\nIMS_ERP_REGISTRO_BASE64='+base64.b64encode(raw).decode()+'\n'+('IMS_ERP_CREACION=1\n' if creacion else '')
-    manifest = json.dumps({'revision':revision,'sha256_env':hashlib.sha256(body.encode()).hexdigest()})+'\n'
-    for destino,contenido in [(carpeta/(revision+'.env'),body),(carpeta/(revision+'.json'),manifest)]:
-        if destino.exists():
-            p.exigir(p.privado(destino).read_text() == contenido, 'El perfil preparado difiere; no se sobrescribe.')
-        else:
-            p.escribir(destino,contenido)
+    escribir_perfil(datos,revision,body)
     validar_entorno(repo,datos,revision,validar,creacion=creacion)
     return {**meta,'solo_previsualizacion':not creacion,'creacion_nativa_preparada':creacion,'perfil_erp_preparado':True,'aplicacion_activada':False,'base_de_datos_modificada':False,'apache_modificado':False,'puertos_abiertos':[]}
 
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--registro',required=True)
+    ap.add_argument('--registro')
+    ap.add_argument('--en-base',action='store_true',dest='en_base',
+                    help='Habilita la consulta sin registro en el entorno: las cuentas API se dan de alta en la interfaz.')
     ap.add_argument('--creacion',action='store_true')
     args=ap.parse_args()
+    p.exigir(bool(args.registro) != args.en_base,'Elige --registro (perfil del entorno) o --en-base (altas desde la interfaz).')
     os.umask(0o077)
     p.exigir(socket.gethostname() == p.SERVIDOR and __import__('pwd').getpwuid(os.geteuid()).pw_name == p.USUARIO,'Ejecutar en ' + p.SERVIDOR + ' como ' + p.USUARIO + '.')
     repo=Path(__file__).resolve().parents[2]
     revision=subprocess.run(['git','-C',str(repo),'rev-parse','HEAD'],check=True,capture_output=True,text=True).stdout.strip()
     datos=p.DATOS
     p.exigir(repo == datos/'preparaciones'/revision/'codigo' and not subprocess.run(['git','-C',str(repo),'status','--porcelain'],check=True,capture_output=True,text=True).stdout.strip(),'Requiere una preparación Git aislada y limpia.')
-    print(json.dumps(preparar(repo,datos,revision,args.registro,creacion=args.creacion),ensure_ascii=False,indent=2))
+    salida = (preparar_en_base(repo,datos,revision,creacion=args.creacion) if args.en_base
+              else preparar(repo,datos,revision,args.registro,creacion=args.creacion))
+    print(json.dumps(salida,ensure_ascii=False,indent=2))
 
 
 if __name__ == '__main__':

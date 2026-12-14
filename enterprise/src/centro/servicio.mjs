@@ -12,7 +12,7 @@ import {filasOcultasPanel,panelVisible,ocultarFilaPanel} from './panel-oculto.mj
 import {randomUUID} from 'node:crypto';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {correoCanonico,identificadorAcceso,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
-import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores} from './dominio.mjs';
+import {evidenciaEntrega,exigir,hash,texto,uuid,fecha,evento,transicion,permisos,puedeCrearRol,codigosDesdeFilas,calendario,indicadores,ambitoDe,rolWmsDe} from './dominio.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
 import {LOCALE,diaOperativo} from '../dominio/zona.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
@@ -266,8 +266,8 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    exigir(pf.permisos.usuarios&&puedeCrearRol(pf.rol,s.rol),'SIN_PERMISO','Solo puedes crear perfiles de menor nivel que el tuyo.');
    const correo=identificadorAcceso(s.correo),nombre=texto(s.nombre,255,true);exigir(Array.isArray(s.sedes)&&s.sedes.length&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
    const [[old]]=await c.execute('SELECT actor_id FROM ims_auth_usuario WHERE correo=? FOR SHARE',[correo]);exigir(!old,'SOLICITUD_INVALIDA','El correo ya existe. No se reemplazan cuentas ni claves.');const clave=await crearHashPassword(s.contrasena),id=randomUUID();
-   await c.execute('INSERT INTO ims_op_actor(id,activo) VALUES (?,1)',[id]);await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[id,correo,nombre,clave]);await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave) VALUES (?,?,?,?,?)',[id,s.rol,['ADMIN','COORDINADOR','LIDER'].includes(s.rol)?'ADMIN':s.rol==='AUDITOR'?'AUDITOR':'OPERADOR',texto(s.telefono??'',80),s.cambiarClaveInicial===true?1:0]);
-   for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}
+   await c.execute('INSERT INTO ims_op_actor(id,activo) VALUES (?,1)',[id]);await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[id,correo,nombre,clave]);await c.execute('INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,telefono,cambiar_clave) VALUES (?,?,?,?,?)',[id,s.rol,rolWmsDe(s.rol),texto(s.telefono??'',80),s.cambiarClaveInicial===true?1:0]);
+   const ambitoNuevo=ambitoDe(s.rol);for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[id,sede]);if(ambitoNuevo)await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[id,sede,ambitoNuevo]);}
    resultado={actorId:id,correo};
   }else if(tipo==='usuario-clave'){
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId,'SIN_PERMISO','Usa Mi perfil para cambiar tu propia contraseña.');uuid(s.actorId);
@@ -278,7 +278,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    exigir(Array.isArray(s.sedes)&&s.sedes.length>0&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
    const [[u]]=await c.execute('SELECT actor_id FROM ims_cm_perfil WHERE actor_id=? FOR UPDATE',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');
    exigir(['ADMIN','OPERADOR','AUDITOR'].includes(s.rolWms),'SOLICITUD_INVALIDA','Selecciona un rol WMS válido.');await c.execute('UPDATE ims_cm_perfil SET rol=?,rol_wms=?,version=version+1 WHERE actor_id=?',[s.rol,s.rolWms,s.actorId]);await c.execute('DELETE FROM ims_cm_acceso WHERE actor_id=?',[s.actorId]);await c.execute('DELETE FROM ims_nat_ambito WHERE actor_id=?',[s.actorId]);
-   for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[s.actorId,sede]);if(['ADMIN','COORDINADOR','LIDER'].includes(s.rol))await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[s.actorId,sede,s.rol==='ADMIN'?'ADMIN':'SUPERVISOR']);}
+   const ambitoRol=ambitoDe(s.rol);for(const sede of s.sedes){await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[s.actorId,sede]);if(ambitoRol)await c.execute('INSERT INTO ims_nat_ambito VALUES (?,?,?)',[s.actorId,sede,ambitoRol]);}
    await c.execute('DELETE p FROM ims_nat_perfil p JOIN ims_op_inventario i ON i.id=p.inventario_id WHERE p.actor_id=? AND i.sede NOT IN ('+s.sedes.map(()=>'?').join(',')+')',[s.actorId,...s.sedes]);
    await c.execute('DELETE p FROM ims_op_permiso p JOIN ims_op_inventario i ON i.id=p.inventario_id JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE p.actor_id=? AND i.sede NOT IN ('+s.sedes.map(()=>'?').join(',')+')',[s.actorId,...s.sedes]);
    const rol=s.rolWms==='ADMIN'?'SUPERVISOR':s.rolWms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('UPDATE ims_nat_perfil SET rol=? WHERE actor_id=?',[rol,s.actorId]);await c.execute('UPDATE ims_op_permiso p JOIN ims_nat_inventario n ON n.inventario_id=p.inventario_id SET p.puede_contar=? WHERE p.actor_id=?',[rol==='AUDITOR'?0:1,s.actorId]);

@@ -5,6 +5,9 @@ import {perfilCentro} from './servicio.mjs';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {correoCanonico} from '../auth/credenciales.mjs';
 import {exigir,uuid,texto,finalEvento} from './dominio.mjs';
+import {permisos} from './dominio.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
+import {validarRegistroRuntimeERP,metadatosConexionesERP,referenciaERP} from '../conexiones/registro-runtime.mjs';
 function clave(k){exigir(typeof k==='string'&&/^[a-f0-9]{64}$/.test(k),'NO_CONFIGURADO','No se preparó el almacenamiento privado de conexiones.');return Buffer.from(k,'hex');}
 export function cifrar(datos,k){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',clave(k),iv),body=Buffer.concat([c.update(JSON.stringify(datos),'utf8'),c.final()]);return JSON.stringify({v:1,iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),body:body.toString('base64')});}
 export function descifrar(v,k){const d=JSON.parse(v);exigir(d.v===1);const c=createDecipheriv('aes-256-gcm',clave(k),Buffer.from(d.iv,'base64'));c.setAuthTag(Buffer.from(d.tag,'base64'));return JSON.parse(Buffer.concat([c.update(Buffer.from(d.body,'base64')),c.final()]).toString('utf8'));}
@@ -41,4 +44,87 @@ export async function sincronizarEventoGoogle(config,e,fetchImpl=fetch){
  const prev=await google(config,'/events/'+id,{},fetchImpl);if(prev.status===200){const dato=await prev.json();exigir(dato.extendedProperties?.private?.imsEvento===e.id,'CONEXION_RECHAZADA','El evento remoto no pertenece a este Centro de Mando.');if(!config.notificarEquipo&&dato.attendees)body.attendees=dato.attendees;const comparable=x=>JSON.stringify([x.summary||'',x.description||'',x.start?.date,x.end?.date,(x.attendees||[]).map(a=>a.email.toLowerCase()).sort(),x.reminders]);if(!e.eliminado&&comparable(dato)===comparable(body))return {sincronizado:true,sinCambios:true};const r=await google(config,'/events/'+id+'?sendUpdates='+aviso,{method:e.eliminado?'DELETE':'PUT',body:e.eliminado?undefined:JSON.stringify(body)},fetchImpl);exigir(r.ok,'CONEXION_RECHAZADA','No se confirmó la actualización del calendario.');}
  else if(prev.status===404){if(!e.eliminado){const r=await google(config,'/events?sendUpdates='+aviso,{method:'POST',body:JSON.stringify(body)},fetchImpl);exigir(r.ok,'CONEXION_RECHAZADA','No se confirmó la creación del evento en el calendario.');}}
  else exigir(false,'CONEXION_RECHAZADA','No se pudo consultar el calendario.');return {sincronizado:true};
+}
+
+/* ─── Credenciales ERP por cliente ───────────────────────────────────────────
+   El registro ERP vive cifrado en ims_cm_conector con la misma llave que el
+   resto de conexiones. Las contraseñas nunca salen de aquí: la interfaz solo
+   recibe los metadatos que metadatosConexionesERP deja ver. Cuando la
+   instalación no declara IMS_ERP_CREDENCIALES=BASE no existe fila y el
+   registro sigue llegando por el entorno privado del servicio. */
+const ERP_TIPO='ERP_REGISTRO';
+const registroERP=conexiones=>({formato:'ims-erp-runtime-v1',modo:'solo_previsualizacion',conexiones});
+function conexionesGuardadas(fila,k){return fila?descifrar(fila.cifrado,k).conexiones:[];}
+function permisoERP(pf){exigir(permisos(pf.rol).conexionesErp,'SIN_PERMISO','No tienes autorización para administrar credenciales ERP.');}
+const secretoERP=(v,campo)=>{const t=texto(v,8192,true);exigir(!/[\x00-\x1f\x7f]/.test(t),'SOLICITUD_INVALIDA','El '+campo+' del ERP no admite saltos de línea ni caracteres de control.');return t;};
+function sedeERP(v){const sede=texto(v,30,true).toUpperCase();exigir(SEDES.includes(sede),'SOLICITUD_INVALIDA','La sede no existe en esta instalación.');return sede;}
+export function credencialERP(s,previa){
+ exigir(s&&typeof s==='object'&&!Array.isArray(s));
+ const sede=sedeERP(s.sede),etiqueta=secretoERP(s.etiqueta,'nombre de la cuenta').toUpperCase();
+ const clienteNombre=secretoERP(s.clienteNombre,'nombre del cliente');
+ exigir([...etiqueta].length<=255&&[...clienteNombre].length<=255,'SOLICITUD_INVALIDA','La cuenta y el cliente admiten hasta 255 caracteres.');
+ exigir(s.clienteId===undefined||s.clienteId===null||typeof s.clienteId==='string','SOLICITUD_INVALIDA','Revisa el cliente enlazado.');
+ const clienteId=s.clienteId?uuid(s.clienteId):null;
+ exigir(Array.isArray(s.codigosCliente),'SOLICITUD_INVALIDA','Declara al menos un código ERP para la cuenta.');
+ const codigosCliente=[...new Set(s.codigosCliente.map(x=>texto(x,255,true).toUpperCase()))];
+ exigir(codigosCliente.length>0&&codigosCliente.length<=1000,'SOLICITUD_INVALIDA','Declara entre 1 y 1000 códigos ERP.');
+ const userid=s.userid===undefined||s.userid===null||s.userid===''?null:secretoERP(s.userid,'usuario');
+ const password=s.password===undefined||s.password===null||s.password===''?null:secretoERP(s.password,'contraseña');
+ if(userid===null&&password===null){
+  exigir(previa,'SOLICITUD_INVALIDA','Introduce el usuario y la contraseña del ERP en la primera configuración.');
+  return {referencia:referenciaERP(sede,etiqueta),sede,etiqueta,userid:previa.userid,password:previa.password,clienteId,clienteNombre,codigosCliente};
+ }
+ exigir(userid&&password,'SOLICITUD_INVALIDA','El usuario y la contraseña del ERP se cambian juntos.');
+ return {referencia:referenciaERP(sede,etiqueta),sede,etiqueta,userid,password,clienteId,clienteNombre,codigosCliente};
+}
+function registroValidado(conexiones){
+ try{return validarRegistroRuntimeERP(registroERP(conexiones),{permitirVacio:true});}
+ catch{exigir(false,'SOLICITUD_INVALIDA','Revisa la sede, la etiqueta y los códigos: un código ERP no puede repetirse entre cuentas de la misma sede.');}
+}
+/** Registro ERP del servicio. Devuelve secretos: no serializar este resultado. */
+export async function registroERPDesdeBase(pool,k){
+ const [[r]]=await pool.execute('SELECT cifrado FROM ims_cm_conector WHERE tipo=?',[ERP_TIPO]);
+ return r?validarRegistroRuntimeERP(descifrar(r.cifrado,k),{permitirVacio:true}):[];
+}
+export async function consultarCredencialesERP(pool,p,k){
+ return transaccionOperativa(pool,p,async c=>{
+  const pf=await perfilCentro(c,p);permisoERP(pf);
+  const [[fila]]=await c.execute('SELECT cifrado,actualizado_en FROM ims_cm_conector WHERE tipo=?',[ERP_TIPO]);
+  const conexiones=conexionesGuardadas(fila,k).filter(x=>pf.sedes.includes(x.sede));
+  return {sedes:pf.sedes,conexiones:metadatosConexionesERP(conexiones),actualizadoEn:fila?String(fila.actualizado_en):null};
+ });
+}
+async function escribirRegistroERP(pool,p,s,k,transformar){
+ uuid(s.operacionId);
+ return transaccionOperativa(pool,p,async c=>{
+  const pf=await perfilCentro(c,p,true);permisoERP(pf);
+  const [[fila]]=await c.execute('SELECT cifrado FROM ims_cm_conector WHERE tipo=? FOR UPDATE',[ERP_TIPO]);
+  const actuales=conexionesGuardadas(fila,k);
+  const conexiones=registroValidado(transformar(actuales,pf));
+  const h=createHmac('sha256',clave(k)).update(JSON.stringify({tipo:ERP_TIPO,conexiones})).digest('hex');
+  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);
+  if(prev){exigir(prev.hash===h,'OPERACION_REUTILIZADA','La operación corresponde a otra credencial.');return JSON.parse(prev.resultado);}
+  await c.execute('INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES (?,?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id),actualizado_en=CURRENT_TIMESTAMP(6)',[ERP_TIPO,cifrar(registroERP([...conexiones]),k),p.actorId]);
+  const result={guardado:true,tipo:ERP_TIPO,conexiones:metadatosConexionesERP(conexiones.filter(x=>pf.sedes.includes(x.sede)))};
+  await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',\'null\')',[p.actorId,s.operacionId,'credencial_erp',h,JSON.stringify(result)]);
+  return result;
+ });
+}
+export function guardarCredencialERP(pool,p,s,k){
+ return escribirRegistroERP(pool,p,s,k,(actuales,pf)=>{
+  const sede=sedeERP(s.sede);
+  exigir(pf.sedes.includes(sede),'SIN_PERMISO','No administras esa sede.');
+  const ref=referenciaERP(sede,texto(s.etiqueta,255,true).toUpperCase());
+  const nueva=credencialERP(s,actuales.find(x=>x.referencia===ref)||null);
+  return [...actuales.filter(x=>x.referencia!==nueva.referencia),nueva];
+ });
+}
+export function eliminarCredencialERP(pool,p,s,k){
+ return escribirRegistroERP(pool,p,s,k,(actuales,pf)=>{
+  exigir(typeof s.referencia==='string'&&/^[a-f0-9]{24}$/.test(s.referencia),'SOLICITUD_INVALIDA','Referencia de cuenta ERP inválida.');
+  const baja=actuales.find(x=>x.referencia===s.referencia);
+  exigir(baja,'SOLICITUD_INVALIDA','Esa cuenta ERP ya no está registrada.');
+  exigir(pf.sedes.includes(baja.sede),'SIN_PERMISO','No administras esa sede.');
+  return actuales.filter(x=>x.referencia!==s.referencia);
+ });
 }
