@@ -38,7 +38,8 @@ def registros(linea, tipo):
         yield campos
 
 
-def reconstruir(entrada):
+def reconstruir(entrada, inventario=None):
+    fechas = {}
     cortes, actuales, contadores = {}, {}, {}
     ultimo = None
     numero_linea = 0
@@ -58,6 +59,7 @@ def reconstruir(entrada):
                 exigir(re.fullmatch(rb'[a-f0-9]{64}', clave) and clave not in cortes,
                        'Identificador de corte inválido o duplicado')
                 exigir(0 < int(cantidad) <= 50000, 'Cantidad de filas inválida')
+                fechas[clave] = r[4].decode()
                 cortes[clave] = (sede, int(cantidad))
             else:
                 clave, numero = r[:2]
@@ -85,11 +87,14 @@ def reconstruir(entrada):
     exigir(set(actuales) == {s for s, _ in cortes.values()}, 'Sedes sin corte vigente')
     for sede, clave in actuales.items():
         exigir(clave in cortes and cortes[clave][0] == sede, 'Corte vigente incorrecto')
+    if inventario is not None:
+        inventario.update({k.decode(): (fechas[k], n, actuales[sede] == k)
+                           for k, (sede, n) in cortes.items() if sede == b'UIO'})
     return {'cortes_verificados': len(cortes), 'filas_verificadas': sum(n for _, n in cortes.values()),
             'filas_vigentes_UIO': cortes[actuales[b'UIO']][1]}
 
 
-def verificar(ruta):
+def verificar(ruta, inventario=None):
     esperada = Path(str(ruta) + '.sha256').read_text().split()[0]
     with ruta.open('rb') as f:
         firma = hashlib.sha256()
@@ -98,7 +103,7 @@ def verificar(ruta):
         exigir(firma.hexdigest() == esperada, 'SHA-256 del archivo incorrecto')
         f.seek(0)
         with gzip.GzipFile(fileobj=f) as flujo:
-            return reconstruir(flujo)
+            return reconstruir(flujo, inventario)
 
 
 if __name__ == '__main__':
