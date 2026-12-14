@@ -31,7 +31,12 @@ def validar_entorno(repo, datos, revision, validar=validar_node, creacion=False)
     p.exigir(manifest.get('revision') == revision and manifest.get('sha256_env') == hashlib.sha256(body.encode()).hexdigest(), 'El perfil privado ERP cambió.')
     lineas = body.splitlines()
     p.exigir(len(lineas) == (3 if creacion else 2) and lineas[0] == 'IMS_ERP_HABILITADO=1' and lineas[1].startswith('IMS_ERP_REGISTRO_BASE64=') and (not creacion or lineas[2] == 'IMS_ERP_CREACION=1'), 'Entorno ERP incompatible.')
-    return validar(repo, dict(line.split('=',1) for line in lineas), True)
+    env = dict(line.split('=',1) for line in lineas)
+    meta = validar(repo, env, True)
+    if validar is validar_node:
+        base = json.loads(base64.b64decode(env['IMS_ERP_REGISTRO_BASE64']))['conexiones']
+        meta['catalogo_base'] = [{k:c[k] for k in ('referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente')} for c in base]
+    return meta
 
 
 def preparar(repo, datos, revision, registro, validar=validar_node, creacion=False):

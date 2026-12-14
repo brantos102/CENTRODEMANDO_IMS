@@ -12,7 +12,7 @@ export async function iniciarAltaERP(sesion,actualizar){
   try{const body={};
    for(const k of ['sede','clienteNombre','codigo','userid','password'])body[k]=$(k).value;
    let r=await api('/probar',body);$('password').value='';
-   while(r.estado==='VALIDANDO'){await new Promise(resolve=>setTimeout(resolve,1500));if(version!==revision)return;r=await api('/'+r.pruebaId);}
+   while(r.estado==='VALIDANDO'){aviso.textContent=({AUTENTICACION:'Autenticando en Depot',LECTURA_STOCK:'Acceso confirmado · leyendo stock (hasta 90 segundos)',FORMATO_STOCK:'Stock recibido · validando códigos y cantidades'}[r.etapa]||'Validación en proceso')+' · '+(r.segundos||0)+' segundos. Espera; no repitas la solicitud.';await new Promise(resolve=>setTimeout(resolve,1500));if(version!==revision)return;r=await api('/'+r.pruebaId);}
    if(r.diagnostico){$('detalle').hidden=false;$('diagnostico').textContent=JSON.stringify(r.diagnostico,null,2);}
    if(r.estado!=='VALIDADA')throw Error(r.mensaje||'No se confirmó la conexión.');
    if(version!==revision)return;prueba=r.pruebaId;$('guardar').disabled=false;aviso.textContent=`Validación correcta: ${r.cliente} · ${r.sede} · código ${r.codigo} · ${r.filas} filas. Pulsa Registrar conexión para habilitarla.`;

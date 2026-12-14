@@ -141,6 +141,22 @@ class OperacionDeployTests(unittest.TestCase):
   self.assertFalse(any(p.startswith('/api/operacion/') and m=='POST' for m,p,b in calls))
   request,_,user=self.transporte(True)
   with self.assertRaises(Exception):comprobar(request,user,1,1)
+ def test_erp_altas_verificadas(self):
+  request,_,user=self.transporte(erp=True,centro=True)
+  base=dict(referencia='a'*24,sede='UIO',etiqueta='BELIA',clienteId=None,clienteNombre='BELIA',codigosCliente=['BELIA'])
+  alta=dict(base,referencia='b'*24,sede='GYE',etiqueta='MIRGOR',clienteNombre='MIRGOR',codigosCliente=['MIRGOR'])
+  registro=[base,alta]
+  def mixto(method,path,*args):
+   if path.startswith('/api/erp/'):
+    d=dict(sedes=['UIO','GYE'],conexiones=registro)
+    if path.endswith('conexiones'):d.update(soloPrevisualizacion=True,conexiones=[base,alta])
+    return 200,{},json.dumps(d).encode()
+   return request(method,path,*args)
+  def verificar():return comprobar(mixto,user,1,1,erp_conexiones=1,centro=True,erp_base=[base])
+  self.assertEqual(verificar()['conexiones_erp'],2)
+  registro.pop()
+  with self.assertRaises(Exception):verificar()
+
  def test_https_erp_exige_habilitacion_y_rechaza_campos_privados_antes_de_aprobar(self):
   request,calls,user=self.transporte(erp=True);r=comprobar(request,user,1,1,erp_conexiones=1)
   self.assertTrue(r['erp_consulta']);self.assertEqual(r['conexiones_erp'],1)

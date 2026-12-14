@@ -7,14 +7,14 @@ import uuid
 from publicar_piloto_https import exigir, PublicacionError
 
 
-def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacion=False,centro=False,progreso=None):
+def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacion=False,centro=False,progreso=None,erp_base=None):
     cookie = csrf = None
 
     def consultar(method, path, body=None, auth=True):
         # Etiquetas fijas: nunca registra cookies, claves, IDs ni respuestas.
         etapa = {'/api/sesion': 'LOGIN' if method == 'POST' else 'SESION_CERRADA',
                  '/api/sesion/cerrar': 'LOGOUT', '/api/operacion': 'OPERACION',
-                 '/api/erp/conexiones': 'ERP', '/api/resumen': 'RESUMEN',
+                 '/api/erp/administracion': 'ERP_ALTAS', '/api/erp/conexiones': 'ERP', '/api/resumen': 'RESUMEN',
                  '/api/centro/contexto': 'CENTRO_CONTEXTO', '/api/centro/dashboard': 'CENTRO_DASHBOARD',
                  '/api/centro/eventos': 'CENTRO_EVENTOS', '/api/centro/usuarios': 'CENTRO_USUARIOS',
                  '/api/centro/analitica': 'CENTRO_ANALITICA', '/api/conteos': 'HISTORICO_PROTEGIDO'}.get(
@@ -54,9 +54,21 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         if erp_conexiones is not None:
             exigir(s.get('erpDisponible') is True,'ERP no está habilitado en la sesión.')
             status, _, erp=consultar('GET','/api/erp/conexiones')
-            exigir(status == 200 and erp.get('soloPrevisualizacion') is True and set(erp.get('sedes',[])) == {'UIO','GYE'}
-                   and len(erp.get('conexiones',[])) == erp_conexiones
-                   and all(set(c) == {'referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente'} for c in erp['conexiones']), 'El catálogo ERP no coincide o expone campos privados.')
+            exigir(status == 200 and erp.get('soloPrevisualizacion') is True and set(erp.get('sedes',[])) == {'UIO','GYE'}, 'Sedes o modo ERP incompatibles.')
+            cuentas = erp.get('conexiones')
+            exigir(isinstance(cuentas,list) and set(erp)=={'sedes','soloPrevisualizacion','conexiones'}
+                   and all(isinstance(c,dict) and set(c)=={'referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente'}
+                           and c['sede'] in ('GYE','UIO') and isinstance(c['referencia'],str) for c in cuentas),
+                   'Campos privados o estructura ERP incompatible.')
+            exigir(len({c['referencia'] for c in cuentas})==len(cuentas)<=64, 'Referencias ERP repetidas o límite excedido.')
+            if erp_base is not None:
+                exigir(len(erp_base)==erp_conexiones and all(c in cuentas for c in erp_base), 'Falta o cambió una conexión ERP base.')
+            if len(cuentas)!=erp_conexiones:
+                exigir(centro and erp_base is not None and len(cuentas)>erp_conexiones, 'Cantidad de conexiones ERP incompatible.')
+                status, _, altas = consultar('GET','/api/erp/administracion')
+                exigir(status==200 and set(altas)=={'sedes','conexiones'} and set(altas['sedes'])=={'GYE','UIO'}
+                       and altas['conexiones']==cuentas, 'El registro administrativo ERP difiere del catálogo activo.')
+                erp_conexiones=len(cuentas)
         if erp_creacion:
             exigir(s.get('erpCreacionDisponible') is True,'La creación ERP no está habilitada en la sesión.')
         if centro:

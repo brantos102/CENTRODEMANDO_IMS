@@ -99,3 +99,12 @@ test('filas y unidades de previsualización coinciden con el wizard real para re
   const g=ctx.previsualizarStockItsanet(codigo,'',true,[codigo]),c=n.por_codigo.find(c=>c.codigo===codigo);assert.equal(c.filas_previsualizadas,g.datosLimpios.length);assert.equal(Number(c.unidades_previsualizadas),g.reporte.sumaCantidad);
  }
 });
+
+test('stock lento dispone de 90 segundos y autenticación conserva 20 segundos',async t=>{
+ const limites=[];t.mock.method(AbortSignal,'timeout',ms=>{limites.push(ms);return new AbortController().signal;});
+ const r=await consultarERP({sede:'GYE',clienteId,userid:'sintetico',password:'sintetica',codigosCliente:['C']},{fetchImpl:async url=>new Response(url.endsWith('/gettoken')?JSON.stringify({token:'sintetico'}):JSON.stringify([row]))});
+ assert.deepEqual(limites,[20000,90000]);assert.equal(r.filas.length,1);
+});
+test('tiempo agotado ERP se distingue de credenciales sin exponer mensajes internos',async()=>{
+ await assert.rejects(()=>consultarERP({sede:'GYE',clienteId,userid:'sintetico',password:'sintetica',codigosCliente:['C']},{fetchImpl:async()=>{throw new DOMException('secreto-interno','TimeoutError');}}),e=>e.message.includes('agotó el tiempo')&&!e.message.includes('secreto-interno'));
+});
