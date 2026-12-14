@@ -689,7 +689,7 @@ test('creación asigna responsable al creador y editores solo a participantes ac
  await pool.execute('UPDATE ims_cm_perfil SET cambiar_clave=0 WHERE actor_id=?',[helper.actorId]);assert.deepEqual(new Set((await editoresInventario(runtime,r.inventarioId)).map(u=>u.actor_id)),new Set([f.actor,helper.actorId]));await pool.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND actor_id=?",[r.eventoId,helper.actorId]);assert.deepEqual((await editoresInventario(runtime,r.inventarioId)).map(u=>u.actor_id),[f.actor]);
 });
 test('conteos Sheets sincroniza cero en entrada y C1 en salida, conserva fórmulas y detiene cantidades discordantes',async t=>{
- const {sincronizarConteosGoogle}=await import('../../src/centro/conteos-google.mjs'),{datosReporteAutorizado,hojasInventario}=await import('../../src/centro/reportes.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const {sincronizarConteosGoogle}=await import('../../src/centro/conteos-google.mjs'),{datosReporteAutorizado,hojasInventario}=await import('../../src/centro/reportes.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor,centroHabilitado:true};
  const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,filas:[f.solicitud.filas[0],{...f.solicitud.filas[0],numero:2,posicion:'B'}]}}),archivo='archivo_sintetico_conteos_1234567890';
  await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,asunto) VALUES (?,?,?,?)',[r.inventarioId,archivo,'En Proceso','']);
  await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado)",[cifrar({hojasLectura:true,reportesSheets:true,lecturaProgramada:true,cuenta:'sintetica@test.invalid'},'c'.repeat(64)),f.actor]);
@@ -704,6 +704,19 @@ test('conteos Sheets sincroniza cero en entrada y C1 en salida, conserva fórmul
  const perdido=async(url,o)=>{const res=await fetchImpl(url,o);if(url.endsWith(':batchUpdate'))throw Error('respuesta perdida sintética');return res;};
  const x=await sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl:perdido,controlLectura:{regular:async()=>{}},onProgress:async dato=>intentos.push(JSON.parse(JSON.stringify(dato)))});assert.ok(x.inventarios[0].publicacionPendiente.length);assert.ok(intentos.some(x=>x.inventarios[0].publicacionPendiente?.length));
  requests.length=0;const recuperado=await sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl,controlLectura:{regular:async()=>{}}});assert.equal(recuperado.inventarios[0].error,undefined);assert.equal(requests.length,0);assert.equal(recuperado.inventarios[0].totalIncidencias,0);
+ const {ejecutarOperacion,consultarOperacion}=await import('../../src/mysql/operacion-nativa.mjs');
+ const sync=async()=>{const x=await sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl,controlLectura:{regular:async()=>{}}});assert.equal(x.inventarios[0].error,undefined,JSON.stringify(x));};
+ const detalle=await consultarOperacion(runtime,p,r.inventarioId);
+ const base={inventarioId:r.inventarioId,lineaId:local.id};
+ const nota=await ejecutarOperacion({pool:runtime,principal:p,tipo:'nota',solicitud:{...base,clienteId:local.cliente_id,versionLinea:'2',operacionId:randomUUID(),observacion:'Pasillo cerrado',nuevaPosicion:'B-03'}});
+ await sync();
+ assert.equal(rows[riA].values[27].effectiveValue.stringValue,'Pasillo cerrado');
+ assert.equal(rows[riA].values[28].effectiveValue.stringValue,'B-03');
+ const reinicio=await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:{...base,versionEsperada:detalle.inventario.version,versionLinea:nota.versionLinea,operacionId:randomUUID(),motivo:'Escaneo en cantidad erróneo',desdeEtapa:2}});
+ await sync();assert.equal(rows[riA].values[21].effectiveValue.numberValue,2);assert.equal(rows[riA].values[22].effectiveValue,undefined);
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:{...base,versionEsperada:reinicio.version,versionLinea:reinicio.versionLinea,operacionId:randomUUID(),motivo:'Repetir conteo original',desdeEtapa:1}});
+ await sync();assert.equal(rows[riA].values[21].effectiveValue,undefined);assert.equal(rows[riA].values[27].effectiveValue.stringValue,'Pasillo cerrado');
+ requests.length=0;await sync();assert.equal(requests.length,0);
 
 });
 

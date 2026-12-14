@@ -597,8 +597,9 @@ test('modal consolidado consulta páginas remotas y conserva encabezados Sheets'
 test('filtros de encabezados permiten elegir y escribir y ocultan correctos al actualizar celdas',async t=>{
  const f=await fixture(t),p=f.page;
  await p.evaluate(()=>{const s=document.createElement('section');s.id='prueba-filtros-vivos';s.innerHTML='<table id="tabla-prueba-viva"><thead><tr><th>Producto</th><th>Resultado</th></tr></thead><tbody><tr><td>000123</td><td>CORRECTO</td></tr><tr><td>000456</td><td>FALTANTE</td></tr><tr><td>000789</td><td>SOBRANTE</td></tr></tbody></table>';document.body.append(s);});
- const s=p.locator('#prueba-filtros-vivos');await s.getByLabel('Elegir filtro Producto',{exact:true}).waitFor();
+ const s=p.locator('#prueba-filtros-vivos');await s.locator('summary').first().click();await s.getByLabel('Elegir filtro Producto',{exact:true}).waitFor();
  await s.getByLabel('Elegir filtro Producto',{exact:true}).selectOption('000456');assert.equal(await s.locator('tbody tr:visible').count(),1);
+ await s.getByLabel('Elegir filtro Producto',{exact:true}).selectOption(['000456','000789']);assert.equal(await s.locator('tbody tr:visible').count(),2);
  await s.getByLabel('Filtrar Producto',{exact:true}).fill('0007');assert.equal(await s.locator('tbody tr:visible').count(),1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
  await s.getByLabel('Filtrar Producto',{exact:true}).fill('');await s.getByLabel('Solo novedades · ocultar correctos').check();assert.equal(await s.locator('tbody tr:visible').count(),2);
  await s.locator('tbody tr').nth(1).locator('td').nth(1).evaluate(td=>td.textContent='CORRECTO');await p.waitForFunction(()=>document.querySelectorAll('#tabla-prueba-viva tbody tr:not([hidden])').length===1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
@@ -662,4 +663,37 @@ test('EAN en cantidad con Enter no registra C1 y deja corregir a 44',async t=>{
  await campo.fill('44');await campo.press('Enter');
  await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='44');
  assert.deepEqual(envios,['44']);
+});
+
+test('guardar notas sin conteo y consultar actividad del inventario',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=conteo]').click();
+ const fila=p.locator('#lineas tr').first();
+ await fila.locator('[data-nota=observacion]').fill('Ubicación marcada');
+ await fila.locator('[data-nota=nuevaPosicion]').fill('BM-A-01-2');
+ const respuesta=p.waitForResponse(r=>r.url().endsWith('/operacion/nota'));
+ await fila.getByText('Guardar notas').click();
+ assert.equal((await respuesta).status(),200);
+ const [[l]]=await pool.execute('SELECT observacion,nueva_posicion,conteo_1 FROM ims_op_linea WHERE inventario_id=? AND nueva_posicion=?',[r.inventarioId,'BM-A-01-2']);
+ assert.equal(l.observacion,'Ubicación marcada');assert.equal(l.conteo_1,null);
+ await p.locator('#ims-presencia + button').click();
+ await p.locator('dialog[open] li').filter({hasText:'Notas actualizadas'}).first().waitFor();
+});
+
+test('anular desde análisis vuelve a mostrar la línea pendiente sin recargar',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await pool.execute('UPDATE ims_op_linea SET conteo_1=318,version=1 WHERE inventario_id=?',[r.inventarioId]);
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=analisis]').click();
+ const b=p.getByText('Anular todos los conteos',{exact:true}).first();
+ await b.waitFor({timeout:20000});
+ p.once('dialog',d=>d.accept('Revisión de lectura incorrecta'));
+ await b.click();
+ const modal=p.locator('dialog[open]').filter({hasText:'Anulación confirmada en IMS'});
+ await modal.waitFor({timeout:12000});
+ await modal.getByText('Cerrar',{exact:true}).click();
+ await p.waitForFunction(()=>document.querySelector('#op-kpis tbody tr td:nth-child(5)')?.textContent==='—',null,{timeout:12000});
+ const [[x]]=await pool.execute('SELECT COUNT(*) n FROM ims_op_linea WHERE inventario_id=? AND conteo_1 IS NULL',[r.inventarioId]);
+ assert.ok(Number(x.n)>0);
 });

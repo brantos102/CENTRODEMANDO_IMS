@@ -46,3 +46,21 @@ test('tras anular C1 jamás recupera el valor anterior y publica el nuevo en hoj
  assert.equal(planConteosGoogle([l],[a],op).entradas.length,0);
  assert.equal(planConteosGoogle([a],[l],op).salidas[0].cantidad,a.conteo_1);
 });
+
+import {correccionesHoja} from '../src/centro/conteos-google.mjs';
+import {filtrosPlanilla} from '../src/dominio/filtros-planilla.mjs';
+test('anulación preserva fórmulas, capturas distintas y filas ambiguas',()=>{
+ const e=new Map([[l.id,[{id:'op',tipo:'reiniciar',desde:1,antes:{conteo_1:'318.000000000'}}]]]);
+ const g={...l,fila:35,conteo_1:'318.000000000'};
+ assert.deepEqual(correccionesHoja([l],[g],e).cambios,[{fila:35,columna:21,nuevo:'',evento:'op'}]);
+ for(const rs of [[g,g],[{...g,formulas:[21]}],[{...g,conteo_1:'324.000000000'}]]){
+  const r=correccionesHoja([l],rs,e);assert.equal(r.cambios.length,0);assert.equal(r.incidencias.length,1);assert.equal(r.confirmadas.length,0);
+ }
+});
+test('varios filtros exactos y texto libre se combinan sin recortar ceros del SKU',()=>{
+ const pred=filtrosPlanilla(JSON.stringify({sku:['01','02'],conteo_1:['0','44'],posicion:'bm-'}),true);
+ assert.ok(pred({sku:'02',conteo_1:'44.000000000',posicion:'BM-E-01-2'}));
+ assert.ok(!pred({sku:'2',conteo_1:'44',posicion:'BM-E-01-2'}));
+ assert.throws(()=>filtrosPlanilla('{"depot":["1"]}',false));
+ assert.throws(()=>filtrosPlanilla('{"sku":[{}]}',true));
+});

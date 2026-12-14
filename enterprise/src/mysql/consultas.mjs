@@ -60,6 +60,13 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
  const expresiones={cliente:'c.nombre',sku:'l.sku',descripcion:'d.descripcion',posicion:'d.posicion',serie:'d.serie',lote:'d.lote',unidad:'d.unidad',conteo_1:'l.conteo_1',conteo_2:'l.conteo_2',conteo_final:'l.conteo_final',observacion:'l.observacion',nueva_posicion:'l.nueva_posicion',...(operacionNativa?Object.fromEntries(['abc','despacho','partida','categoria','estado_mercancia','depot','ajuste','motivo','justificacion'].map(k=>[k,'x.'+k])):{}),fisico,desfase:`(${fisico}-x.depot)`,resultado:estado};
  for(const [k,v]of Object.entries(opciones?.columnas?JSON.parse(opciones.columnas):{})){
   if(!v)continue;
+  if(Array.isArray(v)){
+   const marks=v.map(()=>'?').join(',');
+   if(k==='usuarios')fs.push(`EXISTS(SELECT 1 FROM ims_op_operacion o JOIN ims_auth_usuario u ON u.actor_id=o.actor_id WHERE o.inventario_id=l.inventario_id AND o.linea_id=l.id AND u.nombre COLLATE utf8mb4_0900_ai_ci IN (${marks}))`);
+   else if(expresiones[k])fs.push(`CAST(${expresiones[k]} AS CHAR) COLLATE utf8mb4_0900_ai_ci IN (${marks})`);
+   else {fs.push('0');continue;}
+   params.push(...v);continue;
+  }
   if(k==='usuarios'){fs.push("EXISTS(SELECT 1 FROM ims_op_operacion o JOIN ims_auth_usuario u ON u.actor_id=o.actor_id WHERE o.inventario_id=l.inventario_id AND o.linea_id=l.id AND u.nombre COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!')");params.push(patron(v));}
   else if(expresiones[k]){fs.push(`CAST(${expresiones[k]} AS CHAR) COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!'`);params.push(patron(v));}else fs.push('0');
  }

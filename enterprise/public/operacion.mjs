@@ -52,7 +52,7 @@ const ajusteAncla=document.createComment('formulario de ajuste');$('op-ajustar')
 const ajusteCerrar=document.createElement('button');ajusteCerrar.type='button';ajusteCerrar.textContent='Cerrar ajuste';ajusteCerrar.onclick=()=>ajusteDialog.close();
 ajusteDialog.addEventListener('close',()=>{ajusteAncla.after($('op-ajustar'));$('op-ajustar').hidden=true;});
 export function seleccionarAjuste(l){if(!state.inv?.puedeAjustar){aviso('Los tres conteos están completos. Solicita al líder un ajuste auditado con motivo y justificación.',true);return;}if(l.agrupada){abrirSelectorAjustes(state.inv.id,l.sku);return;}if([l.conteo_1,l.conteo_2,l.conteo_final].some(v=>v==null))return;$('op-linea-ajuste').value=l.id;$('op-version-ajuste').value=l.version;$('op-ajuste-contexto').textContent=l.sku+' · '+(l.posicion||'Sin posición')+' · '+l.cliente;$('op-cantidad-ajuste').value=String(l.ajuste||'0').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');$('op-motivo').value=categoriaAjuste(l.motivo,MOTIVOS)||'';$('op-justificacion').value=categoriaAjuste(l.justificacion,JUSTIFICACIONES)||'';$('op-ajustar').hidden=false;ajusteError.textContent='';ajusteDialog.replaceChildren($('op-ajustar'),ajusteError,ajusteCerrar);if(!ajusteDialog.open)ajusteDialog.showModal();$('op-cantidad-ajuste').focus();}
-async function detalle(mas=false){if(ajusteDialog.open)ajusteDialog.close();
+async function detalle(mas=false,conservarAnalisis=false){if(ajusteDialog.open)ajusteDialog.close();
  const id=$('op-inventario').value;if(!id){state.inv=null;$('op-lineas').replaceChildren();$('op-supervision').hidden=true;$('op-series-panel').hidden=true;return;}const ep=++state.epoch;
  const r=await api('/api/operacion/inventarios/'+id+(mas&&state.cursor?'?cursor='+state.cursor:''));
  if(ep!==state.epoch||$('op-inventario').value!==id)return;
@@ -69,17 +69,43 @@ async function detalle(mas=false){if(ajusteDialog.open)ajusteDialog.close();
  $('op-detalle').textContent=n.codigo+' · '+n.estado+' · versión '+n.version+(n.borrador?' · Stock por activar':'');
  const clientes=n.perfiles.map(p=>{const c=state.contexto.clientes.find(c=>c.id===p.cliente_id);return new Option(c?.nombre||p.cliente_id,p.cliente_id);});
  $('op-cliente-csv').replaceChildren(...clientes.map(o=>o.cloneNode(true)));$('op-cli-permiso').replaceChildren(...clientes);
- if(!mas){$('op-lineas').replaceChildren();$('op-kpis').replaceChildren();$('op-ajustar').reset();$('op-ajuste-contexto').textContent='Selecciona Revisar ajuste en la línea que deseas corregir.';}
+ if(!mas){$('op-lineas').replaceChildren();if(!conservarAnalisis)$('op-kpis').replaceChildren();$('op-ajustar').reset();$('op-ajuste-contexto').textContent='Selecciona Revisar ajuste en la línea que deseas corregir.';}
  for(const l of r.lineas){const tr=document.createElement('tr');
   const erp=procedencias.get(l.id);
   const sku=document.createElement('a');sku.textContent=l.numero+' · '+l.sku;sku.href='/ims?'+new URLSearchParams({inventario:id,sku:l.sku,posicion:l.posicion||''});const tdSku=document.createElement('td');tdSku.append(sku);tr.append(tdSku);celda(tr,l.cliente+' · '+(l.posicion||'—')+(erp?'\nCuenta ERP: '+erp.etiqueta+' · '+erp.codigo_cliente_erp:''));
   celda(tr,[l.conteo_1,l.conteo_2,l.conteo_final].map(formatearCantidad).join(' / '));
   celda(tr,Object.hasOwn(l,'depot')?[l.depot,l.fisico,l.desfase].map(formatearCantidad).join(' / '):'Conteo ciego');tr.lastChild.append(document.createElement('br'),document.createTextNode(l.resultado||(l.conteo_1===null?'PENDIENTE':'CONTADO')));const accion=document.createElement('td'),version=document.createElement('small');version.textContent='Versión '+l.version;accion.append(version);if(n.puedeAjustar&&['EN_PROCESO','EN_VALIDACION'].includes(n.estado)){const b=document.createElement('button');b.type='button';b.textContent='Revisar ajuste';b.disabled=[l.conteo_1,l.conteo_2,l.conteo_final].some(v=>v===null);b.title=b.disabled?'Completa C1, C2 y C3 para ajustar':'';b.onclick=()=>seleccionarAjuste(l);accion.append(b);}if(n.puedeReiniciar&&n.estado==='EN_PROCESO'&&[l.conteo_1,l.conteo_2,l.conteo_final].some(v=>v!==null)){
    const reiniciar=document.createElement('button');reiniciar.type='button';reiniciar.textContent='Anular y reiniciar conteos';
-   reiniciar.onclick=()=>{const motivo=prompt('Se reiniciarán C1, C2, C3 y el ajuste de '+l.sku+' en '+l.posicion+'. Escribe el motivo. El historial conservará los valores anteriores.');if(!motivo)return;void tarea(async()=>{await mutar('reiniciar',{...solicitud(),lineaId:l.id,versionLinea:l.version,motivo});await detalle();document.dispatchEvent(new Event('ims:actualizar-capturas'));});};accion.append(reiniciar);
+   reiniciar.onclick=()=>{const motivo=prompt('Se reiniciarán C1, C2, C3 y el ajuste de '+l.sku+' en '+l.posicion+'. Escribe el motivo. El historial conservará los valores anteriores.');if(!motivo)return;void anularLinea(l,motivo,1);};accion.append(reiniciar);
   }tr.append(accion);$('op-lineas').append(tr);
  }
  $('op-mas').hidden=!state.cursor;
+}
+async function anularLinea(f,motivo,desdeEtapa){
+ if(state.ocupado){aviso('Hay una operación en curso. Espera su confirmación.',true);return;}
+ const dlg=document.createElement('dialog'),t=document.createElement('h3'),msg=document.createElement('p'),cerrar=document.createElement('button');
+ dlg.className='ajuste-dialog';dlg.setAttribute('aria-label','Estado de anulación');t.textContent='Anulando · '+f.sku+' · '+f.posicion;msg.setAttribute('role','status');msg.textContent='Esperando confirmación de IMS…';
+ cerrar.type='button';cerrar.textContent='Cerrar';cerrar.onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.append(t,msg,cerrar);document.body.append(dlg);dlg.showModal();
+ let confirmado=false;
+ await tarea(async()=>{
+  try{
+   const r=await mutar('reiniciar',{...solicitud(),lineaId:f.id,versionLinea:f.version,motivo,desdeEtapa});
+   confirmado=true;t.textContent='Anulación confirmada en IMS';
+   msg.textContent=(desdeEtapa===2?'C1 conservado. C2 y C3 anulados.':'Conteos anulados.')+' Actualizando la tabla. Si hay planilla vinculada, verifica su sincronización en el estado de Sheets.';
+   if(state.inv?.id!==r.inventarioId)return;
+   state.inv.version=r.version;
+   if(state.sesion.centroDisponible){
+    const hoja=document.createElement('p');hoja.textContent='Consultando estado de Sheets…';dlg.insertBefore(hoja,cerrar);
+    const actualizar=e=>{if(e.detail.id===r.inventarioId)hoja.textContent=e.detail.mensaje;};
+    document.addEventListener('ims:estado-hoja',actualizar);
+    dlg.addEventListener('close',()=>document.removeEventListener('ims:estado-hoja',actualizar),{once:true});
+    if(!dlg.open)document.removeEventListener('ims:estado-hoja',actualizar);
+   }
+   document.dispatchEvent(new Event('ims:actualizar-capturas'));
+   await Promise.all([detalle(false,true),refrescarAnalisis?.()]);
+   msg.textContent=msg.textContent.replace('Actualizando la tabla. ','');
+  }catch(e){t.textContent=confirmado?'Anulada en IMS · actualización pendiente':'Anulación sin confirmar';msg.textContent=e.message;throw e;}
+ },{actualizar:false,mensaje:'Anulación confirmada en IMS. Revisa el estado de Sheets.'});
 }
 async function tarea(fn,{mensaje='Operación confirmada.',actualizar=true}={}){if(state.ocupado)return;state.ocupado=true;controles();try{await fn();aviso(mensaje);if(actualizar)document.dispatchEvent(new Event('ims:actualizar-capturas'));}catch(e){aviso(e.message,true);if(ajusteDialog.open)ajusteError.textContent=e.message;}finally{state.ocupado=false;controles();}}
 function formulario(id,fn){$(id).addEventListener('submit',e=>{e.preventDefault();tarea(fn);});}
@@ -144,8 +170,8 @@ $('op-analisis').addEventListener('click',()=>tarea(async()=>{const id=state.inv
    if(state.inv?.puedeReiniciar&&state.inv.estado==='EN_PROCESO'&&[f.conteo_1,f.conteo_2,f.conteo_final].some(v=>v!==null)){for(const desdeEtapa of (f.conteo_2!=null&&f.conteo_1!=null?[2,1]:[1])){
     const titulo=desdeEtapa===2?'Anular C2 y C3':'Anular todos los conteos';
     const reset=crear('button',titulo);reset.type='button';
-    reset.onclick=()=>{const motivo=prompt(titulo+' · '+f.sku+' en '+f.posicion+' · C1: '+f.conteo_1+' / C2: '+(f.conteo_2??'—')+' / C3: '+(f.conteo_final??'—')+'\n'+(desdeEtapa===2?'Se conserva C1. ':'Se elimina también C1. ')+'Se retira el ajuste y se conserva la auditoría. Revisa Sheets por separado. Motivo (mínimo 10 caracteres):');
-     if(!motivo)return;void tarea(async()=>{await mutar('reiniciar',{...solicitud(),lineaId:f.id,versionLinea:f.version,motivo,desdeEtapa});await detalle();$('op-analisis').click();});};
+    reset.onclick=()=>{const motivo=prompt(titulo+' · '+f.sku+' en '+f.posicion+' · C1: '+f.conteo_1+' / C2: '+(f.conteo_2??'—')+' / C3: '+(f.conteo_final??'—')+'\n'+(desdeEtapa===2?'Se conserva C1. ':'Se elimina también C1. ')+'Se retira el ajuste y se conserva la auditoría. Sheets se actualizará al sincronizar si los valores coinciden. Motivo (mínimo 10 caracteres):');
+     if(!motivo)return;void anularLinea(f,motivo,desdeEtapa);};
     td.append(reset);
    }}tr.append(td);body.append(tr);
   }

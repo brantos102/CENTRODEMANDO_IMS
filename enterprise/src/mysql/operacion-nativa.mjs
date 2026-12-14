@@ -76,6 +76,7 @@ async function transaccion(pool,p,fn){
 export {transaccion as transaccionOperativa};
 const CAMPOS={
  retirar:['inventarioId','versionEsperada','codigo','motivo'],
+ nota:['inventarioId','clienteId','lineaId','versionLinea','observacion','nuevaPosicion'],
  reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo','desdeEtapa'],
  crear:['sede','codigo','clientes','fechaInicio','fechaProgramada','responsable'],
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
@@ -103,8 +104,8 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
  return ejecutar(pool,p,async c=>{
   let n;
   if(['crear','usuario'].includes(tipo))await ambito(c,p,s.sede,tipo==='usuario');
-  else n=await acceso(c,p,s.inventarioId,['serie','hallazgo'].includes(tipo)?null:SUPER,!['serie','hallazgo'].includes(tipo),true);
-  if(['serie','hallazgo'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
+  else n=await acceso(c,p,s.inventarioId,['serie','hallazgo','nota'].includes(tipo)?null:SUPER,!['serie','hallazgo','nota'].includes(tipo),true);
+  if(['serie','hallazgo','nota'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
@@ -121,7 +122,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
   }
   const [[otro]]=await c.execute('SELECT operacion_id FROM ims_op_operacion WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   exigir(!otro,'OPERACION_REUTILIZADA','El identificador ya pertenece a otra captura.');
-  if(n&&!['serie','hallazgo'].includes(tipo))mismaVersion(n,s);
+  if(n&&!['serie','hallazgo','nota'].includes(tipo))mismaVersion(n,s);
   let antes=n?{estado:n.estado,version:n.version,borrador:!!n.borrador}:null;
   let result,persistir;
   if(tipo==='crear'){
@@ -204,6 +205,14 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    exigir(s.codigo===n.codigo_operativo&&motivo.trim().length>=10,'SOLICITUD_INVALIDA','Confirma el código exacto y un motivo de al menos diez caracteres.');
    await c.execute("UPDATE ims_op_inventario SET estado='CANCELADO' WHERE id=?",[n.id]);
    result={inventarioId:n.id,estado:'CANCELADO',motivo:motivo.trim(),version:await nuevaVersion(c,n)};
+  }else if(tipo==='nota'){
+   exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','Inventario cerrado para edición.');
+   const [[l]]=await c.execute('SELECT id,version,observacion,nueva_posicion FROM ims_op_linea WHERE id=? AND inventario_id=? AND cliente_id=? FOR UPDATE',[uuid(s.lineaId),n.id,uuid(s.clienteId)]);
+   exigir(l&&String(l.version)===version(s.versionLinea),'VERSION_DESACTUALIZADA','La línea cambió. Revisa los datos antes de guardar.');
+   const observacion=texto(s.observacion,2000,true).trim(),nueva_posicion=texto(s.nuevaPosicion,255,true).trim();
+   antes={...antes,lineaId:l.id,observacion:l.observacion,nueva_posicion:l.nueva_posicion};
+   result={inventarioId:n.id,lineaId:l.id,versionLinea:String(BigInt(l.version)+1n),observacion,nueva_posicion};
+   await c.execute('UPDATE ims_op_linea SET observacion=?,nueva_posicion=?,version=version+1 WHERE id=?',[observacion,nueva_posicion,l.id]);
   }else if(tipo==='reiniciar'){
    exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','El reinicio requiere un inventario en proceso.');
    uuid(s.lineaId);version(s.versionLinea);const motivo=texto(s.motivo,2000,true);

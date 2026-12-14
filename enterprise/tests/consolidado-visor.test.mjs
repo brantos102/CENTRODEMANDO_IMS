@@ -41,3 +41,13 @@ test('orden del consolidado solo admite columnas conocidas y cursores de página
  await leerConsolidado(c,pf,{ordenar:'DEPOT',direccion:'DESC',cursor:'p:100'});assert.match(calls.at(-1),/DECIMAL\(65,9\)/);assert.match(calls.at(-1),/DESC,linea_id_ims LIMIT 101 OFFSET 100/);
  await assert.rejects(leerConsolidado(c,pf,{ordenar:'ID; DROP TABLE x'}));await assert.rejects(leerConsolidado(c,pf,{ordenar:'ID',direccion:'DESC; DROP'}));await assert.rejects(leerConsolidado(c,pf,{ordenar:'ID',cursor:'p:-1'}));
 });
+
+test('consolidado aplica varias opciones en resultados y total sin interpolar códigos',async()=>{
+ const calls=[],c={execute:async(sql,args)=>{calls.push({sql,args});return sql.includes('COUNT(*)')?[[{total:0,corte:null}]]:[[]];}};
+ await leerConsolidado(c,pf,{columnas:JSON.stringify({PRODUCTO:['001','002'],CLIENTE:['SG','FLUKE']})});
+ for(const x of calls){
+  assert.match(x.sql,/`PRODUCTO` IN \(\?,\?\)/);
+  assert.match(x.sql,/`CLIENTE` IN \(\?,\?\)/);
+  assert.deepEqual(x.args,['UIO','001','002','SG','FLUKE']);
+ }
+});
