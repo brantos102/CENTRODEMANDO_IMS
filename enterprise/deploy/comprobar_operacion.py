@@ -7,6 +7,18 @@ import uuid
 from publicar_piloto_https import exigir, PublicacionError
 
 
+def lector_interactivo(lector):
+    """Usa la identidad preparada y una clave temporal en memoria."""
+    import getpass
+    import warnings
+    exigir(sys.stdin.isatty(), 'El acceso interactivo requiere una terminal SSH.')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        clave = getpass.getpass('Contraseña vigente de IMS para ' + lector['correo'] + ' (oculta): ')
+    exigir(bool(clave), 'No se introdujo la contraseña de IMS.')
+    return {**lector, 'contrasena': clave}
+
+
 def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacion=False,centro=False,progreso=None,erp_base=None):
     cookie = csrf = None
 
@@ -40,6 +52,7 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
     exigir(status == 401, 'La operación anónima no está bloqueada.')
     try:
         status, h, s = consultar('POST', '/api/sesion', {'correo': usuario['correo'], 'contrasena': usuario['contrasena']}, False)
+        exigir(status != 401, 'IMS rechazó el acceso de diagnóstico. Comprueba la cuenta activa y su contraseña de IMS.')
         exigir(status == 200 and s.get('operacionNativa') is True and s.get('soloLectura') is False
                and s.get('usuario', {}).get('actorId') == usuario['actorId'], 'La sesión no corresponde al perfil nativo preparado.')
         ck = h.get('set-cookie', '')

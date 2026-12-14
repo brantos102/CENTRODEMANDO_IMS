@@ -143,6 +143,9 @@ def main():
     solicitud = json.loads(p.privado(carpeta / 'solicitud.json').read_text())
     p.exigir(estado.get('revision') == args.revision, 'La instalación de esta revisión no está confirmada.')
     transporte = https.TransporteTLS(https.CERTIFICADO, tiempo_espera=30, limite_respuesta=8 * 1024 * 1024)
+    if os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
+        from comprobar_operacion import lector_interactivo
+        solicitud['lector'] = lector_interactivo(solicitud['lector'])
     informe = consultar_https(transporte, solicitud['lector'], args.revision)
     informe['baseDatos'] = {**medir_base(repo, datos),
                            'nota': 'Esquema completo, incluidas las copias importadas. No incluye binlogs, archivos externos ni memoria de MySQL.'}

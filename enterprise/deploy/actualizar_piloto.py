@@ -269,6 +269,11 @@ def main():
         transporte = https.TransporteTLS(https.CERTIFICADO,
                                         **({'tiempo_espera': 30, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
         esperar(transporte, previa)
+        if args.actualizar_conteo and os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
+            from comprobar_operacion import lector_interactivo, comprobar
+            s['lector'] = lector_interactivo(s['lector'])
+            comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas)
+            print('Acceso IMS y cierre de sesión verificados antes de actualizar.', flush=True)
         releases = datos / 'releases'
         if releases.exists():
             p.privado(releases, True)

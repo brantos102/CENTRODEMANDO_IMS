@@ -193,3 +193,15 @@ class AmpliacionSeriesTests(unittest.TestCase):
   with patch.object(op,'grants',side_effect=verificar):op.ampliar_series(lambda sql:calls.append(sql))
   self.assertEqual(len(calls),1)
   self.assertIn('`ims_nat_hallazgo`',calls[0]);self.assertNotIn('`ims_nat_serie`',calls[0]);self.assertNotIn('UPDATE',calls[0])
+
+class AccesoInteractivo(unittest.TestCase):
+ def test_conserva_identidad_y_no_modifica_original(self):
+  from comprobar_operacion import lector_interactivo
+  from unittest.mock import patch
+  usuario=dict(actorId='actor',correo='test@example.org',contrasena='anterior')
+  with patch('sys.stdin.isatty',return_value=True),patch('getpass.getpass',return_value='vigente'):
+   self.assertEqual(lector_interactivo(usuario),dict(usuario,contrasena='vigente'))
+  self.assertEqual(usuario['contrasena'],'anterior')
+  with patch('sys.stdin.isatty',return_value=False),patch('getpass.getpass') as leer:
+   with self.assertRaises(Exception):lector_interactivo(usuario)
+   leer.assert_not_called()
