@@ -9,7 +9,7 @@ import {formatearCantidad as mostrarCantidad} from './cantidades.mjs';
 import {listarPendientes,guardarPendiente,confirmarPendiente} from './pendientes.mjs';
 const lecturas=crearColaLecturas();
 const $=id=>document.getElementById(id);$('ims-filtros-avanzados').before($('limpiar-lineas'));
-const state={usuario:null,csrf:null,epoch:0,inventarios:[],lineas:[],inv:null,pendientes:[],almacen:false,sync:false,formulario:false,scanOcupado:false,cargandoLineas:false,bloquearScope:false,scopeLineas:null,cursorInv:null,cursorLineas:null};
+const state={usuario:null,csrf:null,sedes:[],epoch:0,inventarios:[],lineas:[],inv:null,pendientes:[],almacen:false,sync:false,formulario:false,scanOcupado:false,cargandoLineas:false,bloquearScope:false,scopeLineas:null,cursorInv:null,cursorLineas:null};
 Object.defineProperty(state,'soloLectura',{get:()=>!!state.soloLecturaBase||state.modulosUI?.conteo===false||document.body.dataset.capturaPolitica==='false'});
 document.addEventListener('ims:solicitar-contexto',()=>{if(state.inv)document.dispatchEvent(new CustomEvent('ims:inventario',{detail:{id:state.inv.id,inventario:{...state.inv},centro:state.centroDisponible,usuario:state.usuario,csrf:state.csrf}}));});
 const borradorDesactualizado=(r,d)=>!!d&&(d.version!==r.version||d.firmaGrupo!==r.firmaGrupo);
@@ -47,6 +47,9 @@ function mostrarAcceso(message=''){
 function errorActual(e,c){if(!actual(c))return;if(e.codigo==='CAMBIAR_CLAVE'){if(window.parent===window)location.assign('/centro#perfil');else window.parent.postMessage({tipo:'ims:ir-perfil'},location.origin);return;}if(e.status===401)mostrarAcceso('La sesión venció. Inicia sesión para continuar.');else aviso(e.message,true);}
 async function entrar(sesion){
   state.epoch++;state.usuario=sesion.usuario;state.csrf=sesion.csrf;
+  // Las sedes las publica el servidor con la sesion; ninguna pantalla las escribe.
+  state.sedes=Array.isArray(sesion.sedes)?sesion.sedes:[];
+  if(state.sedes.length)$('sede-inventarios').replaceChildren(new Option('Todas',''),...state.sedes.map(x=>new Option(x,x)));
   document.dispatchEvent(new Event('ims:sesion'));state.soloLecturaBase=sesion.soloLectura===true;state.operacionNativa=sesion.operacionNativa===true;state.centroDisponible=sesion.centroDisponible===true;
   $('modo-nativo').hidden=!sesion.operacionNativa;
   $('resumen-titulo').textContent=sesion.operacionNativa?'Tus inventarios autorizados':'Tu resumen de inventarios';

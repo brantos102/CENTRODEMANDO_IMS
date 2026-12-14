@@ -2,7 +2,13 @@ import {readFile} from 'node:fs/promises';
 import {crearPoolConteos} from '../src/mysql/conteos.mjs';
 import {validarEsquemaCreacionERP} from '../src/mysql/esquema-erp.mjs';
 import {transaccionOperativa} from '../src/mysql/operacion-nativa.mjs';
-const ALTAS=['FOC 5G','MOD 2024','NOKIA'];
+/* Clientes que el DDL 011 da de alta. Son los de la operacion, no los del
+   codigo: se declaran con IMS_CLIENTES_INICIALES, separados por coma. Sin
+   declarar quedan los de Ecuador, que es la instalacion existente. */
+const ALTAS=(process.env.IMS_CLIENTES_INICIALES??'FOC 5G,MOD 2024,NOKIA')
+ .split(',').map(x=>x.trim()).filter(Boolean);
+if(new Set(ALTAS.map(x=>x.toUpperCase())).size!==ALTAS.length)throw Error('IMS_CLIENTES_INICIALES repite un cliente.');
+if(ALTAS.some(x=>x.length>255))throw Error('IMS_CLIENTES_INICIALES: nombre demasiado largo.');
 export async function prepararCreacionERP(pool,actorId){
  const [[db]]=await pool.query('SELECT DATABASE() AS nombre,CURRENT_USER() AS usuario');
  if(!/^centromando_ims_(?:ensayo|pruebas(?:_[a-z0-9]+)?)$/.test(db.nombre)||!/^ims_cm_migracion@|^ims_pruebas_erp@/.test(db.usuario))throw Error('Perfil de preparación incompatible.');

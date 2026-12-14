@@ -30,6 +30,7 @@ import {guardarConteo} from '../mysql/conteos.mjs';
 import {listarInventarios,listarLineas,consultarResumen} from '../mysql/consultas.mjs';
 import {ejecutarOperacion,contextoOperacion,consultarOperacion,previsualizarSerie,historialCapturas,avanceOperacion} from '../mysql/operacion-nativa.mjs';
 import {servirEstatico} from './estaticos.mjs';
+import {SEDES} from '../dominio/sedes.mjs';
 import {sedesAutorizadasERP,autorizarSedeERP} from '../mysql/acceso-erp.mjs';
 import {crearInventarioERP,consultarOrigenERP} from '../mysql/crear-desde-erp.mjs';
 import {listarPendientesLegado,iniciarPendienteLegado} from '../mysql/pendientes-legado.mjs';
@@ -140,12 +141,12 @@ export function crearApi({pool,publicUrl,soloLectura=false,operacionNativa=false
           if(Object.keys(body).some(k=>!['correo','contrasena'].includes(k)))throw new ErrorAuth('SOLICITUD_INVALIDA','Campos no permitidos.',400);
           const sesion=await iniciarSesion(pool,body);
           res.setHeader('Set-Cookie',cookie(sesion.token));
-          return json(res,200,{usuario:sesion.usuario,csrf:sesion.csrf,soloLectura,operacionNativa,erpDisponible:!!gestorERP,erpCreacionDisponible:erpCreacion,centroDisponible:centroHabilitado});
+          return json(res,200,{usuario:sesion.usuario,csrf:sesion.csrf,soloLectura,operacionNativa,sedes:SEDES,erpDisponible:!!gestorERP,erpCreacionDisponible:erpCreacion,centroDisponible:centroHabilitado});
         }finally{loginsEnCurso--;}
       }
       if(!url.pathname.startsWith('/api/'))return json(res,404,{error:'RUTA_NO_DISPONIBLE'});
       const principal=await autenticar(pool,tokenDeCookie(req.headers.cookie),{centroHabilitado});principal.centroHabilitado=centroHabilitado;
-      if(req.method==='GET'&&url.pathname==='/api/sesion')return json(res,200,{usuario:principal.usuario,csrf:principal.csrf,soloLectura,operacionNativa,erpDisponible:!!gestorERP,erpCreacionDisponible:erpCreacion,centroDisponible:centroHabilitado});
+      if(req.method==='GET'&&url.pathname==='/api/sesion')return json(res,200,{usuario:principal.usuario,csrf:principal.csrf,soloLectura,operacionNativa,sedes:SEDES,erpDisponible:!!gestorERP,erpCreacionDisponible:erpCreacion,centroDisponible:centroHabilitado});
       if(centroHabilitado&&!url.pathname.startsWith('/api/centro/')&&url.pathname!=='/api/sesion/cerrar'){
         const perfil=await consultarCentro(pool,principal,'perfil');
         if(perfil.perfil.cambiar_clave)throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);

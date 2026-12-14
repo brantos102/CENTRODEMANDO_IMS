@@ -44,3 +44,22 @@ test('el ingreso y el alta usan el identificador; los envios exigen correo', asy
   const index = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(index, /id="correo" type="email"/);
 });
+
+test('los clientes iniciales se declaran; sin declarar quedan los de Ecuador', async () => {
+  const texto = await readFile(new URL('../tools/preparar-creacion-erp.mjs', import.meta.url), 'utf8');
+  assert.match(texto, /IMS_CLIENTES_INICIALES/);
+  assert.match(texto, /'FOC 5G,MOD 2024,NOKIA'/, 'Ecuador sigue siendo el valor por defecto');
+  assert.doesNotMatch(texto, /const ALTAS=\['/, 'la lista ya no esta escrita a mano');
+});
+
+test('las sedes llegan al navegador por la sesion, no escritas en la pantalla', async () => {
+  const api = await readFile(new URL('../src/http/api.mjs', import.meta.url), 'utf8');
+  assert.match(api, /sedes:SEDES/);
+  for (const f of ['public/index.html', 'public/centro.html', 'public/interfaz.mjs', 'public/centro.mjs']) {
+    const texto = await readFile(new URL('../' + f, import.meta.url), 'utf8');
+    assert.doesNotMatch(texto, /UIO \/ GYE/, f + ' no debe nombrar las sedes de Ecuador');
+    assert.doesNotMatch(texto, /Quito · UIO|Guayaquil · GYE/, f);
+  }
+  const centro = await readFile(new URL('../public/centro.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(centro, /Hora Ecuador/);
+});
