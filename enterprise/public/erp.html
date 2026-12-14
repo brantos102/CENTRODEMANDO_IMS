@@ -12,7 +12,7 @@
 <label for="alta-userid">Usuario Depot de esta sede</label><input id="alta-userid" name="userid" maxlength="8192" autocomplete="off" required>
 <label for="alta-password">Contraseña Depot</label><input id="alta-password" name="password" type="password" maxlength="8192" autocomplete="new-password" required>
 <button type="submit">Probar conexión</button></fieldset></form>
-<p id="alta-aviso" role="status" aria-live="polite"></p><button type="button" id="alta-guardar" disabled>Registrar conexión validada</button>
+<p id="alta-aviso" role="status" aria-live="polite"></p><details id="alta-detalle" hidden><summary>Detalle de validación · sin credenciales</summary><pre id="alta-diagnostico" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details><button type="button" id="alta-guardar" disabled>Registrar conexión validada</button>
 <p>Para conectar el mismo cliente en otra sede, registra y valida esa sede por separado. Las conexiones actuales se conservan.</p>
 <ul id="alta-lista"></ul></details>
 <form id="erp-form" class="tarjeta"><fieldset id="erp-controles"><legend>Elegir stock para revisar</legend>

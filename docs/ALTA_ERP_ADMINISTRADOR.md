@@ -29,3 +29,9 @@ La interfaz ofrece alta, no reemplazo ni eliminación de conexiones. Una reversi
 Pruebas de permisos, código incorrecto, sedes, cifrado, conservación de cuenta previa, duplicados, reintento, expiración y recarga en MySQL sintético. Prueba del formulario en Chromium con Depot simulado. No se han utilizado credenciales reales de MIRGOR ni se han enviado correos.
 
 La cuenta MIRGOR en producción queda pendiente de que el administrador valide y registre cada sede tras instalar. La instalación remota debe confirmarse con su salida y revisión de /salud; publicar el código no equivale a instalarlo.
+
+## Diagnóstico de conexión
+
+El detalle separa autenticación, consulta de stock, códigos recibidos y validación de campos/filas. No incluye contraseña, token ni cuerpo de respuesta. El formulario borra la contraseña después de probarla. Un fallo de datos no demuestra que la contraseña sea incorrecta.
+
+Según administración, la base SQL esperada es GTWV400 para UIO y GGTWV400 para GYE. El conector HTTP utiliza respectivamente q_apidepot y g_apidepot en ec.itsanet.com; no acepta un parámetro de base SQL. Administración confirmó https://ec.itsanet.com/g_apidepot como API de GYE. La base interna detrás de esa API no se ha verificado desde IMS. No se cambiaron destinos ni se añadieron parámetros SQL supuestos.
