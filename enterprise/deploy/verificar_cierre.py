@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import time
 import json
 import os
 from pathlib import Path
@@ -64,8 +65,11 @@ def consultar_https(request, lector, revision):
     def consulta(metodo, ruta, body=None, auth=False):
         headers = {'Cookie': cookie, 'X-IMS-CSRF': csrf} if auth else {}
         print(json.dumps({'comprobacion_cierre': ruta, 'metodo': metodo, 'autenticada':auth}),flush=True)
+        inicio = time.monotonic()
         status, h, raw = request(metodo, ruta, body, headers)
-        print(json.dumps({'http_cierre': status, 'bytes': len(raw)}),flush=True)
+        print(json.dumps({'http_cierre': status, 'bytes': len(raw), 'segundos': round(time.monotonic()-inicio, 2)}),flush=True)
+        if status >= 400:
+            return status, h, {}
         return status, h, json.loads(raw)
 
     status, _, salud = consulta('GET', '/salud')

@@ -722,3 +722,23 @@ test('avisos globales permiten solicitar desde conteo y atender desde el Centro'
  await d.locator('.ims-aviso-fila').filter({hasText:'Solicito conteo cíclico SG'}).getByText('Marcar atendida').click({timeout:10000});
  await d.getByText(/Solicito conteo cíclico SG · Atendida/).waitFor({timeout:8000});
 });
+
+test('GYE resalta el rack a contar sin corte SQL y separa la vista de ocupación',async t=>{
+ const f=await fixture(t),p=f.page;
+ await p.route('**/visor-gye',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><link rel=stylesheet href=/assets/interfaz.css></head><body></body></html>'}));
+ await p.goto(ERP_ORIGIN+'/visor-gye');
+ await p.evaluate(async()=>{
+  const {crearVisorAlmacen}=await import('/assets/visor-almacen-3d.mjs');
+  const host=document.createElement('section');document.body.append(host);
+  const v=crearVisorAlmacen(host,{alcance:'INVENTARIO'}),posicion='B2G6-G-56-2';
+  v.establecerDatos([{posicion,bodega:'B2G6',calle:'G',almacen:'CD_GUAYAQUIL2',sede:'GYE',columna:'56',nivel:'2',descripcion:'RACK',origen:{datos:{TIPO_POS:'RACK',LARGO:'120',ANCHO:'100',ALTO:'135'}}}]);
+  v.establecerProgreso([{posicion,lineas:1,c1:0}]);
+  v.establecerOcupacion([],'Sin corte',{sql:true});
+ });
+ const bloques=()=>p.locator('#mapa-canvas').getAttribute('data-bloques-conteo');
+ assert.equal(await bloques(),'2');
+ await p.locator('#almacen-modo-ocupacion').click();
+ assert.equal(await bloques(),'0');
+ await p.locator('#almacen-modo-progreso').click();
+ assert.equal(await bloques(),'2');
+});

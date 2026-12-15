@@ -14,3 +14,12 @@ test('sin ocupación confirmada no inventa mercancía; detalle reducido limita i
  assert.equal(geometriaCarga({...p,tipoVisual:'RACK'},{ocupada:true,detalle:false}).carton.length,2);
  assert.equal(geometriaCarga({...p,areaPiso:true},{ocupada:true}).carton.length,0);
 });
+test('GYE muestra posiciones del conteo sin atribuir ocupación al corte SQL ausente',()=>{
+ const rack={...p,tipoVisual:'RACK',posicion:'B2G6-G-56-2'};
+ for(const ocupada of [true,false]){
+  const g=geometriaCarga(rack,{aContar:true,ocupada});
+  assert.equal(g.carton.length,0);
+  assert.equal(g.estado.filter(m=>m.dz>p.dz/2).length,2);
+ }
+ assert.equal(geometriaCarga(rack).estado.length,1);
+});

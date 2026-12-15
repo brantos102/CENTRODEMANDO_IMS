@@ -16,10 +16,11 @@ export function excel(filas,nombre='INVENTARIOS'){
  return '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="'+xml(nombre)+'"><Table>'+filas.map(r=>'<Row>'+r.map(c=>'<Cell><Data ss:Type="String">'+xml(c)+'</Data></Cell>').join('')+'</Row>').join('')+'</Table></Worksheet></Workbook>';
 }
 export function ics(eventos){const safe=x=>String(x??'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;');return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//ITSANET//Centro de Mando//ES','CALSCALE:GREGORIAN',...eventos.flatMap(e=>['BEGIN:VEVENT','UID:'+e.id+'@centromando.itsanet','DTSTART;VALUE=DATE:'+e.fecha_inicio.replaceAll('-',''),'SUMMARY:'+safe(e.cliente+' · '+e.titulo),'DESCRIPTION:'+safe(e.observacion),'END:VEVENT']),'END:VCALENDAR',''].join('\r\n');}
-export async function filasInventario(c,p,id,{administrativo=false}={}){
+export async function filasInventario(c,p,id,{administrativo=false,soloAcceso=false}={}){
  uuid(id);
  const [[n]]=await c.execute('SELECT i.*,n.fecha_inicio,n.fecha_entrega,n.borrador,n.mostrar_depot,n.version,n.responsable,n.creador_id FROM ims_op_inventario i LEFT JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.id=?',[id]);exigir(n,'SIN_PERMISO','Inventario no autorizado.');
  const [[faltas]]=await c.execute('SELECT COUNT(*) n FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=? AND NOT EXISTS(SELECT 1 FROM ims_op_permiso p WHERE p.inventario_id=ic.inventario_id AND p.cliente_id=ic.cliente_id AND p.actor_id=?)',[id,p.actorId]);exigir(administrativo||Number(faltas.n)===0,'SIN_PERMISO','El reporte requiere autorización para todos los clientes del inventario.');
+ if(soloAcceso)return {inventario:n,filas:[]};
  const rows=[];let desde='';
  for(;;){const [r]=await c.execute(`SELECT l.*,cli.nombre cliente,d.posicion,d.descripcion,d.serie,d.lote,d.unidad,x.numero,x.depot,x.ajuste,x.motivo,x.justificacion,x.abc,x.despacho,x.partida,x.categoria,x.estado_mercancia,h.depot legado_depot,h.ajuste legado_ajuste,h.fecha_inicio legado_inicio,h.fecha_fin legado_fin,h.datos legado_datos FROM ims_op_linea l JOIN ims_op_cliente cli ON cli.id=l.cliente_id LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id LEFT JOIN ims_cm_linea_historica h ON h.linea_id=l.id WHERE l.inventario_id=? AND l.id>? ORDER BY l.id LIMIT 500`,[id,desde]);if(!r.length)break;
   for(const f of r){if(f.numero===null){const h=f.legado_datos?parse(f.legado_datos):{};f.depot=f.legado_depot;f.ajuste=f.legado_ajuste;for(const k of ['motivo','justificacion','abc','despacho','partida','categoria','estado_mercancia','resultado_series'])f[k]=h[k]??'';f.numero=h.numero??f.fila_origen;}
@@ -43,10 +44,11 @@ export async function hojasInventario(c,p,n,filas,t,{ciego=false}={}){
  }
  return hojas;
 }
-export async function datosReporteAutorizado(c,p,id){
- const pf=await perfilCentro(c,p);exigir(pf.modulos.reportes!==false,'SIN_PERMISO','Reportes deshabilitados para tu cuenta.');const {inventario:n,filas}=await filasInventario(c,p,id);exigir(pf.sedes.includes(n.sede),'SIN_PERMISO','Sede no autorizada.');let ciego=false;
+export async function datosReporteAutorizado(c,p,id,{soloAcceso=false}={}){
+ const pf=await perfilCentro(c,p);exigir(pf.modulos.reportes!==false,'SIN_PERMISO','Reportes deshabilitados para tu cuenta.');const {inventario:n,filas}=await filasInventario(c,p,id,{soloAcceso});exigir(pf.sedes.includes(n.sede),'SIN_PERMISO','Sede no autorizada.');let ciego=false;
  if(n.version!==null&&n.version!==undefined){const [perfiles]=await c.execute('SELECT rol FROM ims_nat_perfil WHERE inventario_id=? AND actor_id=?',[id,p.actorId]);ciego=(await politicaConteo(c,{...p,centroHabilitado:true},{perfiles,mostrar_depot:n.mostrar_depot,esNativo:true})).conteoCiego;}
  else ciego=!pf.permisos.exportar;
+ if(soloAcceso)return {inventario:n,ciego};
  if(ciego)for(const f of filas){f.depot=null;f.ajuste=null;f.motivo='';f.justificacion='';f.resultado={fisico:null,desfase:null,resultado:'CONTEO CIEGO'};}
  return {inventario:n,filas,tabla:tablaInventario(n,filas),ciego};
 }

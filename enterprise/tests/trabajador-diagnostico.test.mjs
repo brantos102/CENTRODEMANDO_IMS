@@ -38,3 +38,16 @@ test('fallo al seleccionar se registra y el siguiente ciclo reintenta sin ejecut
  const w=iniciarTrabajadorCentro({pool,intervalo:999999,registrar:x=>eventos.push(x)});
  try{const a=w.ejecutar(),b=w.ejecutar();assert.equal(a,b);liberar();await a;assert.equal(consultas,1);assert.ok(eventos.some(x=>x.etapa==='SELECCIONAR'&&x.codigo==='ER_LOCK_WAIT_TIMEOUT'));await w.ejecutar();assert.equal(consultas,2);}finally{await w.cerrar();}
 });
+
+test('Sheets procesa su turno aunque la sincronización general esté bloqueada',async()=>{
+ let liberar,consultas=0;
+ const espera=new Promise(r=>liberar=r);
+ const pool={async execute(sql){
+  if(sql.startsWith('SELECT id,actor_id,tipo,parametros,resultado'))await espera;
+  if(sql.startsWith('SELECT * FROM ims_cm_trabajo')&&sql.includes("AND tipo='PLANILLA_GOOGLE'"))consultas++;
+  return [[]];
+ }};
+ const w=iniciarTrabajadorCentro({pool,separarPlanillas:true,registrar:()=>{}});
+ try{await new Promise(r=>setImmediate(r));assert.equal(consultas,1);}
+ finally{liberar();await w.cerrar();}
+});
