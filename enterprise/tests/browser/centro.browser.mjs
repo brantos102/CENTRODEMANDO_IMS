@@ -742,3 +742,52 @@ test('GYE resalta el rack a contar sin corte SQL y separa la vista de ocupación
  await p.locator('#almacen-modo-progreso').click();
  assert.equal(await bloques(),'2');
 });
+
+test('alcance CSV permite elegir varios lotes, excluir estados y volver a todas las líneas',async t=>{
+ const f=await fixture(t),p=f.page;
+ await p.goto(ERP_ORIGIN+'/crear');
+ await p.locator('#crear-form').waitFor({state:'visible'});
+ await p.locator('#crear-cliente-buscar').fill(f.cli.nombre);
+ await p.locator('[data-fuente=CSV]').click();
+ await p.locator('#csv-archivo').setInputFiles({name:'stock.csv',mimeType:'text/csv',buffer:Buffer.from('sku;depot;posicion;lote;estado_mercancia\n000123;10;A;BTB;OK\n000123;5;B;BTC;BAJA\n000123;1;C;CLARO;OK\n000123;3;D;;OK\n')});
+ await p.locator('#csv-validar').click();
+ const box=p.locator('#stock-alcance');
+ await box.locator('summary').filter({hasText:'Lote'}).click();
+ for(const valor of ['BTB','BTC'])await box.getByLabel(valor,{exact:true}).check();
+ await box.locator('summary').filter({hasText:'Estado de mercancía'}).click();
+ await box.getByLabel('Estado de mercancía · modo').selectOption('excluir');
+ await box.getByLabel('BAJA',{exact:true}).check();
+ const aplicar=box.getByText('Aplicar filtros al stock');
+ await aplicar.click();
+ assert.equal(await p.locator('#stock-preview tbody tr').count(),1);
+ assert.match(await p.locator('#stock-preview').innerText(),/BTB/);
+ await box.getByText('Restablecer filtros').click();await aplicar.click();
+ assert.equal(await p.locator('#stock-preview tbody tr').count(),4);
+});
+
+test('alcance ERP crea únicamente el lote elegido y conserva su filtro en MySQL',async t=>{
+ const f=await fixture(t,{stock:c=>['BTB','BTC','CLARO'].map(l=>({'COD. CLIENTE':c.codigosCliente[0],'COD. PRODUCTO':'000123','NRO. LOTE':l,'NRO. PARTIDA':'001',NAVE:'A',CANTIDAD:'2'}))}),p=f.page;
+ await p.goto(ERP_ORIGIN+'/crear');
+ await p.locator('#crear-form').waitFor({state:'visible'});
+ await p.locator('#crear-cliente-buscar').fill(f.cli.nombre);
+ await p.locator('#crear-codigo').fill('151226_LOTE_'+f.actor);
+ await p.locator('.destino-interno>summary').click();
+ await p.locator('#destino-automatico').uncheck();
+ await p.locator('#crear-carpeta').selectOption(f.carpeta);
+ await p.locator('[data-fuente=API]').click();
+ await p.locator('#api-extraer').click();
+ const box=p.locator('#stock-alcance');
+ await box.locator('summary').filter({hasText:'Lote'}).click();
+ await box.getByLabel('BTC',{exact:true}).check();
+ await box.getByText('Aplicar filtros al stock').click();
+ await p.waitForFunction(()=>document.querySelector('#stock-alcance [role=status]').textContent.includes('unidades'));
+ await p.locator('#stock-revisado').check();
+ const envio=p.waitForResponse(r=>r.url().endsWith('/api/centro/inventarios')&&r.request().method()==='POST');
+ await p.locator('#crear-enviar').click();
+ const respuesta=await envio;
+ assert.equal(respuesta.status(),200);
+ await p.waitForURL(/\/ims\?inventario=/);
+ const id=new URL(p.url()).searchParams.get('inventario');
+ const [datos]=await pool.execute("SELECT d.lote,n.partida,JSON_UNQUOTE(JSON_EXTRACT(e.seleccion,'$.filtros.lote.valores[0]')) filtro FROM ims_nat_linea n JOIN ims_op_detalle_linea d ON d.linea_id=n.linea_id JOIN ims_erp_inventario e ON e.inventario_id=n.inventario_id WHERE n.inventario_id=?",[id]);
+ assert.deepEqual(datos,[{lote:'BTC',partida:'001',filtro:'BTC'}]);
+});

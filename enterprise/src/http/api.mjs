@@ -237,7 +237,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         }
         if(req.method==='POST'&&ruta==='inventarios'){
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
-          return json(res,200,await crearDesdeCentro({pool,principal,claveCentro,solicitud:await leerJson(req,32*1024*1024),obtenerVista:gestorERP?(actor,id)=>gestorERP.paraCrear(actor,id):undefined}));
+          return json(res,200,await crearDesdeCentro({pool,principal,claveCentro,solicitud:await leerJson(req,32*1024*1024),obtenerVista:gestorERP?(actor,id,filtros)=>gestorERP.paraCrear(actor,id,filtros):undefined}));
         }
         if(req.method==='POST'&&ruta==='consolidar')return json(res,200,await consolidarCentro(pool,principal,await leerJson(req)));
         if(req.method==='POST'&&ruta==='codigos/previsualizar')return json(res,200,await previsualizarCodigos(pool,principal,await leerJson(req,4*1024*1024)));
@@ -281,7 +281,16 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           return json(res,202,gestorERP.iniciar(principal.actorId,body,sede=>autorizarSedeERP(pool,principal,sede)));
         }
         const erp=/^\/api\/erp\/consultas\/([a-f0-9-]+)$/.exec(url.pathname);
+        if(req.method==='POST'&&erp&&!url.search){
+          const sede=gestorERP.sede(principal.actorId,erp[1]);await autorizarSedeERP(pool,principal,sede);
+          const body=await leerJson(req,3*1024*1024);
+          return json(res,200,gestorERP.previsualizar(principal.actorId,erp[1],body.filtros));
+        }
         if(req.method==='GET'&&erp){
+          if(url.search==='?opciones=1'){
+            const sede=gestorERP.sede(principal.actorId,erp[1]);await autorizarSedeERP(pool,principal,sede);
+            return json(res,200,gestorERP.consultar(principal.actorId,erp[1],0,true));
+          }
           if([...url.searchParams.keys()].some(k=>k!=='desde')||url.searchParams.getAll('desde').length>1||!/^\d{1,6}$/.test(url.searchParams.get('desde')||'0'))throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           const sede=gestorERP.sede(principal.actorId,erp[1]);await autorizarSedeERP(pool,principal,sede);
           return json(res,200,gestorERP.consultar(principal.actorId,erp[1],Number(url.searchParams.get('desde')||0)));

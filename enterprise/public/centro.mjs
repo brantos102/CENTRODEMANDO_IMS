@@ -440,6 +440,10 @@ async function abrirConsolidadoMysql(){
   try{const r=await api('/api/centro/consolidado-mysql?'+q);if(n!==seq||!dialog.open)return;
    if(!columna.options.length)opciones(columna,r.columnas);corte=r.corte;
    estadoCorte.textContent=r.total.toLocaleString('es-EC')+' filas coincidentes · Página '+(pagina+1)+' · Corte UTC: '+(r.corte||'Sin datos');
+   if(r.resumenSede){
+    const t=r.resumenSede;
+    lista.append(nodo('p',sede.value+' · '+t.inventarios+' inventarios entregados · Líneas según filtros · '+Number(t.correctas)+' correctas · '+Number(t.faltantes)+' con faltante · '+Number(t.sobrantes)+' con sobrante · '+Number(t.pendientes)+' pendientes'));
+   }
    // Tabla propia: no aplicar el filtro genérico limitado a filas cargadas.
    const table=nodo('table'),thead=nodo('thead'),hr=nodo('tr');table.id='tabla-consolidado-diario';table.dataset.ordenRemoto='true';table.dataset.ordenCampo=ordenar;table.dataset.direccionOrden=direccion;table.addEventListener('ims:orden-tabla',e=>{ordenar=e.detail.campo;direccion=e.detail.direccion;void cargar(true);});table.dataset.busquedaRemota='true';table.dataset.sinBusqueda='true';for(const c of [...r.columnas,'sede','estado_inventario','origen']){const th=nodo('th',c==='estado_inventario'?'ESTADO INVENTARIO':c.toUpperCase());th.dataset.campo=c;hr.append(th);}table.addEventListener('ims:buscar-tabla',e=>{columnasFiltro=e.detail.columnas;seq++;clearTimeout(timerColumnas);timerColumnas=setTimeout(()=>{if(dialog.open)void cargar(true);},500);});thead.append(hr);table.append(thead);const body=nodo('tbody');
    for(const fila of r.filas){const tr=nodo('tr');for(const c of [...r.columnas,'sede','estado_inventario','origen']){const td=nodo('td',fila[c]??'');td.title=String(fila[c]??'');if(['RESULTADO UNIDADES','RESULTADO SERIES'].includes(c))td.className=fila[c]==='CORRECTO'?'consolidado-correcto':/FALTANTE|SOBRANTE/.test(fila[c]||'')?'consolidado-diferencia':'';tr.append(td);}body.append(tr);}table.append(body);lista.append(table);
@@ -447,5 +451,9 @@ async function abrirConsolidadoMysql(){
    const anterior=boton('Anterior',()=>{pagina--;void cargar();}),siguiente=boton('Siguiente',()=>{cursores[pagina+1]=r.cursor;pagina++;void cargar();});anterior.disabled=pagina===0;siguiente.disabled=!r.cursor;nav.append(anterior,siguiente,boton('Actualizar corte',()=>cargar(true)));
   }catch(err){if(n===seq){estadoCorte.textContent=err.message;nav.append(boton('Actualizar',()=>cargar(true)));}}finally{if(n===seq)aplicar.disabled=false;}
  }
+ for(const codigo of ctx.perfil.sedes)form.append(boton('Entregados · '+codigo,()=>{
+  clearTimeout(timerColumnas);columnasFiltro={};buscar.value='';cliente.value='';novedades.checked=false;
+  sede.value=codigo;resultado.value='ENTREGADO';return cargar(true);
+ }));
  form.onsubmit=e=>{e.preventDefault();void cargar(true);};await cargar();
 }

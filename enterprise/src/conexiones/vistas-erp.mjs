@@ -1,4 +1,4 @@
-import {diagnosticarStock} from '../../public/stock-csv.mjs';
+import {diagnosticarStock,opcionesAlcance,filtrarAlcance} from '../../public/stock-csv.mjs';
 import {createHash} from 'node:crypto';
 import {ErrorAuth} from '../auth/credenciales.mjs';
 import {leerStockERP,normalizarStockERP} from './itsanet.mjs';
@@ -69,6 +69,22 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
    j.error={codigo:['ERP_LIMITE_EXCEDIDO','ERP_CUENTA_CAMBIO','SIN_PERMISO','NO_AUTENTICADO'].includes(e.codigo)?e.codigo:'ERP_NO_DISPONIBLE',mensaje:'No se pudo completar la extracción. No se crearon inventarios ni se publicaron resultados parciales.'};
   }finally{ejecutando=false;}
  }
+ function aplicar(j,filtros){
+  exigir(j.estado==='LISTA','ERP_SIN_STOCK','Espera a que termine la extracción.',409);
+  if(filtros===undefined)return j.resultado;
+  let filas;
+  try{filas=filtrarAlcance(j.resultado.filas,filtros);}catch{exigir(false,'SOLICITUD_INVALIDA','Revisa los filtros de stock. Máximo 500 valores por campo.');}
+  const grupos=new Map(j.resultado.cuentas.map(c=>[c.referencia,[]]));
+  for(const f of filas)grupos.get(f.referencia).push(f);
+  let total=0n;
+  const diagnostico=[],cuentas=j.resultado.cuentas.map(c=>{
+   const fs=grupos.get(c.referencia),unidades=fs.reduce((s,f)=>s+decimal(f.depot),0n);
+   total+=unidades;
+   diagnostico.push({cuenta:c.etiqueta,cliente:c.clienteNombre,...diagnosticarStock(fs,j.seleccion.skus)});
+   return {...c,lineas:fs.length,unidades:textoDecimal(unidades)};
+  });
+  return {filas,diagnostico,cuentas,totales:{lineas:filas.length,unidades:textoDecimal(total),cuentas:cuentas.length}};
+ }
  return {
   actualizarConexiones(nuevas){conexiones=nuevas;},
   listar(sedes){return metadatosConexionesERP(conexiones.filter(c=>sedes.includes(c.sede)));},
@@ -84,7 +100,11 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
    return estado(j);
   },
   sede(actor,id){return buscar(actor,id).seleccion.sede;},
-  paraCrear(actor,id){const j=buscar(actor,id);exigir(j.estado==='LISTA'&&j.resultado?.filas.length>0,'ERP_SIN_STOCK','Revisa una consulta completa con stock antes de crear el inventario.',409);return {consultaId:j.id,sede:j.seleccion.sede,creadaEn:j.fecha,seleccion:j.seleccion,...j.resultado};},
-  consultar(actor,id,desde=0){const j=buscar(actor,id);exigir(Number.isInteger(desde)&&desde>=0&&desde<=maxFilas);const r=estado(j);if(j.resultado){r.filas=j.resultado.filas.slice(desde,desde+50);r.siguiente=desde+50<j.resultado.filas.length?desde+50:null;}return r;}
+  previsualizar(actor,id,filtros){
+   const j=buscar(actor,id),r=aplicar(j,filtros);
+   return {...estado(j),...r,filas:r.filas.slice(0,15)};
+  },
+  paraCrear(actor,id,filtros){const j=buscar(actor,id),r=aplicar(j,filtros);exigir(r.filas.length>0,'ERP_SIN_STOCK','Revisa una consulta completa con stock antes de crear el inventario.',409);return {consultaId:j.id,sede:j.seleccion.sede,creadaEn:j.fecha,seleccion:filtros?{...j.seleccion,filtros}:j.seleccion,...r};},
+  consultar(actor,id,desde=0,conOpciones=false){const j=buscar(actor,id);exigir(Number.isInteger(desde)&&desde>=0&&desde<=maxFilas);const r=estado(j);if(j.resultado){if(conOpciones)r.opciones=opcionesAlcance(j.resultado.filas);r.filas=j.resultado.filas.slice(desde,desde+50);r.siguiente=desde+50<j.resultado.filas.length?desde+50:null;}return r;}
  };
 }

@@ -69,3 +69,25 @@ test('crear por posiciones con alcance de cuentas consulta solo las elegidas y n
 test('diagnóstico detecta variantes excluidas y valida categorías/estados sin incluirlas por defecto',async()=>{
  const cs=registro().conexiones,g=crearGestorVistasERP({conexiones:cs,fetchImpl:async url=>Response.json(url.endsWith('gettoken')?{token:'t'}:[{...stock('BELIA','001'),CANTIDAD:'0','CAT. LOG.':'DISPONIBLE','EST. MERC.':'NUV'},{...stock('BELIA','001_U'),'CAT. LOG.':'BLOQUEADO','EST. MERC.':'NUV'}])});const s=solicitud(cs[0],{skus:['001','002'],incluirVariantes:false,categorias:['DISPONIBLE'],estados:['NUV']});g.iniciar('actor',s,async()=>{});const r=await terminar(g,'actor',s.consultaId);assert.equal(r.estado,'LISTA');assert.deepEqual(r.filas.map(f=>f.sku),['001']);assert.deepEqual(r.diagnostico[0].variantes,['001_U']);assert.deepEqual(r.diagnostico[0].noEncontrados,['002']);assert.deepEqual(r.diagnostico[0].sinStock,['001']);
 });
+
+test('GYE y UIO filtran lotes dinámicos, vacíos, partida, despacho, categorías y estados sin releer Depot',async()=>{
+ for(const c of registro().conexiones.slice(0,2)){
+  const filas=['BTB','BTC','CLARO','NUEVO','', 'BTB'].map((l,i)=>({...stock(c.etiqueta,'001'),'NRO. LOTE':l,'NRO. PARTIDA':i===5?'01':'001','NRO. DESPACHO':i===3?'002':'003','CAT. LOG.':i===2?'BLOQUEADO':'OK','EST. MERC.':i===1?'BAJA':'NUV',CANTIDAD:'1.50'}));
+  let lecturas=0;
+  const g=crearGestorVistasERP({conexiones:[c],fetchImpl:async url=>{lecturas++;return Response.json(url.endsWith('gettoken')?{token:'t'}:filas);}});
+  const s=solicitud(c),id=s.consultaId;
+  g.iniciar('actor',s,async()=>{});await terminar(g,'actor',id);
+  assert.deepEqual(g.consultar('actor',id,0,true).opciones.lote,['','BTB','BTC','CLARO','NUEVO']);
+  const incluir=(...valores)=>({modo:'incluir',valores}),excluir=(...valores)=>({modo:'excluir',valores});
+  const filtro={lote:incluir('btb','BTC','','NUEVO','CLARO'),categoria:excluir('BLOQUEADO','DAÑO'),estadoMercancia:excluir('BAJA'),partida:incluir('001'),despacho:excluir('002')};
+  const r=g.previsualizar('actor',id,filtro);
+  assert.deepEqual(r.filas.map(x=>x.lote),['BTB','']);
+  assert.equal(r.totales.unidades,'3.000000000');
+  assert.deepEqual(g.paraCrear('actor',id,filtro).filas,r.filas);
+  assert.equal(g.paraCrear('actor',id).filas.length,6);
+  assert.throws(()=>g.paraCrear('actor',id,{lote:incluir('INEXISTENTE')}));
+  assert.throws(()=>g.previsualizar('otro',id,filtro));
+  assert.throws(()=>g.previsualizar('actor',id,{otro:incluir('X')}));
+  assert.equal(lecturas,2);
+ }
+});

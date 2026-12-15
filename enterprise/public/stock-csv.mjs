@@ -52,3 +52,19 @@ export function diagnosticarStock(filas,solicitados=[]){
  return {solicitados:pedidos,noEncontrados:pedidos.filter(k=>!map.has(k)),sinStock:pedidos.filter(k=>map.has(k)&&!map.get(k).positivo),variantes:[...map.keys()].filter(k=>!pedidos.includes(k)&&pedidos.some(p=>k.startsWith(p))).sort(),categorias:[...new Set(filas.map(f=>canon(f.categoria)))].sort(),estados:[...new Set(filas.map(f=>canon(f.estadoMercancia)))].sort()};
 }
 export function textoDiagnosticoStock(d){return ['SKU no encontrados: '+(d.noEncontrados.join(', ')||'ninguno'),'SKU sin stock positivo: '+(d.sinStock.join(', ')||'ninguno'),'Variantes detectadas: '+(d.variantes.join(', ')||'ninguna'),'Categorías lógicas: '+(d.categorias.map(v=>v||'Sin categoría').join(', ')||'sin datos'),'Estados de mercancía: '+(d.estados.map(v=>v||'Sin estado').join(', ')||'sin datos')].join('\n');}
+
+// Cada campo usa coincidencia exacta. El vacío es un valor distinto del texto "SIN DATO".
+export const camposAlcance={lote:'Lote',partida:'N.º partida',despacho:'N.º despacho',categoria:'Categoría lógica',estadoMercancia:'Estado de mercancía'};
+const claveStock=v=>String(v??'').trim().toUpperCase();
+export function opcionesAlcance(filas){
+ return Object.fromEntries(Object.keys(camposAlcance).map(k=>[k,[...new Set(filas.map(f=>claveStock(f[k])))].sort()]));
+}
+export function filtrarAlcance(filas,filtros={}){
+ if(!filtros||typeof filtros!=='object'||Array.isArray(filtros))throw Error('Filtros inválidos');
+ const pruebas=Object.entries(filtros).map(([k,f])=>{
+  if(!Object.hasOwn(camposAlcance,k)||!['incluir','excluir'].includes(f?.modo)||!Array.isArray(f.valores)||!f.valores.length||f.valores.length>500||!f.valores.every(v=>typeof v==='string'&&[...v].length<=255))throw Error('Filtro de stock inválido. Selecciona entre 1 y 500 valores por campo.');
+  const valores=new Set(f.valores.map(claveStock));
+  return fila=>valores.has(claveStock(fila[k]))===(f.modo==='incluir');
+ });
+ return filas.filter(f=>pruebas.every(p=>p(f))).map((f,i)=>({...f,numero:i+1}));
+}

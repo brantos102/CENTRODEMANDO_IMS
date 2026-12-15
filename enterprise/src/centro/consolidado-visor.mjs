@@ -23,7 +23,9 @@ export async function leerConsolidado(c,pf,q={},contexto=null){
  for(const [k,v] of Object.entries(filtros)){exigir([...columnasConsolidado,'sede','estado_inventario','origen'].includes(k)&&(typeof v==='string'?v.length<=200:Array.isArray(v)&&v.length>0&&v.length<=30&&v.every(x=>typeof x==='string'&&x.length>0&&x.length<=200)),'SOLICITUD_INVALIDA','Filtro de columna inválido.');if(Array.isArray(v)){where.push('`'+k+'` IN ('+v.map(()=>'?').join(',')+')');args.push(...v);}else if(v){where.push('LOCATE(?,`'+k+'`)>0');args.push(v);}}
  if(q.novedades==='1')where.push("(COALESCE(`RESULTADO UNIDADES`,'')<>'CORRECTO' OR COALESCE(`RESULTADO SERIES`,'') NOT IN ('','CORRECTO'))");
  const base=where.join(' AND ');
- const [[resumen]]=await c.execute('SELECT COUNT(*) total,CAST(MAX(consolidado_en) AS CHAR) corte FROM ims_indicadores.inventarios_consolidado consolidado WHERE '+base,args);
+ const entregados=!contexto&&q.estado_inventario==='ENTREGADO'&&pf.sedes.includes(q.sede);
+ const indicadores=entregados?",COUNT(DISTINCT inventario_id_ims) inventarios,SUM(`RESULTADO UNIDADES`='CORRECTO') correctas,SUM(`RESULTADO UNIDADES`='FALTANTE') faltantes,SUM(`RESULTADO UNIDADES`='SOBRANTE') sobrantes,SUM(`RESULTADO UNIDADES`='PENDIENTE') pendientes":"";
+ const [[resumen]]=await c.execute('SELECT COUNT(*) total,CAST(MAX(consolidado_en) AS CHAR) corte'+indicadores+' FROM ims_indicadores.inventarios_consolidado consolidado WHERE '+base,args);
  if(q.corte)exigir(q.corte===resumen.corte,'SOLICITUD_INVALIDA','El corte cambió. Pulsa Actualizar para comenzar nuevamente.');
  const ordenar=q.ordenar||'',direccion=q.direccion||'ASC';exigir(!ordenar||[...columnasConsolidado,'sede','estado_inventario','origen'].includes(ordenar),'SOLICITUD_INVALIDA','Orden inválido.');exigir(['ASC','DESC'].includes(direccion));
  let offset=0;if(ordenar&&q.cursor){exigir(/^p:[0-9]{1,7}$/.test(q.cursor));offset=Number(q.cursor.slice(2));exigir(offset<=1000000);}
@@ -33,5 +35,5 @@ export async function leerConsolidado(c,pf,q={},contexto=null){
  const orden=expr?expr+' '+direccion+',linea_id_ims':'linea_id_ims';
  const [rows]=await c.execute('SELECT '+columnasConsolidado.map(x=>'`'+x+'`').join(',')+',linea_id_ims,inventario_id_ims,sede,estado_inventario,origen FROM ims_indicadores.inventarios_consolidado consolidado WHERE '+where.join(' AND ')+' ORDER BY '+orden+' LIMIT 101 OFFSET '+offset,args);
  const hayMas=rows.length>100,filas=rows.slice(0,100);
- return {columnas:columnasConsolidado,filas,total:Number(resumen.total),corte:resumen.corte,cursor:hayMas?(ordenar?'p:'+(offset+100):filas.at(-1).linea_id_ims):null,fuente:'ims_indicadores.inventarios_consolidado',nota:'Corte diario de MySQL · 18:00 Ecuador. No equivale a datos en tiempo real.'};
+ return {...(entregados?{resumenSede:resumen}:{}),columnas:columnasConsolidado,filas,total:Number(resumen.total),corte:resumen.corte,cursor:hayMas?(ordenar?'p:'+(offset+100):filas.at(-1).linea_id_ims):null,fuente:'ims_indicadores.inventarios_consolidado',nota:'Corte diario de MySQL · 18:00 Ecuador. No equivale a datos en tiempo real.'};
 }

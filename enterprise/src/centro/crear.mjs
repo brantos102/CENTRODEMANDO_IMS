@@ -28,10 +28,10 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
   let resultado,diagnosticoStock=[];
   if(s.fuente==='API')exigir(pf.modulos.stock!==false,'SIN_PERMISO','La extracción API está deshabilitada para tu cuenta.');
   if(s.fuente==='API'&&s.consultaId){
-   exigir(typeof obtenerVista==='function','SOLICITUD_INVALIDA','Consulta primero la API.');const v=obtenerVista(p.actorId,s.consultaId);diagnosticoStock=v.diagnostico||[];exigir(pf.sedes.includes(v.sede)&&v.sede===s.sede,'SIN_PERMISO','La sede seleccionada no coincide con la extracción.');
+   exigir(typeof obtenerVista==='function','SOLICITUD_INVALIDA','Consulta primero la API.');const v=obtenerVista(p.actorId,s.consultaId,s.filtrosStock);diagnosticoStock=v.diagnostico||[];exigir(pf.sedes.includes(v.sede)&&v.sede===s.sede,'SIN_PERMISO','La sede seleccionada no coincide con la extracción.');
    const mismos=f=>{const encontrados=catalogo.filter(c=>f.clienteId?c.id===f.clienteId:c.nombre.trim().toUpperCase()===f.clienteNombre?.trim().toUpperCase());return encontrados.length===1&&s.clientes.includes(encontrados[0].id)&&encontrados[0].nombre.trim().toUpperCase()===f.clienteNombre?.trim().toUpperCase();};
    exigir(v.filas.every(mismos)&&v.cuentas.every(c=>mismos(c)),'SOLICITUD_INVALIDA','El stock extraído corresponde a otro cliente. Selecciona de nuevo los clientes y extrae su stock.');
-   resultado=await crearInventarioERP({pool,principal:p,conexion:c,prepararSinActivar:true,obtenerVista,solicitud:{operacionId:op('stock'),consultaId:s.consultaId,codigo:s.codigo,fechaInicio:s.fechaInicio,fechaProgramada:s.fechaProgramada??'',responsable,filasEsperadas:s.filasEsperadas,unidadesEsperadas:s.unidadesEsperadas}});
+   resultado=await crearInventarioERP({pool,principal:p,conexion:c,prepararSinActivar:true,obtenerVista:()=>v,solicitud:{operacionId:op('stock'),consultaId:s.consultaId,codigo:s.codigo,fechaInicio:s.fechaInicio,fechaProgramada:s.fechaProgramada??'',responsable,filasEsperadas:s.filasEsperadas,unidadesEsperadas:s.unidadesEsperadas}});
   }else{
    exigir(pf.sedes.includes(s.sede),'SIN_PERMISO','Sede no autorizada.');
    const [[duplicado]]=await c.execute('SELECT i.id FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.sede=? AND UPPER(TRIM(i.codigo_operativo))=UPPER(TRIM(?)) LIMIT 1',[s.sede,s.codigo]);exigir(!duplicado,'CODIGO_EXISTENTE','Ya existe un inventario con ese código.');
