@@ -13,7 +13,7 @@ export async function equipoRecordatorio(c,eventoId,{soloLideres=false,invitarMa
  JOIN ims_auth_usuario u ON u.actor_id=a.id
  WHERE e.id=? AND u.correo LIKE '%@%' AND e.eliminado=0 AND (pf.rol='LIDER' OR ${invitarMandos&&!soloLideres?"pf.rol IN ('ADMIN','LIDER','COORDINADOR') OR ":""}e.responsable_id=a.id OR EXISTS(
  SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO'))
- ORDER BY u.correo LIMIT 101`,[eventoId]);return us;
+ ORDER BY u.correo LIMIT 101`,[eventoId]);return filtrarInvitados(c,eventoId,us);
 }
 export async function destinatariosRecordatorio(pool,p,eventoId){
  uuid(eventoId);return transaccionOperativa(pool,p,async c=>{
@@ -64,5 +64,19 @@ export async function invitables(c,eventoId){
  AND NOT (e.responsable_id <=> a.id)
  AND NOT EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO')
  ORDER BY u.nombre`,[eventoId]);
- return rows;
+ return filtrarInvitados(c,eventoId,rows);
+}
+
+import {lector,asignaciones} from './consulta-clientes.mjs';
+async function filtrarInvitados(c,eventoId,usuarios){
+ const lectores=usuarios.filter(u=>lector(u.rol));
+ if(!lectores.length)return usuarios;
+ const permisos=await asignaciones(c,lectores.map(u=>u.actor_id));
+ const [clientes]=await c.execute(`SELECT DISTINCT cl.id FROM ims_cm_evento e
+ JOIN ims_op_cliente cl ON cl.nombre=e.cliente WHERE e.id=?`,[eventoId]);
+ if(clientes.length!==1)return usuarios.filter(u=>!lector(u.rol));
+ const [vinculos]=await c.execute(`SELECT DISTINCT ic.cliente_id FROM ims_cm_vinculo v
+ LEFT JOIN ims_op_inventario_cliente ic ON ic.inventario_id=v.inventario_id WHERE v.evento_id=?`,[eventoId]);
+ const ids=[clientes[0].id,...vinculos.map(i=>i.cliente_id)];
+ return usuarios.filter(u=>!lector(u.rol)||ids.every(id=>permisos.get(u.actor_id)?.includes(id)));
 }

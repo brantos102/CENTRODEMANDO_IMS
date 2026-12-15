@@ -50,7 +50,7 @@ export async function avisarPlazo(c,job,sedes,correo){
  if(!x||!vencido(x))return {omitido:true,motivo:'PLAZO_INACTIVO'};
  const [us]=await c.execute(`SELECT DISTINCT u.correo FROM ims_cm_acceso ac JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
  JOIN ims_auth_usuario u ON u.actor_id=a.id JOIN ims_cm_perfil pf ON pf.actor_id=a.id
- WHERE ac.sede=? AND u.correo LIKE '%@%' AND (pf.rol='LIDER' OR a.id IN (?,?) OR EXISTS(
+ WHERE ac.sede=? AND pf.rol NOT IN ('COORDINADOR','AUDITOR') AND u.correo LIKE '%@%' AND (pf.rol='LIDER' OR a.id IN (?,?) OR EXISTS(
  SELECT 1 FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id WHERE v.inventario_id=? AND e.eliminado=0 AND e.sede=ac.sede AND e.responsable_id=a.id))`,[x.sede,x.autor,x.responsable_id,x.inventarioId]);
  exigir(us.length,'SIN_PERMISO','Sin destinatarios activos para el vencimiento.');
  const destinatarios=us.map(u=>u.correo);

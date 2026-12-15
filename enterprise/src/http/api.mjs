@@ -1,3 +1,4 @@
+import {lector,rutaLectura} from '../centro/consulta-clientes.mjs';
 import {permiteEscritura} from '../centro/dominio.mjs';
 import {diagnosticarAgenda} from '../centro/agenda-diagnostico.mjs';
 import {consultarCarpetasDrive,crearCarpetaDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
@@ -151,6 +152,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
       if(centroHabilitado&&!url.pathname.startsWith('/api/centro/')&&url.pathname!=='/api/sesion/cerrar'){
         const perfil=await consultarCentro(pool,principal,'perfil');
         if(perfil.perfil.cambiar_clave)throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
+        if(lector(perfil.perfil.rol))throw new ErrorAuth('SIN_PERMISO','Usa la consulta por cliente en el Centro de Mando.',403);
         principal.sedes=perfil.perfil.sedes;principal.consulta=perfil.perfil.permisos.soloConsulta;
         if(req.method==='POST'&&!permiteEscritura(perfil.perfil.rol,url.pathname))throw new ErrorAuth('SIN_PERMISO','Tu perfil no permite esta operación.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
@@ -173,9 +175,11 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(!centroHabilitado)throw new ErrorAuth('NO_CONFIGURADO','El Centro de Mando aún no está preparado.',503);
         const ruta=url.pathname.slice('/api/centro/'.length);
         const perfil=await consultarCentro(pool,principal,'perfil');
+        if(lector(perfil.perfil.rol)&&!rutaLectura(req.method,ruta))throw new ErrorAuth('SIN_PERMISO','Consulta limitada a clientes asignados.',403);
         if(req.method==='POST'&&!permiteEscritura(perfil.perfil.rol,url.pathname))throw new ErrorAuth('SIN_PERMISO','Tu perfil no permite esta operación.',403);
         if(perfil.perfil.cambiar_clave&&!['perfil','clave'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
+        if(req.method==='GET'&&ruta==='consulta-clientes')return json(res,200,await consultarCentro(pool,principal,ruta,opciones(url,['cliente','inventario','cursor','buscar'])));
         if(req.method==='POST'&&ruta==='drive/carpetas')return json(res,200,await crearCarpetaDrive(pool,principal,claveCentro,await leerJson(req),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='GET'&&ruta==='drive/carpetas')return json(res,200,await consultarCarpetasDrive(pool,principal,claveCentro,opciones(url,['sede','padre','pagina']),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='POST'&&ruta==='politica-ui')return json(res,200,await mutarCentro({pool,principal,tipo:'politica-ui',solicitud:await leerJson(req)}));

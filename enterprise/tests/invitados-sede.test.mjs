@@ -4,13 +4,15 @@ import {DatabaseSync} from 'node:sqlite';
 import {equipoRecordatorio} from '../src/centro/recordatorios.mjs';
 test('Calendar incluye líderes activos de sede y amplía a otros mandos sin duplicar',async()=>{
  const db=new DatabaseSync(':memory:'),id='11111111-1111-4111-8111-111111111111';
- db.exec(`CREATE TABLE ims_cm_evento(id,sede,eliminado,responsable_id);
+ db.exec(`CREATE TABLE ims_cm_evento(id,sede,eliminado,responsable_id,cliente);
+ CREATE TABLE ims_cm_auditoria(tipo,resultado,creado_en,operacion_id); CREATE TABLE ims_op_cliente(id,nombre); INSERT INTO ims_op_cliente VALUES('a','A');
+ CREATE TABLE ims_cm_vinculo(evento_id,inventario_id); CREATE TABLE ims_op_inventario_cliente(inventario_id,cliente_id);
  CREATE TABLE ims_cm_acceso(actor_id,sede);
  CREATE TABLE ims_op_actor(id,activo);
  CREATE TABLE ims_cm_perfil(actor_id,rol);
  CREATE TABLE ims_auth_usuario(actor_id,nombre,correo);
  CREATE TABLE ims_cm_equipo(evento_id,actor_id,estado);
- INSERT INTO ims_cm_evento VALUES('${id}','GYE',0,1);
+ INSERT INTO ims_cm_evento VALUES('${id}','GYE',0,1,'A');
  INSERT INTO ims_cm_equipo VALUES('${id}',1,'ACTIVO'),('${id}',4,'ACTIVO');`);
  for(const [i,rol] of ['LIDER','ADMIN','LIDER','OPERARIO','OPERARIO','ADMIN','LIDER','COORDINADOR'].entries()){
  const n=i+1;db.exec(`INSERT INTO ims_cm_acceso VALUES(${n},'${n===6?'UIO':'GYE'}');
@@ -19,7 +21,8 @@ test('Calendar incluye líderes activos de sede y amplía a otros mandos sin dup
  INSERT INTO ims_auth_usuario VALUES(${n},'Prueba','${n}@example.org');`);}
  const c={execute:(sql,args)=>[db.prepare(sql).all(...args)]};
  assert.deepEqual((await equipoRecordatorio(c,id)).map(x=>x.actor_id),[1,3,4]);
- assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4,8]);
+ assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4]);
+ db.prepare('INSERT INTO ims_cm_auditoria VALUES (?,?,1,1)').run('lectura:8',JSON.stringify({actorId:8,clientes:['a']}));
  db.exec("UPDATE ims_auth_usuario SET correo='gye.ana01' WHERE actor_id=4");
  assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,8]);db.close();
 });
