@@ -19,7 +19,9 @@ test('Calendar incluye líderes activos de sede y amplía a otros mandos sin dup
  INSERT INTO ims_auth_usuario VALUES(${n},'Prueba','${n}@example.org');`);}
  const c={execute:(sql,args)=>[db.prepare(sql).all(...args)]};
  assert.deepEqual((await equipoRecordatorio(c,id)).map(x=>x.actor_id),[1,3,4]);
- assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4,8]);db.close();
+ assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4,8]);
+ db.exec("UPDATE ims_auth_usuario SET correo='gye.ana01' WHERE actor_id=4");
+ assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,8]);db.close();
 });
 import {sincronizarAgendaVerificada} from '../src/centro/conectores.mjs';
 test('repara el mismo evento, exige confirmación de invitados y evita repetir avisos',async()=>{

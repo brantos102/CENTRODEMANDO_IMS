@@ -5,7 +5,7 @@ import {politicaConteo} from './politica-conteo.mjs';
 import {serieYaCapturada,entregarCronograma} from '../centro/legado.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {ErrorConteo} from '../dominio/conteo.mjs';
-import {correoCanonico,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
+import {identificadorIMS,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
 import {exigirOperacion as exigir,uuid,texto,fecha,version,campos,filaStock,ajusteExacto} from '../dominio/operacion.mjs';
 import {acumuladorWms,resultadoWms,decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {prepararCaptura,consultarSerieInterna,exigirClienteCaptura} from './series.mjs';
@@ -96,7 +96,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
  const digest=hash({tipo,...s,...(tipo==='usuario'?{contrasena:undefined}:{})});
 
  if(tipo==='usuario'){
-  correoCanonico(s.correo);texto(s.nombre,255,false);
+  identificadorIMS(s.correo,legadoCentro?'OPERARIO':'CORREO');texto(s.nombre,255,false);
   exigir(typeof s.contrasena==='string'&&s.contrasena.length>=12&&Buffer.byteLength(s.contrasena)<=1024);
 
  }
@@ -141,12 +141,12 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    }
    result={inventarioId:id,version:'0',borrador:true};
   }else if(tipo==='usuario'){
-   const correo=correoCanonico(s.correo);
+   const correo=identificadorIMS(s.correo,legadoCentro?'OPERARIO':'CORREO');
    const [[prevUser]]=await c.execute('SELECT actor_id FROM ims_auth_usuario WHERE correo=? FOR SHARE',[correo]);
-   exigir(!prevUser,'SOLICITUD_INVALIDA','El correo ya tiene una cuenta propia. No se cambia su identidad ni su contraseña.');
+   exigir(!prevUser,'SOLICITUD_INVALIDA','El usuario o correo ya tiene una cuenta propia. No se cambia su identidad ni su contraseña.');
    const actor=randomUUID();await c.execute('INSERT INTO ims_op_actor VALUES (?,1)',[actor]);
    await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[actor,correo,texto(s.nombre,255,false),await crearHashPassword(s.contrasena)]);
-   if(legadoCentro){await c.execute("INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms) VALUES (?,'OPERARIO','AUDITOR')",[actor]);await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[actor,s.sede]);}
+   if(legadoCentro){await c.execute("INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,cambiar_clave) VALUES (?,'OPERARIO',?,?)",[actor,correo.includes('@')?'AUDITOR':'OPERADOR',correo.includes('@')?0:1]);await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[actor,s.sede]);}
    result={actorId:actor,correo,sinPermisos:true};
   }else if(tipo==='lineas'){
    exigir(n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','La carga de stock ya está cerrada.');
@@ -182,8 +182,13 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    uuid(s.actorId);uuid(s.clienteId);exigir([...ROLES,'REVOCADO'].includes(s.rol));
    exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId),'SIN_PERMISO','Cliente no autorizado.');
    exigir(s.actorId!==p.actorId,'SOLICITUD_INVALIDA','Conserva tu permiso de supervisión; otra persona debe revisar su cambio.');
-   const [[u]]=await c.execute('SELECT a.id FROM ims_op_actor a JOIN ims_auth_usuario u ON u.actor_id=a.id WHERE a.id=? AND a.activo=1 FOR SHARE',[s.actorId]);
+   const [[u]]=await c.execute('SELECT a.id,u.correo FROM ims_op_actor a JOIN ims_auth_usuario u ON u.actor_id=a.id WHERE a.id=? AND a.activo=1 FOR SHARE',[s.actorId]);
    exigir(u,'SOLICITUD_INVALIDA','La cuenta no existe o está inactiva.');
+   if(!u.correo.includes('@')&&s.rol!=='REVOCADO'){
+    exigir(s.rol==='OPERADOR','SIN_PERMISO','Las cuentas sin correo solo pueden asignarse como operarios.');
+    const [[sede]]=await c.execute('SELECT 1 FROM ims_cm_acceso WHERE actor_id=? AND sede=?',[s.actorId,n.sede]);
+    exigir(sede,'SIN_PERMISO','El operario no pertenece a esta sede.');
+   }
    const [[anterior]]=await c.execute('SELECT rol FROM ims_nat_perfil WHERE actor_id=? AND inventario_id=? AND cliente_id=? FOR UPDATE',[s.actorId,n.id,s.clienteId]);
    antes={...antes,actorId:s.actorId,clienteId:s.clienteId,rol:anterior?.rol??null};
    if(s.rol==='REVOCADO'){

@@ -11,7 +11,7 @@ export async function equipoRecordatorio(c,eventoId,{soloLideres=false,invitarMa
  JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
  JOIN ims_cm_perfil pf ON pf.actor_id=a.id AND pf.rol IN (${soloLideres?"'LIDER'":"'ADMIN','COORDINADOR','LIDER','OPERARIO'"})
  JOIN ims_auth_usuario u ON u.actor_id=a.id
- WHERE e.id=? AND e.eliminado=0 AND (pf.rol='LIDER' OR ${invitarMandos&&!soloLideres?"pf.rol IN ('ADMIN','LIDER','COORDINADOR') OR ":""}e.responsable_id=a.id OR EXISTS(
+ WHERE e.id=? AND u.correo LIKE '%@%' AND e.eliminado=0 AND (pf.rol='LIDER' OR ${invitarMandos&&!soloLideres?"pf.rol IN ('ADMIN','LIDER','COORDINADOR') OR ":""}e.responsable_id=a.id OR EXISTS(
  SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO'))
  ORDER BY u.correo LIMIT 101`,[eventoId]);return us;
 }
@@ -60,7 +60,7 @@ export async function invitables(c,eventoId){
  const [rows]=await c.execute(`SELECT u.actor_id,u.nombre,u.correo,pf.rol FROM ims_cm_evento e
  JOIN ims_cm_acceso ac ON ac.sede=e.sede JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
  JOIN ims_auth_usuario u ON u.actor_id=a.id JOIN ims_cm_perfil pf ON pf.actor_id=a.id
- WHERE e.id=? AND e.eliminado=0 AND pf.rol IN ('ADMIN','COORDINADOR','OPERARIO')
+ WHERE e.id=? AND u.correo LIKE '%@%' AND e.eliminado=0 AND pf.rol IN ('ADMIN','COORDINADOR','OPERARIO')
  AND NOT (e.responsable_id <=> a.id)
  AND NOT EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO')
  ORDER BY u.nombre`,[eventoId]);
