@@ -1,6 +1,6 @@
 import {icono,iconoFuncion} from './iconos.mjs';
 import {instalarNavegacionUI} from './navegacion-ui.mjs';
-import {instalarAyudaIMS} from './ayuda-ims.mjs';
+import {instalarAyudaIMS,fijarPerfilGuia} from './ayuda-ims.mjs';
 /** Navegación común: conserva el inventario seleccionado al pasar entre áreas. */
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
 document.body.classList.add('suite-ims');
@@ -13,7 +13,7 @@ function contexto(){actualizarEnlacesInventario(document.getElementById('op-inve
 document.addEventListener('ims:inventario',e=>{if(e.detail?.usuario?.actorId)identificarInterfaz(e.detail.usuario.actorId);actualizarEnlacesInventario(e.detail?.id);});document.getElementById('op-inventario')?.addEventListener('change',contexto);contexto();
 window.addEventListener('storage',e=>{if(location.pathname==='/ims'){if(e.key==='ims_terminal_tema')document.body.classList.toggle('claro',e.newValue!=='oscuro');return;}if(e.key==='ims_tema')document.body.classList.toggle('claro',e.newValue==='claro');});
 let navegacionUI;
-async function permisos(){try{const r=await fetch('/api/sesion',{credentials:'same-origin',cache:'no-store'});if(!r.ok){configurarAvisos(null,null);navegacionUI?.actualizar(null,null);nav.hidden=true;const propio=document.getElementById('navegacion');if(propio)propio.hidden=true;estado.textContent='Acceso individual';return;}const s=await r.json();identificarInterfaz(s.usuario?.actorId);let crear=false,perfil=null;exportarUI=false;nav.hidden=false;if(s.centroDisponible){const p=await fetch('/api/centro/perfil',{credentials:'same-origin',cache:'no-store'});if(p.ok){perfil=(await p.json()).perfil;
+async function permisos(){try{const r=await fetch('/api/sesion',{credentials:'same-origin',cache:'no-store'});if(!r.ok){fijarPerfilGuia(null);configurarAvisos(null,null);navegacionUI?.actualizar(null,null);nav.hidden=true;const propio=document.getElementById('navegacion');if(propio)propio.hidden=true;estado.textContent='Acceso individual';return;}const s=await r.json();identificarInterfaz(s.usuario?.actorId);let crear=false,perfil=null;exportarUI=false;nav.hidden=false;if(s.centroDisponible){const p=await fetch('/api/centro/perfil',{credentials:'same-origin',cache:'no-store'});if(p.ok){perfil=(await p.json()).perfil;fijarPerfilGuia(perfil.rol);
  if(perfil.permisos?.soloConsulta){
   if(location.pathname!=='/centro'){location.replace('/centro');return;}
   nav.hidden=true;exportarUI=false;actualizarDescargas();configurarAvisos(null,null);

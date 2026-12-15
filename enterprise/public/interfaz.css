@@ -111,3 +111,12 @@ body.operacion-nativa:not(.ims-terminal) #op-visibilidad{display:none}
 body:not(.claro) .ims-bandeja{background:#132339;color:#edf4ff}
 body.claro .ims-bandeja{background:white;color:#183459}
 body[data-rol-interfaz=COORDINADOR] :is(#ims-scan-form,#ims-guardar-masivo,#ims-camara-rapida,#op-estado,#op-asignar,#op-cuentas,#op-ajustar),body[data-rol-interfaz=AUDITOR] :is(#ims-scan-form,#ims-guardar-masivo,#ims-camara-rapida,#op-estado,#op-asignar,#op-cuentas,#op-ajustar){display:none!important}
+#dialog-ayuda-ims .ims-recorrido{display:grid;gap:12px;padding:16px;border:1px solid #90b7d9;border-radius:14px;background:var(--s-panel,#f4f9ff);color:var(--s-text,#132e51);margin:8px 0 18px;grid-template-columns:minmax(0,1fr)}
+#dialog-ayuda-ims .ims-recorrido label{display:grid;gap:4px;font-weight:600;min-width:0}
+#dialog-ayuda-ims .ims-recorrido :is(input,select,progress){display:block;width:100%;min-width:0;box-sizing:border-box;accent-color:#127567}
+#dialog-ayuda-ims .ims-recorrido :is(input,select,button){min-height:42px;font-size:16px}
+#dialog-ayuda-ims .ims-recorrido div:not([hidden]):last-of-type{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#dialog-ayuda-ims .ims-recorrido [hidden]{display:none}
+#dialog-ayuda-ims .ims-recorrido [aria-live]{line-height:1.5}
+#dialog-ayuda-ims>button:last-child{position:sticky;bottom:0}
+#dialog-ayuda-ims{box-sizing:border-box;max-width:94vw}@media(max-width:520px){#dialog-ayuda-ims{padding:12px}#dialog-ayuda-ims .ims-recorrido{padding:10px}}
