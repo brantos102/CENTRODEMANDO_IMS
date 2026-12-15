@@ -4,7 +4,7 @@ import re
 import sys
 import time
 import uuid
-from publicar_piloto_https import exigir, PublicacionError
+from publicar_piloto_https import exigir, PublicacionError, consulta_diagnostico
 
 
 def lector_interactivo(lector):
@@ -36,7 +36,8 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         inicio = time.monotonic()
         headers = {'Cookie': cookie, 'X-IMS-CSRF': csrf} if auth else {}
         try:
-            status, h, raw = request(method, path, body, headers)
+            status, h, raw = consulta_diagnostico(request, method, path, body, headers,
+                                                   etapa + ('_AUTENTICADA' if auth else '_ANONIMA'), progreso)
         except TimeoutError:
             raise PublicacionError('Tiempo de espera agotado en ' + etapa + '.') from None
         try:

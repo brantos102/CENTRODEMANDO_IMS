@@ -272,7 +272,8 @@ def main():
         if args.actualizar_conteo and os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
             from comprobar_operacion import lector_interactivo, comprobar
             s['lector'] = lector_interactivo(s['lector'])
-            comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas)
+            comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas,
+                      progreso=lambda dato: print(json.dumps({'comprobacion_previa': dato}), flush=True))
             print('Acceso IMS y cierre de sesión verificados antes de actualizar.', flush=True)
         releases = datos / 'releases'
         if releases.exists():

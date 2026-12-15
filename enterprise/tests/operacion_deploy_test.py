@@ -129,6 +129,31 @@ class OperacionDeployTests(unittest.TestCase):
    comprobar(lento,user,1,1,centro=True,progreso=progreso.append)
   self.assertNotIn('SECRETO',str(fallo.exception));self.assertNotIn('SECRETO',json.dumps(progreso));self.assertNotIn(user['correo'],json.dumps(progreso))
   self.assertTrue(any(p['etapa']=='CENTRO_DASHBOARD' and p['estado']=='INICIO' for p in progreso))
+ def test_502_transitorio_repite_solo_lectura_con_la_misma_sesion(self):
+  request,calls,user=self.transporte();eventos=[];lecturas=[]
+  def proxy(m,p,b,h):
+   if p=='/api/operacion' and h:
+    lecturas.append(h.copy())
+    if len(lecturas)==1:return 502,{'content-type':'text/html'},b'PRIVADO'
+   return request(m,p,b,h)
+  self.assertTrue(comprobar(proxy,user,1,1,progreso=eventos.append)['historico_protegido'])
+  self.assertEqual(len(lecturas),2);self.assertEqual(*lecturas)
+  self.assertEqual([p for m,p,b in calls if m=='POST'],['/api/sesion','/api/conteos','/api/sesion/cerrar'])
+  self.assertEqual(sum(e['estado']=='REINTENTO_GET' for e in eventos),1)
+  self.assertNotIn('PRIVADO',json.dumps(eventos))
+
+ def test_502_persistente_detiene_y_post_no_se_repite(self):
+  for etapa,esperado in [('/api/operacion',2),('/api/sesion',1)]:
+   request,_,user=self.transporte();fallos=[]
+   def proxy(m,p,b,h):
+    if p==etapa:
+     fallos.append(m)
+     return 502,{'content-type':'text/html'},b''
+    return request(m,p,b,h)
+   with self.assertRaisesRegex(actualizar.https.PublicacionError,'502'):
+    comprobar(proxy,user,1,1)
+   self.assertEqual(len(fallos),esperado)
+
  def test_dashboard_html_identifica_http_y_no_imprime_cuerpo_ni_cabeceras(self):
   request,calls,user=self.transporte(centro=True);progreso=[]
   def proxy(method,path,body=None,headers=None):

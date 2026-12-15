@@ -66,7 +66,9 @@ def consultar_https(request, lector, revision):
         headers = {'Cookie': cookie, 'X-IMS-CSRF': csrf} if auth else {}
         print(json.dumps({'comprobacion_cierre': ruta, 'metodo': metodo, 'autenticada':auth}),flush=True)
         inicio = time.monotonic()
-        status, h, raw = request(metodo, ruta, body, headers)
+        status, h, raw = https.consulta_diagnostico(
+            request, metodo, ruta, body, headers, ruta,
+            lambda dato: print(json.dumps({'comprobacion_cierre': dato}), flush=True))
         print(json.dumps({'http_cierre': status, 'bytes': len(raw), 'segundos': round(time.monotonic()-inicio, 2)}),flush=True)
         if status >= 400:
             return status, h, {}
