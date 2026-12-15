@@ -19,7 +19,7 @@ function selectorAlcance(datos,aplicar){
  reiniciarAlcance();
  const raiz=$('stock-alcance'),criterios={},estado=nodo('p'),boton=nodo('button','Aplicar filtros al stock'),limpiar=nodo('button','Restablecer filtros');
  boton.type=limpiar.type='button';estado.setAttribute('role','status');
- raiz.append(nodo('h3','Filtrar el stock leído'),nodo('p','Marca uno o varios valores por campo. Los campos se combinan. Sin marcas se conservan todos los valores.'));
+ raiz.append(nodo('h3','Filtrar el stock leído'),nodo('p','Marca uno o varios valores por campo. Los campos se combinan. Sin marcas se incluyen todos los valores, también los vacíos. Buscar solo cambia la lista visible.'));
  const cambios=()=>{
   cambioAlcance=true;revisionStock=false;
   if($('stock-revisado'))$('stock-revisado').checked=false;
@@ -27,13 +27,13 @@ function selectorAlcance(datos,aplicar){
   resumen();
  };
  for(const [k,titulo] of Object.entries(camposAlcance)){
-  const valores=datos[k],grupo=nodo('details'),cab=nodo('summary'),modo=nodo('select'),busca=nodo('input'),lista=nodo('div'),mas=nodo('button','Mostrar más'),quitar=nodo('button','Borrar selección');
+  const valores=datos[k],grupo=nodo('details'),cab=nodo('summary'),modo=nodo('select'),busca=nodo('input'),lista=nodo('div'),mas=nodo('button','Mostrar más'),quitar=nodo('button','Todos · sin filtro');
   modo.append(new Option('Incluir seleccionados','incluir'),new Option('Excluir seleccionados','excluir'));
   modo.setAttribute('aria-label',titulo+' · modo');busca.type='search';busca.placeholder='Buscar en '+titulo;busca.setAttribute('aria-label',busca.placeholder);
   busca.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
   mas.type=quitar.type='button';
   const marcados=new Set();let limite=50;
-  const actualizar=()=>{cab.textContent=titulo+' · '+(marcados.size?(modo.value==='incluir'?'Incluir ':'Excluir ')+[...marcados].slice(0,4).map(x=>x||'(Vacío)').join(', ')+(marcados.size>4?' +'+(marcados.size-4):''):'Todos')+' ('+valores.length+')';};
+  const actualizar=()=>{quitar.setAttribute('aria-pressed',String(!marcados.size));quitar.textContent=marcados.size?'Volver a todos ('+valores.length+')':'✓ Todos ('+valores.length+') · sin filtro';cab.textContent=titulo+' · '+(marcados.size?(modo.value==='incluir'?'Incluir ':'Excluir ')+[...marcados].slice(0,4).map(x=>x||'(Vacío)').join(', ')+(marcados.size>4?' +'+(marcados.size-4):''):'Todos')+' ('+valores.length+')';};
   function pintar(){
    const opciones=valores.filter(v=>(v||'(VACÍO)').includes(busca.value.trim().toUpperCase()));
    lista.replaceChildren();
@@ -46,7 +46,7 @@ function selectorAlcance(datos,aplicar){
    mas.hidden=opciones.length<=limite;actualizar();
   }
   criterios[k]={modo,marcados,restablecer(){marcados.clear();modo.value='incluir';busca.value='';limite=50;pintar();}};
-  quitar.onclick=()=>{criterios[k].restablecer();cambios();};
+  quitar.onclick=()=>{const previo=marcados.size;criterios[k].restablecer();if(previo)cambios();};
   mas.onclick=()=>{limite+=50;pintar();};busca.oninput=()=>{limite=50;pintar();};
   modo.onchange=()=>{actualizar();cambios();};grupo.append(cab,modo,busca,quitar,lista,mas);raiz.append(grupo);pintar();
  }

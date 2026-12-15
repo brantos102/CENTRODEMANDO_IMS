@@ -62,7 +62,8 @@ export function opcionesAlcance(filas){
 export function filtrarAlcance(filas,filtros={}){
  if(!filtros||typeof filtros!=='object'||Array.isArray(filtros))throw Error('Filtros inválidos');
  const pruebas=Object.entries(filtros).map(([k,f])=>{
-  if(!Object.hasOwn(camposAlcance,k)||!['incluir','excluir'].includes(f?.modo)||!Array.isArray(f.valores)||!f.valores.length||f.valores.length>500||!f.valores.every(v=>typeof v==='string'&&[...v].length<=255))throw Error('Filtro de stock inválido. Selecciona entre 1 y 500 valores por campo.');
+  if(!Object.hasOwn(camposAlcance,k)||!['incluir','excluir'].includes(f?.modo)||!Array.isArray(f.valores)||f.valores.length>500||!f.valores.every(v=>typeof v==='string'&&[...v].length<=255))throw Error('Filtro de stock inválido. Selecciona hasta 500 valores por campo.');
+  if(!f.valores.length)return ()=>true;
   const valores=new Set(f.valores.map(claveStock));
   return fila=>valores.has(claveStock(fila[k]))===(f.modo==='incluir');
  });
