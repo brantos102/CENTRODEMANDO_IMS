@@ -121,6 +121,7 @@ function instalarRecorrido(dialog,crear,rol,tema){
  }
  const normal=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  function filtrar(){
+  dialog.querySelector('a[target="_blank"]').href='/manual-usuario.html#guia-'+perfil.value.toLowerCase();
   tareas.replaceChildren();
   for(const k of ['acceso',...RUTAS_IMS[perfil.value].slice(1)]){
    const g=GUIAS_IMS[k];

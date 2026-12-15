@@ -22,3 +22,14 @@ test('manual autónomo conserva índice, logo y CSP limitada a su estilo exacto'
  const app=await servir('/centro');assert.ok(app.headers['Content-Security-Policy'].includes("style-src 'self';"));assert.ok(!app.headers['Content-Security-Policy'].includes('sha256-'));
  const modulo=await servir('/assets/carga-operarios.mjs');assert.match(modulo.headers['Content-Type'],/javascript/);
 });
+
+test('manual visual por función con capturas locales y sin instrucciones de publicación',async()=>{
+ const html=(await servir('/manual-usuario.html')).body.toString();
+ for(const rol of ['admin','lider','operario','auditor']){
+  assert.ok(html.includes('href="#guia-'+rol+'"'));
+  const guia=html.split('<article class="guia g-'+rol+'">')[1].split('</article>')[0];
+  assert.match(guia,/class="foto"/);assert.match(guia,/<output>/);
+ }
+ assert.equal((html.match(/<figure>/g)||[]).length,7);
+ assert.doesNotMatch(html,/GitHub|#publicacion|:unchecked|8 de diciembre de 2026/i);
+});

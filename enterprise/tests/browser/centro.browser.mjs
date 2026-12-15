@@ -458,6 +458,14 @@ test('manual HTML abre desde Ayuda, descarga y conserva estilos, logo e índice 
  const [download]=await Promise.all([p.waitForEvent('download'),ayuda.getByRole('link',{name:'Descargar manual HTML',exact:true}).click()]);assert.equal(download.suggestedFilename(),'manual-usuario.html');
  const [manual]=await Promise.all([p.waitForEvent('popup'),ayuda.getByRole('link',{name:'Abrir manual de usuario',exact:true}).click()]);await manual.waitForLoadState('load');
  assert.equal(new URL(manual.url()).pathname,'/manual-usuario.html');assert.equal(await manual.title(),'Manual de usuario · ITSANET IMS');
+ for(const rol of ['operario','lider','admin','auditor']){
+  await manual.locator('.selector a[href="#guia-'+rol+'"]').click();
+  const guia=manual.locator('.g-'+rol);await guia.waitFor();
+  assert.equal(await manual.locator('.guia:visible').count(),1);
+  const foto=guia.locator('img').first();await foto.scrollIntoViewIfNeeded();await foto.evaluate(e=>e.decode());
+  for(const casilla of await guia.locator('.repaso input').all())await casilla.check();
+  await guia.locator('output').waitFor();
+ }
  assert.ok(await manual.locator('.brand').evaluate(e=>e.complete&&e.naturalWidth>0));assert.equal(await manual.locator('.hero').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(16, 40, 76)');
  await manual.getByRole('link',{name:'05 · Carga por operario',exact:true}).click();assert.equal(new URL(manual.url()).hash,'#carga');
  if(process.env.IMS_ARTEFACTOS){await manual.evaluate(()=>scrollTo(0,0));await manual.screenshot({path:process.env.IMS_ARTEFACTOS+'/manual-desktop.png'});}
