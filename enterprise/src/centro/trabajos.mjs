@@ -1,3 +1,4 @@
+import {programarPlazos,avisarPlazo} from './plazos.mjs';
 import {diagnosticoTrabajador} from './trabajador-diagnostico.mjs';
 import {sincronizarConteosGoogle} from './conteos-google.mjs';
 import {consolidadoEnProceso} from './consolidado-proceso.mjs';
@@ -7,7 +8,7 @@ import {refrescarGoogle} from './refresco-google.mjs';
 import {leerPoliticaUI} from './politica-ui.mjs';
 import {sincronizarCronogramaGoogle} from './cronograma-google.mjs';
 import {actualizarAvanceAgenda} from './avance-agenda.mjs';
-import {contenidoRecordatorio,equipoRecordatorio} from './recordatorios.mjs';
+import {invitables,puedeAvisar,tareaAbierta,requiereInicio,sinAsignarSQL,contenidoRecordatorio,equipoRecordatorio} from './recordatorios.mjs';
 import {eventoCerradoSinConsolidar} from './agenda-automatica.mjs';
 import {prepararMigracionCentro,aplicarMigracionCentro} from './migracion-centro.mjs';
 import {publicarReportesClientes} from './reportes-google.mjs';
@@ -25,7 +26,7 @@ import {obtenerConector,sincronizarAgendaVerificada} from './conectores.mjs';
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 export async function solicitarTrabajo(pool,p,s){
  uuid(s.operacionId);exigir(['AUDITORIA','PUBLICACION','RECORDATORIO','CALENDARIO','CALENDARIO_LOTE','PLANILLA_GOOGLE','CONSOLIDADO_PROCESO','ZIP','REPORTE','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo));
- return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(s.tipo==='AUDITORIA'?per.consolidar:['PUBLICACION','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':s.tipo==='PLANILLA_GOOGLE'?per.planillas:['ZIP','REPORTE','CONSOLIDADO_PROCESO'].includes(s.tipo)?per.exportar&&!per.soloConsulta:per.recordatorios,'SIN_PERMISO','Tu rol no tiene este permiso.');
+ return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p,true),per=pf.permisos;exigir(s.tipo==='AUDITORIA'?per.consolidar:['PUBLICACION','CONTEOS_GOOGLE','GOOGLE_DELTA','GOOGLE_ESTADOS','GOOGLE_APLICAR','PANEL_METRICAS','REPORTES_CLIENTES','CENTRO_REVISION','CENTRO_APLICAR'].includes(s.tipo)?pf.rol==='ADMIN':s.tipo==='PLANILLA_GOOGLE'?per.planillas:['ZIP','REPORTE','CONSOLIDADO_PROCESO'].includes(s.tipo)?per.exportar&&!per.soloConsulta:per.recordatorios||s.tipo==='RECORDATORIO'&&pf.rol==='OPERARIO','SIN_PERMISO','Tu rol no tiene este permiso.');
  if(s.tipo==='PLANILLA_GOOGLE'){uuid(s.inventarioId);const {datosReporteAutorizado}=await import('./reportes.mjs');const r=await datosReporteAutorizado(c,p,s.inventarioId,{soloAcceso:true});exigir(!r.ciego,'SIN_PERMISO','El conteo ciego no permite crear planillas con stock.');}
  if(s.tipo==='GOOGLE_ESTADOS')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&/^20\d\d$/.test(String(s.anio)),'SOLICITUD_INVALIDA','Selecciona un año y una sede autorizada.');
  if(s.tipo==='GOOGLE_DELTA')exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s)),'SIN_PERMISO','Se requiere una sede autorizada.');if(s.tipo==='GOOGLE_DELTA'&&s.archivos!==undefined)exigir(Array.isArray(s.archivos)&&s.archivos.length>0&&s.archivos.length<=200&&new Set(s.archivos).size===s.archivos.length&&s.archivos.every(id=>/^[A-Za-z0-9_-]{20,120}$/.test(id)),'SOLICITUD_INVALIDA','Selección de archivos inválida.');if(s.tipo==='GOOGLE_APLICAR'){uuid(s.planId);exigir(pf.sedes.some(s=>['UIO','GYE'].includes(s))&&Array.isArray(s.grupos)&&s.grupos.length>0&&s.grupos.length<=1000&&s.grupos.every(x=>/^[a-f0-9]{64}$/.test(x)));}
@@ -35,12 +36,17 @@ export async function solicitarTrabajo(pool,p,s){
   const [[activo]]=await c.execute("SELECT id,estado FROM ims_cm_trabajo WHERE actor_id=? AND tipo='PLANILLA_GOOGLE' AND estado IN ('PENDIENTE','EJECUTANDO') AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.inventarioId'))=? ORDER BY creado_en LIMIT 1",[p.actorId,s.inventarioId]);
   if(activo)return {trabajoId:activo.id,estado:activo.estado};
  }
- if(['RECORDATORIO','CALENDARIO'].includes(s.tipo)){uuid(s.eventoId);const [[e]]=await c.execute('SELECT sede FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');}
+ if(['RECORDATORIO','CALENDARIO'].includes(s.tipo)){uuid(s.eventoId);const [[e]]=await c.execute('SELECT sede,estado,eliminado,responsable_id FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede)&&(s.tipo!=='RECORDATORIO'||puedeAvisar(pf,p.actorId,e)&&tareaAbierta(e)),'SIN_PERMISO','Evento no autorizado.');}
  if(s.tipo==='REPORTE'&&s.comunicacion){
   exigir(['INICIO','ENTREGA'].includes(s.comunicacion)&&s.inventarios?.length===1);
   if(s.referencia){const url=URL.canParse(s.referencia)?new URL(s.referencia):null;exigir(url?.protocol==='https:'&&!url.username&&!url.password&&s.referencia.length<=2048,'SOLICITUD_INVALIDA','Usa un enlace HTTPS al correo.');}
  }
- if(['RECORDATORIO','REPORTE'].includes(s.tipo))exigir(Array.isArray(s.destinatarios)&&s.destinatarios.length>0&&s.destinatarios.length<=30&&s.destinatarios.every(c=>correoCanonico(c)===c),'SOLICITUD_INVALIDA','Revisa los correos destinatarios.');
+ if(s.tipo==='RECORDATORIO'&&s.invitados!==undefined){
+  exigir(!s.automatico&&Array.isArray(s.invitados)&&Array.isArray(s.destinatarios)&&s.invitados.length+s.destinatarios.length<=30);
+  const ids=new Set((await invitables(c,s.eventoId)).map(u=>u.actor_id));
+  exigir(s.invitados.every(id=>ids.has(id)),'SIN_PERMISO','Invitado no autorizado en esta sede.');
+ }
+ if(['RECORDATORIO','REPORTE'].includes(s.tipo))exigir(Array.isArray(s.destinatarios)&&(s.destinatarios.length>0||s.tipo==='RECORDATORIO'&&s.invitados?.length>0)&&s.destinatarios.length<=30&&s.destinatarios.every(c=>correoCanonico(c)===c),'SOLICITUD_INVALIDA','Revisa los correos destinatarios.');
  if(s.tipo==='RECORDATORIO'){const permitidos=new Set((await equipoRecordatorio(c,s.eventoId)).map(u=>u.correo));exigir(new Set(s.destinatarios).size===s.destinatarios.length&&s.destinatarios.every(c=>permitidos.has(c)),'SIN_PERMISO','Los recordatorios solo se envían al equipo activo autorizado y asignado a la tarea.');}
  if(s.tipo==='CALENDARIO_LOTE'){exigir((!s.sede||pf.sedes.includes(s.sede))&&/^\d{4}-\d{2}-\d{2}$/.test(s.desde||'')&&/^\d{4}-\d{2}-\d{2}$/.test(s.hasta||'')&&s.hasta>=s.desde,'SOLICITUD_INVALIDA','Revisa la sede y las fechas de la agenda.');}
  if(['ZIP','REPORTE'].includes(s.tipo)){exigir(Array.isArray(s.inventarios)&&s.inventarios.length>0&&s.inventarios.length<=50);s.inventarios.forEach(uuid);}
@@ -64,7 +70,9 @@ export function iniciarTrabajadorCentro(opciones){
  return {ejecutar:()=>Promise.all([general.ejecutar(),sheets.ejecutar()]),cerrar:()=>Promise.all([general.cerrar(),sheets.cerrar()])};
 }
 function iniciarCola({pool,clave,separarPlanillas=false,soloPlanillas=false,actorAutomatico,enviar,google=sincronizarAgendaVerificada,cronograma=sincronizarCronogramaGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
- const enviarAgenda=async(config,e,publicarCronograma=false)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};let asistentes=[];if(config.notificarEquipo){const us=await equipoRecordatorio(pool,e.id,{invitarMandos:config.invitarMandos===true});exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien asistentes de Calendar.');asistentes=[...new Set(us.map(u=>u.correo.trim().toLowerCase()))];}if(!publicarCronograma)return google(config,{...e,asistentes});const resultados=await Promise.allSettled([google(config,{...e,asistentes}),cronograma(config,e)]);for(const r of resultados)if(r.status==='rejected')throw r.reason;return {...resultados[0].value,cronograma:resultados[1].value};};
+ const enviarAgenda=async(config,e,publicarCronograma=false)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};e={...e,requiereInicio:tareaAbierta(e)&&await requiereInicio(pool,e.id)};
+ if(!tareaAbierta(e)&&!e.eliminado)config={...config,notificarEquipo:false};
+ let asistentes=[];if(config.notificarEquipo){const us=await equipoRecordatorio(pool,e.id,{invitarMandos:config.invitarMandos===true});exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien asistentes de Calendar.');asistentes=[...new Set(us.map(u=>u.correo.trim().toLowerCase()))];}if(!publicarCronograma)return google(config,{...e,asistentes});const resultados=await Promise.allSettled([google(config,{...e,asistentes}),cronograma(config,e)]);for(const r of resultados)if(r.status==='rejected')throw r.reason;return {...resultados[0].value,cronograma:resultados[1].value};};
  const correo=async mensaje=>enviar?enviar(await obtenerConector(pool,'SMTP',clave),mensaje):enviarCorreoConfigurado(pool,clave,mensaje);
  let ocupado=false,cerrado=false,enCurso=Promise.resolve(),ultimoPlan='',ultimoConteos=0;
  const diagnostico=diagnosticoTrabajador(registrar);
@@ -90,7 +98,11 @@ function iniciarCola({pool,clave,separarPlanillas=false,soloPlanillas=false,acto
   diagnostico.etapa('EJECUTAR',job);diagnostico.emitir('TRABAJO_INICIADO');
   try{
    const s=parse(job.parametros);exigir(s&&typeof s==='object'&&!Array.isArray(s),'SOLICITUD_INVALIDA','El trabajo no contiene una solicitud válida.');
-   if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});
+   if(job.tipo==='PLAZO'){
+    const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));
+    exigir(pf.permisos.recordatorios,'SIN_PERMISO','Permiso revocado.');
+    r=(await cuentaCorreo(pool,clave)).config.automaticos?await avisarPlazo(pool,job,pf.sedes,correo):{omitido:true,motivo:'AVISOS_DESACTIVADOS'};
+   }else if(job.tipo==='GOOGLE_ESTADOS')r=await refrescarGoogle(pool,p,clave,job.id,{anio:s.anio,...(clienteHojas?{cliente:clienteHojas}:{})});
    else if(job.tipo==='CENTRO_REVISION')r=await prepararMigracionCentro(pool,p,clave,job.id,{anio:s.anio,...(clienteCentro?{cliente:clienteCentro}:{})});
    else if(job.tipo==='CENTRO_APLICAR')r=await aplicarMigracionCentro(pool,p,clave,{...s,operacionId:uuidEstable('centro-aplicar-trabajo',job.id)});
    else if(job.tipo==='CONTEOS_GOOGLE')r=await sincronizarConteosGoogle(pool,p,clave,{onProgress:async resultado=>{await pool.execute('UPDATE ims_cm_trabajo SET resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[JSON.stringify(resultado),job.id]);}});
@@ -126,9 +138,13 @@ function iniciarCola({pool,clave,separarPlanillas=false,soloPlanillas=false,acto
     }
     else{const c=await pool.getConnection();try{await c.beginTransaction();for(let i=0;i<b.length;i+=262144)await c.execute('INSERT INTO ims_cm_archivo VALUES (?,?,?)',[job.id,i/262144,b.subarray(i,i+262144)]);await c.commit();}catch(e){await c.rollback();throw e;}finally{c.release();}r={descarga:'/api/centro/trabajos/'+job.id+'/archivo',bytes:b.length,inventarios:partes.length};}
    }else{
-    const e=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.permisos.recordatorios,'SIN_PERMISO','Permiso revocado.');const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');return e;});
+    const e=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=?',[s.eventoId]);exigir(job.tipo==='RECORDATORIO'?puedeAvisar(pf,p.actorId,e):pf.permisos.recordatorios&&e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');return e;});
     const date=x=>x instanceof Date?x.toISOString().slice(0,10):x;e.fecha_inicio=date(e.fecha_inicio);e.fecha_fin=date(e.fecha_fin);
-    if(job.tipo==='RECORDATORIO'){exigir(!await eventoCerradoSinConsolidar(pool,e.id),'INVENTARIO_NO_EDITABLE','Esta tarea solo tiene inventarios cerrados sin consolidar; no requiere recordatorio.');const permitidos=new Set((await equipoRecordatorio(pool,e.id)).map(u=>u.correo)),destinatarios=e.estado==='Entregado'?[]:[...new Set(s.destinatarios)].filter(x=>permitidos.has(x));exigir(!e.eliminado,'SOLICITUD_INVALIDA','El evento fue eliminado.');const cfgCorreo=(await leerPoliticaUI(pool)).politica.correo,asunto=cfgCorreo.asunto.replace(/\{(cliente|sede|fecha)\}/g,(_,k)=>({cliente:e.cliente,sede:e.sede,fecha:e.fecha_inicio})[k]).replace(/[\r\n]/g,' ').slice(0,240);r=destinatarios.length?await correo({id:job.id,destinatarios,asunto,...await contenidoRecordatorio(e,cfgCorreo.introduccion)}):{enviado:false,omitido:true,motivo:'SIN_EQUIPO_ASIGNADO_ACTIVO'};if(r.enviado===true)r.destinatariosConfirmados=destinatarios;}
+    if(job.tipo==='RECORDATORIO'&&(!tareaAbierta(e)||s.automatico&&!await requiereInicio(pool,e.id)))r={omitido:true,motivo:'INICIO_NO_REQUERIDO'};
+    else if(job.tipo==='RECORDATORIO'){exigir(!await eventoCerradoSinConsolidar(pool,e.id),'INVENTARIO_NO_EDITABLE','Esta tarea solo tiene inventarios cerrados sin consolidar; no requiere recordatorio.');const permitidos=new Set((await equipoRecordatorio(pool,e.id)).map(u=>u.correo));
+     const extras=s.invitados?.length?(await invitables(pool,e.id)).filter(u=>s.invitados.includes(u.actor_id)).map(u=>u.correo):[];
+     const destinatarios=[...new Set([...s.destinatarios.filter(x=>permitidos.has(x)),...extras])];
+     exigir(!e.eliminado,'SOLICITUD_INVALIDA','El evento fue eliminado.');const cfgCorreo=(await leerPoliticaUI(pool)).politica.correo,asunto=cfgCorreo.asunto.replace(/\{(cliente|sede|fecha)\}/g,(_,k)=>({cliente:e.cliente,sede:e.sede,fecha:e.fecha_inicio})[k]).replace(/[\r\n]/g,' ').slice(0,240);r=destinatarios.length?await correo({id:job.id,destinatarios,asunto:s.automatico?asunto:'Invitación IMS · '+e.sede+' · '+e.fecha_inicio,...await contenidoRecordatorio(extras.length?{...e,observacion:''}:e,s.automatico?cfgCorreo.introduccion:'El equipo te comparte el estado actual de esta tarea.',s.automatico?{}:{titulo:'Invitación del equipo',pie:'Coordina tu participación con la persona responsable.'})}):{enviado:false,omitido:true,motivo:'SIN_EQUIPO_ASIGNADO_ACTIVO'};if(r.enviado===true)r.destinatariosConfirmados=destinatarios;}
     else{const cfg=await obtenerConector(pool,'GOOGLE_CALENDAR',clave);r=job.tipo==='CALENDARIO_CAMBIO'&&!cfg.sincronizarAgenda?{omitido:true,motivo:'SINCRONIZACION_AUTOMATICA_DESACTIVADA'}:await enviarAgenda(cfg,e,job.tipo==='CALENDARIO_CAMBIO');}
    }
    await pool.execute("UPDATE ims_cm_trabajo SET estado='COMPLETO',resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?",[JSON.stringify(r),job.id]);
@@ -163,8 +179,11 @@ export async function programarServiciosCentro(pool,{clave,actorId,hoy=diaEcuado
   if(!activo)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-google-media-hora',[hoy,franja,cfg.cuenta]),tipo:'GOOGLE_DELTA',sincronizar:true,automatico:true,anio:hoy.slice(0,4)});
  }
  if(hora>='18:00'&&(cfg?.reportesSheets||cfg?.hojasLectura))await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-reportes-clientes',[hoy,cfg.cuenta]),tipo:'REPORTES_CLIENTES'});
- if(hora<'08:00'||hora>='17:30')return;let correo=null;try{correo=(await cuentaCorreo(pool,clave)).config;}catch{}if(!correo?.automaticos)return;
- const avisoDias=(await leerPoliticaUI(pool)).politica.correo.dias;const es=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);if(!pf.permisos.recordatorios||!pf.sedes.length)return [];const [rs]=await c.execute("SELECT id,sede FROM ims_cm_evento WHERE eliminado=0 AND estado<>'Entregado' AND fecha_inicio BETWEEN ? AND ? AND sede IN ("+pf.sedes.map(()=>'?').join(',')+") ORDER BY fecha_inicio,id LIMIT 200",[sumarDias(hoy,-30),sumarDias(hoy,avisoDias),...pf.sedes]);return rs;});
+ let correo=null;try{correo=(await cuentaCorreo(pool,clave)).config;}catch{}if(!correo?.automaticos)return;
+ const perfil=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));
+ if(perfil.permisos.recordatorios)await programarPlazos(pool,p,perfil.sedes);
+ if(hora<'08:00'||hora>='17:30')return;
+ const avisoDias=(await leerPoliticaUI(pool)).politica.correo.dias;const es=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);if(!pf.permisos.recordatorios||!pf.sedes.length)return [];const [rs]=await c.execute("SELECT id,sede FROM ims_cm_evento e WHERE "+sinAsignarSQL+" AND fecha_inicio BETWEEN ? AND ? AND sede IN ("+pf.sedes.map(()=>'?').join(',')+") ORDER BY fecha_inicio,id LIMIT 200",[sumarDias(hoy,-30),sumarDias(hoy,avisoDias),...pf.sedes]);return rs;});
  for(const e of es){if(await eventoCerradoSinConsolidar(pool,e.id))continue;const us=await equipoRecordatorio(pool,e.id);for(const u of us)await solicitarTrabajo(pool,p,{operacionId:uuidEstable('cm-recordatorio-persona',[hoy,e.id,u.actor_id]),tipo:'RECORDATORIO',eventoId:e.id,destinatarios:[u.correo],automatico:true});}
 }
 

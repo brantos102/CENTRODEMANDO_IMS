@@ -215,6 +215,10 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='GET'&&ruta==='agenda-diagnostico')return json(res,200,await diagnosticarAgenda(pool,principal,url.searchParams.get('evento'),claveCentro,{fetchImpl:fetchGoogle}));
         if(req.method==='GET'&&ruta==='conexiones')return json(res,200,await consultarConectores(pool,principal,claveCentro));
         if(req.method==='POST'&&ruta==='conexiones')return json(res,200,await guardarConector(pool,principal,await leerJson(req,65536),claveCentro));
+        if(req.method==='POST'&&ruta==='avisar-equipo'){
+          const {eventoId,operacionId,destinatarios,invitados=[]}=await leerJson(req);
+          return json(res,202,await solicitarTrabajo(pool,principal,{tipo:'RECORDATORIO',eventoId,operacionId,destinatarios,invitados}));
+        }
         if(req.method==='POST'&&ruta==='trabajos')return json(res,202,await solicitarTrabajo(pool,principal,await leerJson(req)));
         const trabajo=/^trabajos\/([a-f0-9-]+)(\/archivo)?$/.exec(ruta);
         if(req.method==='GET'&&trabajo){

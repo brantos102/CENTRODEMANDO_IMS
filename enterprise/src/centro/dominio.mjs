@@ -19,7 +19,7 @@ export function permiteEscritura(rol,ruta){
  if(['/api/centro/perfil','/api/centro/clave','/api/centro/presencia','/api/operacion/serie/consultar'].includes(ruta))return true;
  if(rol==='LIDER')return !['/api/operacion/usuario','/api/centro/usuario-rol','/api/centro/usuario-estado','/api/centro/usuario-clave'].includes(ruta);
  return rol==='OPERARIO'&&['/api/conteos','/api/conteos/grupo','/api/operacion/nota','/api/operacion/serie','/api/operacion/hallazgo',
-  '/api/centro/accion','/api/centro/evidencias','/api/centro/solicitud','/api/centro/tomar'].includes(ruta);
+  '/api/centro/accion','/api/centro/evidencias','/api/centro/solicitud','/api/centro/tomar','/api/centro/avisar-equipo'].includes(ruta);
 }
 export function texto(x,max=255,requerido=false){exigir(typeof x==='string'&&[...x].length<=max&&(!requerido||!!x.trim()));return x.trim();}
 export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x));return x;}

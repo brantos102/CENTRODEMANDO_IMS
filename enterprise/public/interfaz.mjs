@@ -130,11 +130,12 @@ function configurarAvisos(perfil,s){
      fila.append(make('p',[x.sede,x.clase,x.nombre,x.detalle,Number(x.atendida)?'Atendida':'Pendiente'].join(' · ')));
      if(!Number(x.atendida)&&perfil.permisos.crear){const b=boton('Marcar atendida',()=>ejecutar(b,'atender',{autor:x.autor,solicitudId:x.id}));fila.append(b);}
     });
+    grupo('Plazos abiertos',datos.plazos||[],(fila,x)=>fila.append(make('p',[x.vencido?'Plazo vencido':'Vence',x.limite.replace('T',' ')+' EC',x.sede,x.titulo].join(' · '),x.vencido?'error':'')));
     grupo('Mis tareas',datos.tareas,(fila,x)=>fila.append(make('p',[String(x.fecha_inicio).slice(0,10),x.sede,x.titulo,x.estado].join(' · '))));
     grupo('Mis trabajos',datos.trabajos,(fila,x)=>fila.append(make('p',x.tipo.replaceAll('_',' ')+' · '+x.estado+(x.estado==='EJECUTANDO'?' · '+x.progreso+'%':''),x.estado==='ERROR'?'error':'')));
     grupo('Inventarios disponibles',datos.disponibles,(fila,x)=>{const b=boton((Number(x.tomado)?'Continuar conteo · ':'Tomar como operador · ')+x.codigo_operativo,()=>Number(x.tomado)?location.assign('/ims?inventario='+encodeURIComponent(x.id)):ejecutar(b,'tomar',{inventarioId:x.id}));fila.append(b);});
     if(!lista.children.length)lista.append(make('p','Sin solicitudes, trabajos ni tareas pendientes.'));
-    if(!dialog.open){pendientes=anterior?pendientes+1:datos.solicitudes.filter(x=>!Number(x.atendida)).length+datos.trabajos.filter(x=>x.estado==='ERROR').length;marcar();}
+    if(!dialog.open){pendientes=anterior?pendientes+1:(datos.plazos||[]).filter(x=>x.vencido).length+datos.solicitudes.filter(x=>!Number(x.atendida)).length+datos.trabajos.filter(x=>x.estado==='ERROR').length;marcar();}
     anterior=firma;
    }
    estadoAvisos.textContent='Actualizado '+new Date().toLocaleTimeString('es-EC');

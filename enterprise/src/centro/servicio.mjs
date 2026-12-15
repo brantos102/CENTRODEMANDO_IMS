@@ -1,3 +1,4 @@
+import {guardarPlazo,plazosAbiertos,vencido} from './plazos.mjs';
 import {leerConsolidado} from './consolidado-visor.mjs';
 import {auditoriaInventarios,kpisClientes,observacionesInventarios} from './auditoria-inventarios.mjs';
 import {nombreCliente} from './clientes-identidad.mjs';
@@ -76,7 +77,9 @@ export async function consultarCentro(pool,p,recurso,query={}){
    JOIN ims_cm_acceso a ON a.actor_id=? AND a.sede=i.sede JOIN ims_nat_inventario n ON n.inventario_id=i.id AND n.borrador=0
    JOIN ims_op_permiso pe ON pe.actor_id=a.actor_id AND pe.inventario_id=i.id AND pe.puede_contar=1
    WHERE i.estado='EN_PROCESO' ORDER BY i.codigo_operativo DESC LIMIT 100`,[p.actorId]):[[]];
-  return {trabajos,tareas,disponibles,solicitudes:solicitudes.map(({resultado,...x})=>({...x,...parse(resultado)}))};
+  const plazos=(await plazosAbiertos(c,pf.sedes)).filter(x=>['LIDER','ADMIN'].includes(pf.rol)||x.autor===p.actorId||x.responsable_id===p.actorId)
+   .map(x=>({titulo:x.titulo,sede:x.sede,limite:x.limite,vencido:vencido(x)}));
+  return {plazos,trabajos,tareas,disponibles,solicitudes:solicitudes.map(({resultado,...x})=>({...x,...parse(resultado)}))};
  }
  if(recurso==='auditoria-inventarios')return auditoriaInventarios(c,p,pf);
  if(recurso==='conteos-google-estado'){
@@ -285,6 +288,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    await c.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND papel='RESPONSABLE' AND actor_id<>?",[e.id,s.responsableId]);await asignarEquipo(c,e.id,s.responsableId,'RESPONSABLE');await permisosEquipo(c,e.id);despues={responsableId:s.responsableId,responsableNombre:u.nombre};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),...despues};
   }else if(tipo==='evento'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no crea eventos.');const e=evento(s);exigir(pf.sedes.includes(e.sede),'SIN_PERMISO','Sede no autorizada.');
+   exigir(!s.eventoId||!s.limite,'SOLICITUD_INVALIDA','El límite se define al crear la tarea.');
    if(s.eventoId){uuid(s.eventoId);const [[old]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[s.eventoId]);exigir(old&&pf.sedes.includes(old.sede),'SIN_PERMISO','Evento no autorizado.');exigir(['ADMIN','LIDER'].includes(pf.rol)||old.responsable_id===p.actorId||!old.responsable_id&&pf.permisos.crear,'SIN_PERMISO','Solo líderes y administración pueden modificar esta tarea y sus colaboradores.');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de guardar.');exigir(old.estado!=='Entregado','INVENTARIO_NO_EDITABLE','La entrega ya está registrada.');
     if(old.sede!==e.sede||old.cliente!==e.cliente){const [[v]]=await c.execute('SELECT COUNT(*) n FROM ims_cm_vinculo WHERE evento_id=?',[s.eventoId]);exigir(Number(v.n)===0,'INVENTARIO_NO_EDITABLE','El evento vinculado conserva su sede y cliente. Crea otro evento para una operación distinta.');}
     if(!Object.hasOwn(s,'fechaFin'))e.fecha_fin=date(old.fecha_fin);
@@ -293,6 +297,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    await c.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND papel='RESPONSABLE' AND (? IS NULL OR actor_id<>?)",[resultado.eventoId,e.responsable_id,e.responsable_id]);
    if(e.responsable_id)await asignarEquipo(c,resultado.eventoId,e.responsable_id,'RESPONSABLE');
    if(s.apoyos!==undefined){exigir(Array.isArray(s.apoyos)&&s.apoyos.length<=30);await c.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND papel='APOYO' AND estado='ACTIVO'",[resultado.eventoId]);for(const actor of new Set(s.apoyos))if(actor!==e.responsable_id)await asignarEquipo(c,resultado.eventoId,actor,'APOYO');}
+   if(!s.eventoId)await guardarPlazo(c,p,pf,s.limite,e.fecha_inicio,{eventoId:resultado.eventoId});
    await permisosEquipo(c,resultado.eventoId);despues=e;
   }else if(tipo==='accion'){
    const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[uuid(s.eventoId)]);exigir(e,'SIN_PERMISO','Evento no disponible.');exigir(String(e.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de continuar.');

@@ -1,0 +1,59 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {limiteEcuador,vencido,programarPlazos,avisarPlazo} from '../src/centro/plazos.mjs';
+import {requiereInicio,puedeAvisar,tareaAbierta} from '../src/centro/recordatorios.mjs';
+
+test('plazo opcional solo de gestión, precisión de segundos en Ecuador',()=>{
+ const fecha='2026-12-15';
+ assert.equal(limiteEcuador('',fecha,'OPERARIO'),null);
+ for(const rol of ['ADMIN','LIDER'])assert.equal(limiteEcuador(fecha+'T10:30',fecha,rol),fecha+'T10:30:00');
+ for(const x of ['2026-12-14T11:00','2027-02-29T11:30',fecha+'T24:00',fecha+'T12:01:60'])assert.throws(()=>limiteEcuador(x,fecha,'LIDER'));
+ for(const rol of ['COORDINADOR','OPERARIO'])assert.throws(()=>limiteEcuador(fecha+'T10:30',fecha,rol));
+ const x={limite:fecha+'T10:30:05'};
+ assert.equal(vencido(x,Date.parse(fecha+'T15:30:05Z')),false);
+ assert.equal(vencido(x,Date.parse(fecha+'T15:30:06Z')),true);
+});
+test('inicio deja de aplicar al asignar, vincular, avanzar o cerrar',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE ims_cm_evento(id,eliminado,estado,avance,responsable_id,responsable_nombre);CREATE TABLE ims_cm_equipo(evento_id,estado);CREATE TABLE ims_cm_vinculo(evento_id);INSERT INTO ims_cm_evento VALUES(1,0,'Pendiente',0,NULL,'')");
+ const c={execute:(s,a)=>[db.prepare(s).all(...a)]};
+ assert.ok(await requiereInicio(c,1));
+ for(const sql of ["UPDATE ims_cm_evento SET estado='En curso'","UPDATE ims_cm_evento SET responsable_id=2","UPDATE ims_cm_evento SET avance=1","INSERT INTO ims_cm_equipo VALUES(1,'ACTIVO')","INSERT INTO ims_cm_vinculo VALUES(1)","UPDATE ims_cm_evento SET estado='Entregado'"]){
+ db.exec('BEGIN;'+sql);assert.equal(await requiereInicio(c,1),false);db.exec('ROLLBACK');
+ }
+ db.close();
+});
+test('solo el operario responsable en su sede puede avisar, con permiso vigente',()=>{
+ const e={sede:'GYE',responsable_id:'a',estado:'En curso'},p={rol:'OPERARIO',permisos:{},sedes:['GYE']};
+ assert.ok(puedeAvisar(p,'a',e));assert.ok(!puedeAvisar(p,'b',e));assert.ok(!puedeAvisar({...p,sedes:['UIO']},'a',e));
+ assert.ok(!puedeAvisar({...p,modulos:{notificaciones:false}},'a',e));assert.ok(!tareaAbierta({...e,estado:'Entregado'}));
+});
+test('dos sondeos generan un solo trabajo, se vuelve a comprobar el cierre antes de enviar',async()=>{
+ let jobs=[],abierto=true,enviados=0;
+ const x={id:'a',limite:'2020-12-01T08:00:01',sede:'UIO',titulo:'Test',eventoId:'e'};
+ const c={execute:(sql,args)=>{
+ if(sql.includes('FROM ims_cm_auditoria'))return [abierto?[x]:[]];
+ if(sql.startsWith('SELECT id FROM'))return [jobs];
+ if(sql.startsWith('INSERT')){jobs.push({id:args[0],parametros:args[2]});return [];}
+ if(sql.includes('SELECT DISTINCT u.correo'))return [[{correo:'prueba@example.org'}]];
+ throw Error(sql);
+ }};
+ for(let i=0;i<2;i++)await programarPlazos(c,{actorId:1},['UIO']);
+ assert.equal(jobs.length,1);
+ const correo=async()=>{enviados++;return {enviado:true}};
+ abierto=false;assert.ok((await avisarPlazo(c,jobs[0],['UIO'],correo)).omitido);assert.equal(enviados,0);
+ abierto=true;await avisarPlazo(c,jobs[0],['UIO'],correo);assert.equal(enviados,1);
+});
+test('Calendar no reenvía invitación por pasar a En curso y retira los avisos del organizador',async()=>{
+ const {sincronizarEventoGoogle}=await import('../src/centro/conectores.mjs');
+ const e={id:'11111111-1111-4111-8111-111111111111',estado:'En curso',fecha_inicio:'2026-12-15',duracion:1,asistentes:['a@example.org']};
+ let actualizacion;
+ const mock=async(url,o)=>{
+  if(url.includes('oauth2'))return Response.json({access_token:'simulado'});
+  if(o.method==='PUT'){actualizacion=JSON.parse(o.body);assert.match(url,/sendUpdates=none/);return Response.json({});}
+  return Response.json({extendedProperties:{private:{imsEvento:e.id}},start:{date:e.fecha_inicio},end:{date:'2026-12-16'},attendees:[{email:e.asistentes[0],responseStatus:'accepted'}]});
+ };
+ await sincronizarEventoGoogle({calendario:'primary',notificarEquipo:true},e,mock);
+ assert.deepEqual(actualizacion.reminders,{useDefault:false});assert.equal(actualizacion.attendees[0].responseStatus,'accepted');
+});

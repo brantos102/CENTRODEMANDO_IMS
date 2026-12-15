@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {equipoRecordatorio} from '../src/centro/recordatorios.mjs';
-test('Calendar amplía solo a líderes y admins activos de la sede sin duplicar asignados',async()=>{
+test('Calendar incluye líderes activos de sede y amplía a otros mandos sin duplicar',async()=>{
  const db=new DatabaseSync(':memory:'),id='11111111-1111-4111-8111-111111111111';
  db.exec(`CREATE TABLE ims_cm_evento(id,sede,eliminado,responsable_id);
  CREATE TABLE ims_cm_acceso(actor_id,sede);
@@ -18,7 +18,7 @@ test('Calendar amplía solo a líderes y admins activos de la sede sin duplicar 
  INSERT INTO ims_cm_perfil VALUES(${n},'${rol}');
  INSERT INTO ims_auth_usuario VALUES(${n},'Prueba','${n}@example.org');`);}
  const c={execute:(sql,args)=>[db.prepare(sql).all(...args)]};
- assert.deepEqual((await equipoRecordatorio(c,id)).map(x=>x.actor_id),[1,4]);
+ assert.deepEqual((await equipoRecordatorio(c,id)).map(x=>x.actor_id),[1,3,4]);
  assert.deepEqual((await equipoRecordatorio(c,id,{invitarMandos:true})).map(x=>x.actor_id),[1,2,3,4,8]);db.close();
 });
 import {sincronizarAgendaVerificada} from '../src/centro/conectores.mjs';

@@ -1,3 +1,4 @@
+import {guardarPlazo} from './plazos.mjs';
 import {validarSeleccionDrive} from './drive-carpetas.mjs';
 import {asegurarDestino,replicarRutaDrive} from './carpetas.mjs';
 import {randomUUID} from 'node:crypto';
@@ -75,6 +76,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
   if(s.fuente==='BLANCO')resultado={...resultado,borrador:true,filas:0,unidades:'0.000000000'};
   let destino={carpetaId:s.carpetaId};if(destinoDrive){destino=await replicarRutaDrive(c,destinoDrive);}else if(s.destinoAutomatico===true){const [[i]]=await c.execute('SELECT sede FROM ims_op_inventario WHERE id=?',[resultado.inventarioId]);const clienteId=uuid(s.clientePrincipalId);const [[permitido]]=await c.execute('SELECT 1 n FROM ims_op_inventario_cliente WHERE inventario_id=? AND cliente_id=?',[resultado.inventarioId,clienteId]);exigir(permitido,'SIN_PERMISO','El cliente principal debe pertenecer al inventario.');destino=await asegurarDestino(c,{sede:i.sede,fechaInicio:s.fechaInicio,clienteId});}
   await mutarCentro({pool,principal:p,conexion:c,claveCentro,tipo:'archivar',solicitud:{operacionId:op('carpeta'),inventarioId:resultado.inventarioId,carpetaId:destino.carpetaId}});
+  await guardarPlazo(c,p,pf,s.limite,s.fechaInicio,{inventarioId:resultado.inventarioId});
   let eventoId;
   if(s.vinculacion==='NUEVO'){const r=await mutarCentro({pool,principal:p,conexion:c,claveCentro,tipo:'evento',solicitud:{...s.evento,responsableId:s.evento?.responsableId||p.actorId,operacionId:op('evento')}});eventoId=r.eventoId;}
   if(s.vinculacion==='EXISTENTE')eventoId=uuid(s.eventoId);

@@ -2,26 +2,24 @@ import {readFile} from 'node:fs/promises';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
 import {uuid,exigir} from './dominio.mjs';
-/** La agenda no convierte a todos los integrantes en destinatarios de correo.
- * Solo miembros activos, autorizados para la sede y asignados a esta tarea.
- */
+// Equipo activo y líderes de la sede. Los demás mandos dependen de Calendar.
 export async function lideresRecordatorio(c,eventoId){return equipoRecordatorio(c,eventoId,{soloLideres:true});}
 export async function equipoRecordatorio(c,eventoId,{soloLideres=false,invitarMandos=false}={}){
  uuid(eventoId);
- const [us]=await c.execute(`SELECT DISTINCT u.actor_id,u.nombre,u.correo FROM ims_cm_evento e
+ const [us]=await c.execute(`SELECT DISTINCT u.actor_id,u.nombre,u.correo,pf.rol FROM ims_cm_evento e
  JOIN ims_cm_acceso ac ON ac.sede=e.sede
  JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
  JOIN ims_cm_perfil pf ON pf.actor_id=a.id AND pf.rol IN (${soloLideres?"'LIDER'":"'ADMIN','COORDINADOR','LIDER','OPERARIO'"})
  JOIN ims_auth_usuario u ON u.actor_id=a.id
- WHERE e.id=? AND e.eliminado=0 AND (${invitarMandos&&!soloLideres?"pf.rol IN ('ADMIN','LIDER','COORDINADOR') OR ":""}e.responsable_id=a.id OR EXISTS(
- SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado IN ('ACTIVO','FINALIZADO')))
+ WHERE e.id=? AND e.eliminado=0 AND (pf.rol='LIDER' OR ${invitarMandos&&!soloLideres?"pf.rol IN ('ADMIN','LIDER','COORDINADOR') OR ":""}e.responsable_id=a.id OR EXISTS(
+ SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO'))
  ORDER BY u.correo LIMIT 101`,[eventoId]);return us;
 }
 export async function destinatariosRecordatorio(pool,p,eventoId){
  uuid(eventoId);return transaccionOperativa(pool,p,async c=>{
-  const pf=await perfilCentro(c,p),[[e]]=await c.execute('SELECT sede FROM ims_cm_evento WHERE id=? AND eliminado=0',[eventoId]);
-  exigir(pf.permisos.recordatorios&&e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Tarea no autorizada.');
-  return {destinatarios:await equipoRecordatorio(c,eventoId),alcance:'EQUIPO_ASIGNADO_ACTIVO'};
+  const pf=await perfilCentro(c,p),[[e]]=await c.execute('SELECT sede,estado,responsable_id FROM ims_cm_evento WHERE id=? AND eliminado=0',[eventoId]);
+  exigir(puedeAvisar(pf,p.actorId,e)&&tareaAbierta(e),'SIN_PERMISO','Tarea no autorizada.');
+  return {destinatarios:await equipoRecordatorio(c,eventoId),invitables:(await invitables(c,eventoId)).map(({actor_id,nombre,rol})=>({actor_id,nombre,rol})),alcance:'EQUIPO_Y_LIDERES_SEDE'};
  });
 }
 
@@ -41,4 +39,30 @@ export async function contenidoRecordatorio(evento,introduccion,opciones={}){
   '<div style="padding:16px;margin-top:18px;border:1px solid #b9d8ff;border-radius:8px"><strong>Siguiente paso</strong><p style="line-height:1.6;margin-bottom:0">'+escapar(pie)+'</p></div><p style="font-size:12px;color:#496183;margin-top:24px">'+marca+'<br>Consulta el estado actualizado en Centro de Mando → Cronograma operativo.</p></td></tr></table></div>';
  const logo=await readFile(new URL('./itsa-correo.png',import.meta.url),'base64');
  return {texto,html,logo};
+}
+
+// La asignación para notificaciones nunca otorga permisos de inventario.
+export function puedeAvisar(pf,actor,e){
+ return !!e&&!e.eliminado&&pf.sedes.includes(e.sede)&&pf.modulos?.notificaciones!==false&&
+  (pf.permisos.recordatorios||pf.rol==='OPERARIO'&&pf.rol_wms!=='AUDITOR'&&e.responsable_id===actor);
+}
+export const tareaAbierta=e=>!e.eliminado&&!['Entregado','Cancelado','Cerrado sin consolidar'].includes(e.estado);
+export const sinAsignarSQL=`e.eliminado=0 AND e.estado='Pendiente' AND e.avance=0 AND e.responsable_id IS NULL AND TRIM(e.responsable_nombre)=''
+ AND NOT EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.estado='ACTIVO')
+ AND NOT EXISTS(SELECT 1 FROM ims_cm_vinculo v WHERE v.evento_id=e.id)`;
+export async function requiereInicio(c,id){
+ const [[fila]]=await c.execute('SELECT e.id FROM ims_cm_evento e WHERE e.id=? AND '+sinAsignarSQL,[id]);
+ return !!fila;
+}
+
+// Los invitados adicionales reciben una invitación breve sin notas ni acceso al inventario.
+export async function invitables(c,eventoId){
+ const [rows]=await c.execute(`SELECT u.actor_id,u.nombre,u.correo,pf.rol FROM ims_cm_evento e
+ JOIN ims_cm_acceso ac ON ac.sede=e.sede JOIN ims_op_actor a ON a.id=ac.actor_id AND a.activo=1
+ JOIN ims_auth_usuario u ON u.actor_id=a.id JOIN ims_cm_perfil pf ON pf.actor_id=a.id
+ WHERE e.id=? AND e.eliminado=0 AND pf.rol IN ('ADMIN','COORDINADOR','OPERARIO')
+ AND NOT (e.responsable_id <=> a.id)
+ AND NOT EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.evento_id=e.id AND q.actor_id=a.id AND q.estado='ACTIVO')
+ ORDER BY u.nombre`,[eventoId]);
+ return rows;
 }
