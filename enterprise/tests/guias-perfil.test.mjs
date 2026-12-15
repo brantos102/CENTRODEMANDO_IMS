@@ -12,3 +12,13 @@ test('todos los temas de las rutas de capacitación tienen pasos',()=>{
  for(const [, ...temas] of Object.values(RUTAS_IMS))
   for(const t of ['acceso',...temas])assert.ok(GUIAS_IMS[t]?.pasos.length,t);
 });
+import {administraCuenta,ambasSedes,recursoGlobal} from '../src/centro/dominio.mjs';
+test('administrador local solo gestiona cuentas de su sede',()=>{
+ const perfil={rol:'ADMIN',sedes:['GYE']};
+ assert.equal(ambasSedes(perfil.sedes),false);
+ assert.ok(administraCuenta(perfil,['GYE']));
+ for(const sedes of [[],['UIO'],['GYE','UIO']])assert.equal(administraCuenta(perfil,sedes),false);
+ assert.equal(administraCuenta({...perfil,rol:'LIDER'},['GYE']),false);
+ for(const ruta of ['cierre','auditoria','conexiones','google/iniciar'])assert.ok(recursoGlobal(ruta));
+ assert.equal(recursoGlobal('usuarios'),false);
+});

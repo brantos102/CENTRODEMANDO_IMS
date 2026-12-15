@@ -1,3 +1,4 @@
+import {ambasSedes,administraCuenta} from './dominio.mjs';
 import {lector,guardarClientes,asignaciones,consultarClientes} from './consulta-clientes.mjs';
 import {guardarPlazo,plazosAbiertos,vencido} from './plazos.mjs';
 import {leerConsolidado} from './consolidado-visor.mjs';
@@ -133,8 +134,9 @@ export async function consultarCentro(pool,p,recurso,query={}){
  if(recurso==='perfil')return {usuario:p.usuario,perfil:pf};
  if(recurso==='usuarios'){exigir(pf.permisos.usuarios,'SIN_PERMISO','Tu rol no administra usuarios.');const ps=await personas(c,pf);
  if(pf.rol==='ADMIN'){
-  const permisos=await asignaciones(c,ps.filter(u=>lector(u.rol)).map(u=>u.actor_id));
-  for(const u of ps)if(lector(u.rol))u.clientesLectura=permisos.get(u.actor_id)||[];
+  for(const u of ps)u.editable=administraCuenta(pf,u.sedes);
+  const permisos=await asignaciones(c,ps.filter(u=>u.editable&&lector(u.rol)).map(u=>u.actor_id));
+  for(const u of ps)if(u.editable&&lector(u.rol))u.clientesLectura=permisos.get(u.actor_id)||[];
  }
  return {usuarios:ps,roles:['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'].filter(x=>puedeCrearRol(pf.rol,x))};}
  if(['dashboard','eventos','analitica'].includes(recurso)){
@@ -259,6 +261,13 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
   let resultado={},antes=null,despues=null;
   exigir(!pf.permisos.soloConsulta||['perfil','clave'].includes(tipo),'SIN_PERMISO','Perfil de consulta.');
   exigir(pf.rol!=='OPERARIO'||['perfil','clave','accion','solicitud','tomar'].includes(tipo),'SIN_PERMISO','Operación reservada al líder.');
+  if(['usuario-rol','usuario-clave','usuario-estado'].includes(tipo)&&!ambasSedes(pf.sedes)){
+   exigir(pf.rol==='ADMIN','SIN_PERMISO','Se requiere administración.');
+   uuid(s.actorId);
+   await c.execute('SELECT actor_id FROM ims_cm_perfil WHERE actor_id=? FOR UPDATE',[s.actorId]);
+   const [accesos]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? FOR UPDATE',[s.actorId]);
+   exigir(administraCuenta(pf,accesos.map(a=>a.sede)),'SIN_PERMISO','La cuenta requiere administración de todas sus sedes.');
+  }
   if(tipo==='solicitud'){
    exigir(pf.permisos.solicitar&&pf.sedes.includes(s.sede),'SIN_PERMISO','Solicitud fuera de tu sede.');
    exigir(['INVENTARIO','EVENTO'].includes(s.clase));

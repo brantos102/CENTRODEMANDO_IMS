@@ -73,3 +73,11 @@ export function evidenciaEntrega(s){
  exigir(asunto.length>=3||justificacion.length>=10,'SOLICITUD_INVALIDA','Indica el asunto del correo de entrega o una justificación de al menos diez caracteres si no existe correo.');
  return {asuntoEntrega:asunto,justificacionEntrega:justificacion};
 }
+
+export const ambasSedes=sedes=>['UIO','GYE'].every(s=>sedes.includes(s));
+export function administraCuenta(perfil,sedes){
+ return perfil.rol==='ADMIN'&&sedes.length>0&&sedes.every(s=>perfil.sedes.includes(s));
+}
+export function recursoGlobal(ruta){
+ return ['sincronizacion','cierre','revision-google','calidad','legado','auditoria','conexiones','politica-ui'].includes(ruta)||ruta.startsWith('google/');
+}
