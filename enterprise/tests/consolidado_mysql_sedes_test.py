@@ -45,40 +45,47 @@ if __name__ == '__main__':
         seed.append(f"UPDATE ims_op_inventario SET sede='GYE' WHERE id IN ('{invs[1]}','{invs[2]}');")
         run('\n'.join(seed))
         run(SQL.read_text().replace('centromando_ims_ensayo',DB).replace('ims_indicadores',TARGET))
+        incremental=SQL.with_name('consolidado_mysql_incremental_v4.sql').read_text()
+        run(incremental.replace('centromando_ims_ensayo',DB).replace('ims_indicadores',TARGET))
         q=f"SELECT linea_id_ims,`RESULTADO UNIDADES`,`PRODUCTO`,`SERIE` FROM {TARGET}.inventarios_consolidado WHERE cliente_id_ims='{cli}' ORDER BY linea_id_ims;"
         def corte():
             return run(f"SELECT sede,COUNT(*),MAX(consolidado_en) FROM {TARGET}.inventarios_consolidado_uio WHERE cliente_id_ims='{cli}' GROUP BY sede UNION ALL SELECT sede,COUNT(*),MAX(consolidado_en) FROM {TARGET}.inventarios_consolidado_gye WHERE cliente_id_ims='{cli}' GROUP BY sede;")
         uio,gye=corte().splitlines()
         assert uio.startswith('UIO\t2\t') and gye.startswith('GYE\t1\t') and uio.split()[-1]==gye.split()[-1],(uio,gye)
+        estable=corte()
+        run(f'CALL {TARGET}.actualizar_consolidado_v4();')
+        assert corte()==estable
         rows={r.split('\t')[0]:r.split('\t')[1:] for r in run(q).splitlines()}
         assert len(rows)==5, rows
         assert rows[lines[0]]==['CORRECTO','000007','00003']
         assert rows[lines[1]][0]=='PENDIENTE'
         assert rows[lines[2]][0]=='FALTANTE'
         assert rows[lines[3]][0]=='CORRECTO'
-        run(f"UPDATE {DB}.ims_nat_linea SET ajuste=1 WHERE linea_id='{lines[2]}'; CALL {TARGET}.actualizar_consolidado_v3();")
+        run(f"UPDATE {DB}.ims_nat_linea SET ajuste=1 WHERE linea_id='{lines[2]}'; CALL {TARGET}.actualizar_consolidado_v4();")
         assert 'FALTANTE' not in run(q)
         numericos=run(f"SELECT `DEPOT`,`CONTEO FISICO`,`AJUSTE` FROM {TARGET}.inventarios_consolidado WHERE linea_id_ims='{lines[2]}';")
         assert numericos=='10\t10\t1',numericos
-        run(f"UPDATE {DB}.ims_nat_linea SET ajuste=1.125 WHERE linea_id='{lines[2]}'; CALL {TARGET}.actualizar_consolidado_v3();")
+        run(f"UPDATE {DB}.ims_nat_linea SET ajuste=1.125 WHERE linea_id='{lines[2]}'; CALL {TARGET}.actualizar_consolidado_v4();")
         assert run(f"SELECT `CONTEO FISICO`,`DESFASE` FROM {TARGET}.inventarios_consolidado WHERE linea_id_ims='{lines[2]}';")=='10.125\t0.125'
-        run(f"UPDATE {DB}.ims_cm_linea_historica SET datos=JSON_SET(datos,'$.numero',556.0),fecha_inicio=NULL WHERE linea_id='{lines[0]}'; CALL {TARGET}.actualizar_consolidado_v3();")
+        run(f"UPDATE {DB}.ims_cm_linea_historica SET datos=JSON_SET(datos,'$.numero',556.0),fecha_inicio=NULL WHERE linea_id='{lines[0]}'; CALL {TARGET}.actualizar_consolidado_v4();")
         assert run(f"SELECT `N de línea`,`FECHA INICIO` FROM {TARGET}.inventarios_consolidado WHERE linea_id_ims='{lines[0]}';")=='556\tNULL'
 
-        run(f"UPDATE {DB}.ims_op_linea SET origen_drive='{archivo}' WHERE id='{lines[0]}'; INSERT INTO {DB}.ims_cm_panel(id,archivo_drive,cliente,sede,fecha_inicio,fecha_fin,estado,datos,origen,origen_fila) VALUES ('{panel1}','{archivo}','PRUEBA','UIO','2025-01-03',NULL,'Entregado','{{}}','PRUEBA',1); CALL {TARGET}.actualizar_consolidado_v3();")
+        run(f"UPDATE {DB}.ims_op_linea SET origen_drive='{archivo}' WHERE id='{lines[0]}'; INSERT INTO {DB}.ims_cm_panel(id,archivo_drive,cliente,sede,fecha_inicio,fecha_fin,estado,datos,origen,origen_fila) VALUES ('{panel1}','{archivo}','PRUEBA','UIO','2025-01-03',NULL,'Entregado','{{}}','PRUEBA',1); CALL {TARGET}.actualizar_consolidado_v4();")
         assert run(f"SELECT `FECHA INICIO` FROM {TARGET}.inventarios_consolidado WHERE linea_id_ims='{lines[0]}';")=='2025-01-03'
-        run(f"INSERT INTO {DB}.ims_cm_panel(id,archivo_drive,cliente,sede,fecha_inicio,fecha_fin,estado,datos,origen,origen_fila) VALUES ('{panel2}','{archivo}','PRUEBA','UIO','2025-01-04',NULL,'Entregado','{{}}','PRUEBA',2); CALL {TARGET}.actualizar_consolidado_v3();")
+        run(f"INSERT INTO {DB}.ims_cm_panel(id,archivo_drive,cliente,sede,fecha_inicio,fecha_fin,estado,datos,origen,origen_fila) VALUES ('{panel2}','{archivo}','PRUEBA','UIO','2025-01-04',NULL,'Entregado','{{}}','PRUEBA',2); CALL {TARGET}.actualizar_consolidado_v4();")
         assert run(f"SELECT `FECHA INICIO` FROM {TARGET}.inventarios_consolidado WHERE linea_id_ims='{lines[0]}';")=='NULL'
         before=run(q); previo=corte()
+        run(f"UPDATE {DB}.ims_op_linea SET sku='000008' WHERE id='{lines[2]}';")
+
         run(f"CREATE TRIGGER {TARGET}.fallo_prueba BEFORE INSERT ON {TARGET}.inventarios_consolidado_gye FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fallo controlado';")
         try:
-            run(f'CALL {TARGET}.actualizar_consolidado_v3();',fail=True)
+            run(f'CALL {TARGET}.actualizar_consolidado_v4();',fail=True)
             assert run(q)==before and corte()==previo
         finally:
             run(f'DROP TRIGGER {TARGET}.fallo_prueba;')
-        run(f'CALL {TARGET}.actualizar_consolidado_v3();')
+        run(f"UPDATE {DB}.ims_op_linea SET sku='000007' WHERE id='{lines[2]}'; CALL {TARGET}.actualizar_consolidado_v4();")
         assert run(q)==before
-        run(f"UPDATE {DB}.ims_op_inventario SET estado='EN_VALIDACION' WHERE id='{invs[1]}'; CALL {TARGET}.actualizar_consolidado_v3();")
+        run(f"UPDATE {DB}.ims_op_inventario SET estado='EN_VALIDACION' WHERE id='{invs[1]}'; CALL {TARGET}.actualizar_consolidado_v4();")
         assert len(corte().splitlines())==1 and corte().startswith('UIO')
         print('OK: histórico, nativos, estados, ceros, repetidos, C1/C2/C3, correcciones, reversión y repetición.')
     finally:

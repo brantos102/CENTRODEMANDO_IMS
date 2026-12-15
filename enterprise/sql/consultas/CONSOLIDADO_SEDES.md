@@ -34,6 +34,25 @@ MySQL en cortes_sede son UTC. El ejemplo los convierte a Ecuador continental.
     SELECT sede, corte_utc - INTERVAL 5 HOUR AS hora_ecuador, inventarios, filas
     FROM ims_indicadores.cortes_sede ORDER BY corte_utc DESC, sede LIMIT 14;
 
-La actualización diaria vuelve a cargar las tablas. Vigilar espacio libre
+La versión 3 vuelve a cargar las tablas. Vigilar espacio libre
 y crecimiento de registros binarios. Si falla una escritura se conserva el
 corte confirmado anterior. Revisar el registro del servicio antes de reintentar.
+
+## Recuperación incremental v4 sobre las tablas v3
+
+Usar tools/recuperar_consolidado_sedes.sh si la construcción inicial de v3
+se interrumpió y ya existen las cuatro tablas. Conserva el temporizador
+y la unidad anterior hasta confirmar el corte. El trabajo transitorio de
+systemd espera hasta dos horas por el bloqueo y las reversiones de MySQL.
+El cierre de SSH después de iniciar la unidad no cancela la operación.
+
+    sudo journalctl -u ims-recuperar-consolidado -n 35 --no-pager
+    systemctl show ims-indicadores-consolidado.service -p ExecStart
+
+La consulta v4 sigue leyendo el origen completo para identificar correcciones
+y bajas. Usa espacio temporal en InnoDB y solo escribe altas, bajas y cambios
+en las tablas definitivas. La primera carga de cada tabla vacía escribe todas
+sus líneas. consolidado_en es la fecha del último cambio de cada línea.
+Usar cortes_sede para comprobar la fecha del corte más reciente incluso
+cuando no hubo cambios. El temporizador sigue en horario de Ecuador.
+El instalador anterior de v3 no debe ejecutarse para reintentar el corte.

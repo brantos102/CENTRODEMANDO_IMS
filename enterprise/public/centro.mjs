@@ -439,7 +439,7 @@ async function abrirConsolidadoMysql(){
   const q=new URLSearchParams({sede:sede.value,cliente:cliente.value,estado_inventario:resultado.value,columna:columna.value,buscar:buscar.value,columnas:JSON.stringify(columnasFiltro),novedades:novedades.checked?'1':'0',ordenar,direccion});if(cursores[pagina])q.set('cursor',cursores[pagina]);if(corte)q.set('corte',corte);
   try{const r=await api('/api/centro/consolidado-mysql?'+q);if(n!==seq||!dialog.open)return;
    if(!columna.options.length)opciones(columna,r.columnas);corte=r.corte;
-   estadoCorte.textContent=r.total.toLocaleString('es-EC')+' filas coincidentes · Página '+(pagina+1)+' · Corte UTC: '+(r.corte||'Sin datos');
+   estadoCorte.textContent=r.total.toLocaleString('es-EC')+' filas coincidentes · Página '+(pagina+1)+' · Último cambio de las filas (UTC): '+(r.corte||'Sin datos');
    if(r.resumenSede){
     const t=r.resumenSede;
     lista.append(nodo('p',sede.value+' · '+t.inventarios+' inventarios entregados · Líneas según filtros · '+Number(t.correctas)+' correctas · '+Number(t.faltantes)+' con faltante · '+Number(t.sobrantes)+' con sobrante · '+Number(t.pendientes)+' pendientes'));
