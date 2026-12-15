@@ -832,3 +832,33 @@ test('dashboard conserva la lectura UIO aunque existan más de 64 lecturas poste
  assert.equal(r.trabajos.length,10);
  assert.ok(r.trabajos.every(x=>x.resultado.mensaje==='Lectura'&&!('agenda' in x.resultado)));
 });
+
+test('GYE crea inventario, consulta mapa y ocupación propios sin cambiar el corte UIO',async t=>{
+ const f=await fixtureCentro(pool,t),p={actorId:f.actor},carpeta=randomUUID();
+ const {guardarCorteOcupacion,consultarOcupacion,actualizarOcupacion,consultarOcupacionInventario}=await import('../../src/centro/ocupacion.mjs');
+ const {consultarMapaInventario}=await import('../../src/centro/mapa-inventario.mjs');
+ const {importarCatalogo,previsualizarCatalogo}=await import('../../src/centro/catalogos.mjs');
+ await pool.execute("INSERT INTO ims_cm_carpeta VALUES (?,NULL,'GYE','Prueba GYE')",[carpeta]);
+ const solicitud={...f.solicitud,sede:'GYE',carpetaId:carpeta,evento:{...f.solicitud.evento,sede:'GYE'},filas:[{...f.solicitud.filas[0],posicion:'B2G6-A-29-1'}]};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud});
+ const campos='POSICION_ID POSICION_COD BODEGA CALLE COLUMNA NIVEL PROFUNDIDAD COD_CLIENTE STATUS_OCUPACION TIPO_POS ALMACEN CIUDAD POS_LOCKEADA ORDEN_PICKING ORDEN_LOCATOR LARGO ANCHO ALTO VOLUMEN PESO PICKING ABASTECIBLE BESTFIT BESTFIT_PERMITE_ABAST PCJ_OCUPACION'.split(' ');
+ const fila={...Object.fromEntries(campos.map(k=>[k,'0'])),POSICION_COD:'B2G6-A-29-1',BODEGA:'B2G6',CALLE:'A',COLUMNA:'29',NIVEL:'1',TIPO_POS:'RACK',ALMACEN:'CD_GUAYAQUIL2',CIUDAD:'GUAYAQUIL',STATUS_OCUPACION:'OCUPADA',LARGO:'120',ANCHO:'100',ALTO:'135'};
+ const csv=[campos.join(';'),campos.map(k=>fila[k]).join(';')].join('\n');
+ const s={operacionId:randomUUID(),tipo:'WTW',sede:'GYE',nombre:'gye.csv',archivo:{base64:Buffer.from(csv).toString('base64')}};
+ assert.equal((await previsualizarCatalogo(runtime,p,s)).posicionesWTW,1);
+ const catalogo=await importarCatalogo(runtime,p,s);
+ const mapa=await consultarMapaInventario(runtime,p,{inventario:r.inventarioId});
+ assert.equal(mapa.catalogo.id,catalogo.catalogoId);
+ assert.equal(mapa.posiciones[0].posicion,fila.POSICION_COD);
+ const previo=await consultarOcupacion(runtime,p,'UIO');
+ const clave='c'.repeat(64);
+ await guardarConector(runtime,p,{operacionId:randomUUID(),tipo:'OCUPACION_SQL_GYE',config:{host:'192.0.2.1',usuario:'lectora',password:'SINTETICA'}},clave);
+ await actualizarOcupacion(runtime,p,clave,{sede:'GYE',leer:async cfg=>{assert.equal(cfg.base,'GGTWV400');return [fila,{...fila,COD_CLIENTE:'otro'}];}});
+ const corte=await consultarOcupacionInventario(runtime,p,r.inventarioId);
+ assert.equal(corte.posiciones.length,1);assert.equal(corte.posiciones[0].ocupada,true);
+ assert.deepEqual((await consultarOcupacion(runtime,p,'UIO')).corte,previo.corte);
+ await assert.rejects(guardarCorteOcupacion(runtime,p,[fila],'UIO'));
+ await pool.execute("DELETE FROM ims_cm_acceso WHERE actor_id=? AND sede='GYE'",[f.actor]);
+ await assert.rejects(consultarOcupacion(runtime,p,'GYE'));
+ await assert.rejects(actualizarOcupacion(runtime,p,clave,{sede:'GYE',leer:async()=>[fila]}),e=>e.codigo==='SIN_PERMISO');
+});

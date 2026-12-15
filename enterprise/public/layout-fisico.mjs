@@ -4,6 +4,7 @@ const cmp=new Intl.Collator('es',{numeric:true}).compare;
 const txt=x=>String(x??'').trim().toUpperCase();
 export function identificarEstructura(p){
  const parts=txt(p.posicion).split('-'),nave=txt(p.bodega||parts[0]),literal=txt(p.calle||parts[1]),tipoOriginal=txt(p.tipo||p.descripcion||p.origen?.datos?.TIPO_POS),mz=['MZ','MZJV'].includes(nave),m=mz?/^([12])(.+)$/.exec(literal):null;
+ if(p.sede==='GYE')return {nave,literal,literalBase:literal,piso:1,tipoVisual:tipoOriginal||'SIN_ASIGNAR_TIPO',tipoOriginal,seguridad:nave.endsWith('JV'),columna:txt(p.columna||parts[2]),nivel:txt(p.nivel||parts[3]),gaveta:tipoOriginal==='GAVETA'?txt(p.profundidad||parts.slice(4).join('-')):''};
  const piso=nave==='MZJV'?2:m?Number(m[1]):1,literalSinPiso=m?m[2]:literal;
  let tipo=tipoOriginal;if(mz&&/[A-Z]G$/.test(literalSinPiso))tipo='GAVETA';if(nave==='MZJV')tipo=tipoOriginal||'RACK_LIVIANO';if(nave==='BM'&&/^[ABC][12]$/.test(literal))tipo='ESTANTERIA';
  if(tipo==='PISO'||/^(?:TRAN[S]?[_-]?ING(?:RESO)?|BPA|BPB|PISO)/.test(txt(p.posicion)))tipo='PISO';
