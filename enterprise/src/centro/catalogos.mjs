@@ -1,11 +1,12 @@
 import {randomUUID,createHash} from 'node:crypto';
-import {analizarCatalogo,decodificarCatalogo} from '../../public/catalogos-csv.mjs';
+import {analizarCatalogo,decodificarCatalogo,ciudadesSede} from '../../public/catalogos-csv.mjs';
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
 import {exigir,uuid,texto,hash,normal} from './dominio.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
 
 const tipos=['EAN','WTW'];
+export const CIUDADES_SEDE=ciudadesSede(process.env.IMS_CIUDAD_SEDE);
 function origen(f){
  if(!f.origen)return {};
  const o=f.origen;exigir(['DEPOT_EAN_V1','DEPOT_POS_V1'].includes(o.formato)&&Number.isInteger(o.fila)&&o.fila>=2&&o.datos&&typeof o.datos==='object'&&!Array.isArray(o.datos)&&Object.keys(o.datos).length<=30&&Object.entries(o.datos).every(([k,v])=>/^[A-Z_]+$/.test(k)&&typeof v==='string'&&v.length<=2000));return {origen:{formato:o.formato,fila:o.fila,datos:{...o.datos}}};
@@ -13,7 +14,7 @@ function origen(f){
 function archivoCatalogo(s){
  const a=s.archivo;exigir(tipos.includes(s.tipo)&&a&&typeof a.base64==='string'&&a.base64.length<=22369624&&/^[A-Za-z0-9+/]+={0,2}$/.test(a.base64),'SOLICITUD_INVALIDA','Archivo CSV no válido o mayor que 16 MB.');
  const bytes=Buffer.from(a.base64,'base64');exigir(bytes.length>0&&bytes.length<=16*1024*1024&&bytes.toString('base64')===a.base64);
- let p,codificacion;try{const d=decodificarCatalogo(bytes);codificacion=d.codificacion;p=analizarCatalogo(d.texto,s.tipo);}catch(e){exigir(false,'SOLICITUD_INVALIDA',e.message);}
+ let p,codificacion;try{const d=decodificarCatalogo(bytes);codificacion=d.codificacion;p=analizarCatalogo(d.texto,s.tipo,{ciudades:CIUDADES_SEDE});}catch(e){exigir(false,'SOLICITUD_INVALIDA',e.message);}
  exigir(p.filas.length<=50000,'SOLICITUD_INVALIDA','El archivo supera 50.000 registros.');
  const filas=p.filas.filter(f=>!f.sede||f.sede===s.sede);exigir(filas.length,'SOLICITUD_INVALIDA','El archivo no contiene registros para la sede seleccionada.');
  return {bytes,codificacion,formato:p.formato,sha256:createHash('sha256').update(bytes).digest('hex'),total:p.filas.length,sedes:Object.fromEntries(SEDES.map(sede=>[sede,p.filas.filter(f=>f.sede===sede).length])),filas};

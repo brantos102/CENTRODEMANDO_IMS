@@ -225,6 +225,7 @@ RANGOS = (
     ('IMS_INTERFAZ_INVENTARIO',  _ID),
     ('IMS_PLANTILLA_SEDES',      _SEDES),
     ('IMS_ARCHIVOS_RESERVADOS',  _ID + r'(?:,' + _ID + r')*'),
+    ('IMS_CIUDAD_SEDE',          r'[^,=]+=[A-Z][A-Z0-9_]*(?:,[^,=]+=[A-Z][A-Z0-9_]*)*'),
 )
 FORMAS = {n: re.compile(f) for n, f in RANGOS}
 NOMBRES_RANGO = tuple(n for n, _ in RANGOS)
