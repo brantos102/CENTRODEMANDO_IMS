@@ -23,3 +23,11 @@ test('Retirar solo el intento propio sin confirmar y respetar una confirmación 
  for(const intento of [retirar,retirar,s])assert.equal((await resolverIntento(c,'dos',intento)).estado,'RETIRADA');
  assert.equal(filas.size,2);
 });
+
+import {motivoReversion} from '../src/centro/crear.mjs';
+test('Fallo de creación indica la etapa sin exponer datos internos',()=>{
+ const texto=motivoReversion({cause:{code:'ER_DUP_ENTRY',message:'datos privados'}},'registrar el stock');
+ assert.match(texto,/registrar el stock/);
+ assert.match(texto,/ER_DUP_ENTRY/);
+ assert.doesNotMatch(texto,/privados/);
+});

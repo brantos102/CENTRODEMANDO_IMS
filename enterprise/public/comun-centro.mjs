@@ -50,8 +50,26 @@ export async function mutar(path,body){
 }
 async function confirmar(p){
  if(p.requiereClave)throw Error('Verifica primero la solicitud de cuenta.');
- try{const r=await api(p.path,p.body);await olvidar(p);await prepararRecuperacion();return r;}
- catch(e){if(e.status>=400&&e.status<500){await olvidar(p);await prepararRecuperacion();}throw e;}
+ let r;
+ try{
+  r=await api(p.path,p.body);
+  if(p.path===alta&&!r?.inventarioId)throw Error('Respuesta incompleta.');
+ }catch(e){
+  if(e.status>=400&&e.status<500&&!(p.path===alta&&[408,499].includes(e.status))){
+   await olvidar(p);await prepararRecuperacion();throw e;
+  }
+  if(p.path!==alta)throw e;
+  aviso('Comprobando si IMS creó '+p.body.codigo+'…');
+  const {operacionId,sede}=p.body;
+  try{r=await api('/api/centro/resolver-creacion',{operacionId,sede,accion:'RETIRAR'});}
+  catch{throw Error('IMS no responde. Usa Anular intento al recuperar la conexión. Se conservará cualquier inventario confirmado.');}
+  if(r.estado==='RETIRADA'){
+   await olvidar(p);
+   throw Error('Intento anulado. No se creó el inventario. Revisa el formulario y vuelve a crear.');
+  }
+  if(r.estado!=='CONFIRMADA'||!r.inventarioId)throw Error('No se pudo comprobar el resultado. Usa Anular intento.');
+ }
+ await olvidar(p);await prepararRecuperacion();return r;
 }
 function abrirResultado(r){if(r.inventarioId){if(window.parent!==window&&location.pathname==='/crear'&&new URL(location.href).searchParams.get('integrado')==='1')window.parent.postMessage({tipo:'ims:creado',inventarioId:r.inventarioId,borrador:!!r.borrador},location.origin);else window.location.href=(r.borrador?'/operacion?inventario=':'/ims?inventario=')+r.inventarioId;}else window.location.reload();}
 export async function prepararRecuperacion(){
@@ -116,21 +134,13 @@ export async function prepararRecuperacion(){
      };
      panel.append(form);(actual||nueva).focus();return;
     }
-    if(creacion&&accion!=='REINTENTAR'){
+    if(creacion){
      aviso('Comprobando '+etiqueta+' en IMS…');
      const {operacionId,sede}=p.body;
-     const r=await api('/api/centro/resolver-creacion',{operacionId,sede,accion});
-     if(r.estado==='SIN_CONFIRMAR'){
-      aviso('IMS aún no confirma '+etiqueta+'. Reintentar usa los datos originales. Retirar permite usar el formulario actual.');
-      panel.append(boton('Reintentar solicitud original',()=>actuar('REINTENTAR')),
-       boton('Retirar intento pendiente',()=>{
-        if(window.confirm('¿Retirar la solicitud pendiente de '+etiqueta+'? Se descartarán sus datos originales. Los inventarios creados se conservan.'))return actuar('RETIRAR');
-       }));
-      return;
-     }
-     if(r.estado==='CONFIRMADA'&&r.inventarioId){await olvidar(p);abrirResultado(r);return;}
-     if(r.estado!=='RETIRADA')throw Error('Respuesta de recuperación desconocida.');
-     await olvidar(p);await prepararRecuperacion();aviso('Intento retirado. Revisa el formulario y el stock antes de crear.');return;
+     const r=await api('/api/centro/resolver-creacion',{operacionId,sede,accion:'RETIRAR'});
+     if(r.estado==='CONFIRMADA'&&r.inventarioId){await olvidar(p);await prepararRecuperacion();abrirResultado(r);return;}
+     if(r.estado!=='RETIRADA')throw Error('No se confirmó la anulación. Vuelve a comprobar la conexión.');
+     await olvidar(p);await prepararRecuperacion();aviso('Intento anulado. Puedes crear '+etiqueta+' con el formulario actual.');return;
     }
     aviso('Recuperando solicitud original…');
     const r=await confirmar(p);aviso('Guardado confirmado.');abrirResultado(r);
@@ -138,6 +148,10 @@ export async function prepararRecuperacion(){
    finally{b.disabled=false;}
   }
   b.onclick=()=>actuar('CONSULTAR');
+  if(creacion){
+   panel.append(nodo('p','Si IMS ya creó el inventario, se abrirá. En caso contrario se anulará el intento sin reenviar los datos.'),
+    boton('Anular intento · '+etiqueta,()=>actuar('RETIRAR')));
+  }
  }catch(e){fallo(e);}
 }
 export async function sesion(){
