@@ -253,7 +253,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
  const ejecutar=conexion?(_pool,_p,fn)=>fn(conexion):transaccionOperativa;
  return ejecutar(pool,p,async c=>{
   const pf=await perfilCentro(c,p,true);
-  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);
+  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',[p.actorId,s.operacionId]);
   if(prev){exigir(prev.hash===digest,'OPERACION_REUTILIZADA','Esta operación ya se usó para otros datos.');const r=parse(prev.resultado);
    if(['usuario','clave','usuario-clave'].includes(tipo)&&s.contrasena){const [[u]]=await c.execute('SELECT password_hash FROM ims_auth_usuario WHERE actor_id=?',[tipo==='clave'?p.actorId:r.actorId]);exigir(u&&await verificarPassword(s.contrasena,u.password_hash),'OPERACION_REUTILIZADA','La operación fue confirmada con otra contraseña.');}
    return {...r,repetida:true};
@@ -404,3 +404,28 @@ export async function accesoWmsNuevo(c,id){
 }
 
 export async function previsualizarCodigos(pool,p,s){return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes(s.sede),'SIN_PERMISO','La programación corresponde al administrador de la sede.');const cliente=texto(s.cliente,255,true),[actuales]=await c.execute('SELECT id,sku,abc,meses FROM ims_cm_codigo WHERE sede=? AND cliente=? ORDER BY sku',[s.sede,cliente]),plan=planificarCodigos({...s,cliente},actuales);return {firma:plan.firma,resumen:plan.resumen,muestra:plan.propuestas.slice(0,30)};});}
+
+// El bloqueo de perfil coincide con mutarCentro. Si se retira una solicitud,
+// el mismo UUID queda reservado y una petición tardía no puede aplicarla.
+export async function resolverCuenta(pool,p,s){
+ uuid(s.operacionId);
+ exigir(['usuario','clave','usuario-clave'].includes(s.tipo)&&['CONSULTAR','RETIRAR'].includes(s.accion));
+ return transaccionOperativa(pool,p,async c=>{
+  await perfilCentro(c,p,true);
+  return estadoSolicitudCuenta(c,p.actorId,s);
+ });
+}
+export async function estadoSolicitudCuenta(c,actor,s){
+ const clave=[actor,s.operacionId];
+ const [[prev]]=await c.execute('SELECT tipo FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',clave);
+ if(prev){
+  if(prev.tipo==='retirar-'+s.tipo)return {estado:'RETIRADA'};
+  exigir(prev.tipo===s.tipo,'OPERACION_REUTILIZADA','El guardado corresponde a otra operación.');
+  return {estado:'CONFIRMADA'};
+ }
+ if(s.accion==='CONSULTAR')return {estado:'SIN_CONFIRMAR'};
+ exigir(s.accion==='RETIRAR');
+ const r={estado:'RETIRADA'};
+ await c.execute("INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,'null','null')",[...clave,'retirar-'+s.tipo,hash({retirada:s.operacionId}),JSON.stringify(r)]);
+ return r;
+}

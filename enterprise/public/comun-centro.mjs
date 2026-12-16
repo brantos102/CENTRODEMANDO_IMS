@@ -49,7 +49,7 @@ export async function mutar(path,body){
  try{await conservar(resguardo);return await confirmar(p);}catch(e){await prepararRecuperacion();throw e;}
 }
 async function confirmar(p){
- if(p.requiereClave){const cambio=p.path.endsWith('/clave'),clave=$(cambio?'clave-nueva':'nuevo-password')?.value;if(!clave)throw Error('Escribe nuevamente la contraseña en su formulario y luego recupera el guardado.');p={...p,body:{...p.body,contrasena:clave,...(cambio?{actual:$('clave-actual').value}:{})}};}
+ if(p.requiereClave)throw Error('Verifica primero la solicitud de cuenta.');
  try{const r=await api(p.path,p.body);await olvidar(p);await prepararRecuperacion();return r;}
  catch(e){if(e.status>=400&&e.status<500){await olvidar(p);await prepararRecuperacion();}throw e;}
 }
@@ -65,14 +65,56 @@ export async function prepararRecuperacion(){
   document.dispatchEvent(new Event('ims:pendiente'));
   b.hidden=!p;b.disabled=false;
   if(!p)return;
-  b.textContent=creacion?'Recuperar guardado · '+etiqueta:'Recuperar guardado';
-  async function actuar(accion){
+  b.textContent=p.requiereClave?'Recuperar guardado · '+(p.path.endsWith('/clave')?'Mi contraseña':'Cuenta de usuario'):creacion?'Recuperar guardado · '+etiqueta:'Recuperar guardado';
+  async function actuar(accion,credenciales){
    if(b.disabled)return;
    b.disabled=true;panel.replaceChildren();
    try{
     const actual=await pendiente();
     if(actual?.body.operacionId!==p.body.operacionId||actual.actor!==p.actor){
      await prepararRecuperacion();aviso('El guardado cambió en otra pestaña. Revisa el inventario antes de continuar.',true);return;
+    }
+    if(p.requiereClave){
+     const tipo=p.path.split('/').pop(),propia=tipo==='clave';
+     const nombre=propia?'Cambio de tu contraseña':tipo==='usuario'?'Creación de cuenta':'Restablecimiento de contraseña';
+     if(!['clave','usuario','usuario-clave'].includes(tipo)||p.path!=='/api/centro/'+tipo)throw Error('Solicitud de cuenta desconocida.');
+     const descripcion=[nombre,p.body.nombre,p.body.correo,p.body.rol,p.body.sedes?.join(', '),p.body.actorId].filter(Boolean).join(' · ');
+     if(accion==='COMPLETAR'){
+      aviso('Guardando '+descripcion+'…');
+      await confirmar({...p,requiereClave:false,body:{...p.body,...credenciales}});
+      aviso(descripcion+' · Guardado confirmado.');return;
+     }
+     aviso('Verificando '+descripcion+'…');
+     const r=await api('/api/centro/resolver-cuenta',{tipo,operacionId:p.body.operacionId,accion});
+     if(['CONFIRMADA','RETIRADA'].includes(r.estado)){
+      await olvidar(p);await prepararRecuperacion();
+      aviso(descripcion+(r.estado==='CONFIRMADA'?' · IMS confirmó esta operación. No se volvió a enviar.':' · Intento retirado. No se modificaron cuentas ni contraseñas.'));
+      return;
+     }
+     if(r.estado!=='SIN_CONFIRMAR')throw Error('No se confirmó el estado del guardado.');
+     aviso('Solicitud pendiente. Revisa los datos antes de continuar.');
+     const form=nodo('form',undefined,'panel');
+     form.append(nodo('strong',descripcion),nodo('p','IMS no conserva contraseñas. Completa esta solicitud o retira el intento si ya no lo necesitas.'));
+     function campo(t,actual=false){
+      const l=nodo('label',t),i=nodo('input');
+      i.type='password';i.required=true;i.autocomplete=actual?'current-password':'new-password';
+      if(!actual)i.minLength=12;
+      l.append(i);form.append(l);return i;
+     }
+     const actual=propia?campo('Tu contraseña actual de IMS',true):null;
+     const nueva=campo(propia?'Nueva contraseña de IMS · mínimo 12 caracteres':'Contraseña temporal para esta cuenta · mínimo 12 caracteres'),repetir=campo('Repite la contraseña');
+     const guardar=nodo('button','Completar solicitud','principal');guardar.type='submit';
+     form.append(guardar,boton('Retirar intento pendiente',()=>{
+      if(confirm('¿Retirar este intento? '+descripcion+'. Se conservan las cuentas y los cambios ya confirmados.'))return actuar('RETIRAR');
+     }));
+     repetir.oninput=nueva.oninput=()=>repetir.setCustomValidity('');
+     form.onsubmit=ev=>{
+      ev.preventDefault();
+      if(nueva.value!==repetir.value){repetir.setCustomValidity('Las contraseñas no coinciden.');repetir.reportValidity();return;}
+      const valores={contrasena:nueva.value,...(actual?{actual:actual.value}:{})};
+      form.reset();void actuar('COMPLETAR',valores);
+     };
+     panel.append(form);(actual||nueva).focus();return;
     }
     if(creacion&&accion!=='REINTENTAR'){
      aviso('Comprobando '+etiqueta+' en IMS…');

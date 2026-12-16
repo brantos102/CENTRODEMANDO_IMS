@@ -3,7 +3,7 @@ import {uuidEstable} from '../migracion/modelo.mjs';
 
 export const lector=rol=>['COORDINADOR','AUDITOR'].includes(rol);
 export function rutaLectura(metodo,ruta){
- return metodo==='GET'&&['perfil','consulta-clientes'].includes(ruta)||metodo==='POST'&&ruta==='clave';
+ return metodo==='GET'&&['perfil','consulta-clientes'].includes(ruta)||metodo==='POST'&&['clave','resolver-cuenta'].includes(ruta);
 }
 
 // Un registro por modificación dentro de la transacción de perfil. La ausencia de

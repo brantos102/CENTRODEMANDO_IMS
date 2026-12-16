@@ -23,7 +23,7 @@ import {consultarMapaInventario} from '../centro/mapa-inventario.mjs';
 import {iniciarGoogleOAuth,completarGoogleOAuth,callbackGoogle,consultarDiagnosticoGoogle} from '../centro/google-oauth.mjs';
 import {consultarCatalogos,importarCatalogo,resolverEAN,previsualizarCatalogo,originalCatalogo} from '../centro/catalogos.mjs';
 import {createServer} from 'node:http';
-import {consultarCentro,mutarCentro,previsualizarCodigos} from '../centro/servicio.mjs';
+import {consultarCentro,mutarCentro,previsualizarCodigos,resolverCuenta} from '../centro/servicio.mjs';
 import {crearDesdeCentro,resolverCreacion} from '../centro/crear.mjs';
 import {solicitarTrabajo,consultarTrabajo,descargarTrabajo} from '../centro/trabajos.mjs';
 import {consultarConectores,guardarConector} from '../centro/conectores.mjs';
@@ -180,7 +180,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           throw new ErrorAuth('SIN_PERMISO','Administración global reservada a ambas sedes.',403);
         if(lector(perfil.perfil.rol)&&!rutaLectura(req.method,ruta))throw new ErrorAuth('SIN_PERMISO','Consulta limitada a clientes asignados.',403);
         if(req.method==='POST'&&!permiteEscritura(perfil.perfil.rol,url.pathname))throw new ErrorAuth('SIN_PERMISO','Tu perfil no permite esta operación.',403);
-        if(perfil.perfil.cambiar_clave&&!['perfil','clave'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
+        if(perfil.perfil.cambiar_clave&&!['perfil','clave','resolver-cuenta'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
         if(req.method==='GET'&&ruta==='consulta-clientes')return json(res,200,await consultarCentro(pool,principal,ruta,opciones(url,['cliente','inventario','cursor','buscar'])));
         if(req.method==='POST'&&ruta==='drive/carpetas')return json(res,200,await crearCarpetaDrive(pool,principal,claveCentro,await leerJson(req),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
@@ -246,6 +246,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='GET'&&['avisos','trazabilidad-inventario','consolidado-mysql','conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
           const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja','columna','cursor','corte','estado_inventario','origen','columnas','novedades','ordenar','direccion','historico']);return json(res,200,await consultarCentro(pool,principal,ruta,q));
         }
+        if(req.method==='POST'&&ruta==='resolver-cuenta')return json(res,200,await resolverCuenta(pool,principal,await leerJson(req,2048)));
         if(req.method==='POST'&&ruta==='resolver-creacion')return json(res,200,await resolverCreacion(pool,principal,await leerJson(req,4096)));
         if(req.method==='POST'&&ruta==='inventarios'){
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);

@@ -16,7 +16,7 @@ export function puedeCrearRol(rol,nuevo){
 }
 export function permiteEscritura(rol,ruta){
  if(rol==='ADMIN')return true;
- if(['/api/centro/perfil','/api/centro/clave','/api/centro/presencia','/api/operacion/serie/consultar'].includes(ruta))return true;
+ if(['/api/centro/perfil','/api/centro/clave','/api/centro/resolver-cuenta','/api/centro/presencia','/api/operacion/serie/consultar'].includes(ruta))return true;
  if(rol==='LIDER')return !['/api/operacion/usuario','/api/centro/usuario-rol','/api/centro/usuario-estado','/api/centro/usuario-clave'].includes(ruta);
  return rol==='OPERARIO'&&['/api/conteos','/api/conteos/grupo','/api/operacion/nota','/api/operacion/serie','/api/operacion/hallazgo',
   '/api/centro/accion','/api/centro/evidencias','/api/centro/solicitud','/api/centro/tomar','/api/centro/avisar-equipo'].includes(ruta);
