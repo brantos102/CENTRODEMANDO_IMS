@@ -9,7 +9,14 @@ for(const [id,lista] of [['op-motivo',MOTIVOS],['op-justificacion',JUSTIFICACION
 const filtrosAnalisis=new Map();
 let consultaSerie=null,cursorHistorial=null,historialScope='';
 function outbox(){return 'ims_operacion_pendiente_v1_'+state.sesion.usuario.actorId;}
-function aviso(s,error=false){$('op-aviso').textContent=s;$('op-aviso').className=error?'error':'nota';}
+function aviso(s,error=false){
+ const modal=$('op-estado')?.closest('dialog[open]');
+ if(modal){
+  const m=modal.querySelector('[role=alert]')||document.createElement('p');
+  m.setAttribute('role','alert');m.className=error?'error':'nota';m.textContent=s;
+  $('op-estado').after(m);m.scrollIntoView({block:'nearest'});
+ }
+ $('op-aviso').textContent=s;$('op-aviso').className=error?'error':'nota';}
 async function api(url,body){
  const response=await fetch(url,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000),
   headers:body?{'Content-Type':'application/json','X-IMS-CSRF':state.sesion.csrf}:{},body:body?JSON.stringify(body):undefined});

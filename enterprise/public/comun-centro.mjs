@@ -107,3 +107,18 @@ export function instalarLogin(iniciar){
  $('salir')?.addEventListener('click',async()=>{try{await api('/api/sesion/cerrar',{});window.location.href='/centro';}catch(e){fallo(e);}});
 }
 export function tabla(contenedor,cabeceras,rows){const table=nodo('table'),h=nodo('tr');for(const x of cabeceras)h.append(nodo('th',x));const thead=nodo('thead');thead.append(h);const b=nodo('tbody');for(const r of rows){const tr=nodo('tr');for(const c of r){const td=nodo('td');td.append(c instanceof Node?c:document.createTextNode(String(c??'')));tr.append(td);}b.append(tr);}table.append(thead,b);contenedor.replaceChildren(table);}
+
+// El servidor bloquea el evento y compara su versión. Repetir la misma
+// decisión recupera la respuesta auditada, incluso después de recargar.
+export async function decidirEvento(e,accion,extras={}){
+ if(!['finalizar','eliminar'].includes(accion))throw Error('Acción desconocida.');
+ const body={eventoId:e.id,version:e.version,accion,...extras};
+ const datos=new TextEncoder().encode(JSON.stringify([estado.sesion.usuario.actorId,body]));
+ const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',datos)).slice(0,16);
+ bytes[6]=(bytes[6]&15)|128;bytes[8]=(bytes[8]&63)|128;
+ const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ const operacionId=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+ const r=await api('/api/centro/accion',{...body,operacionId});
+ if(r.eventoId!==e.id||r.accion!==accion||String(r.version)!==String(BigInt(e.version)+1n))throw Error('Respuesta sin confirmar. Actualiza la agenda antes de continuar.');
+ return r;
+}
