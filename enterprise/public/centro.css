@@ -122,3 +122,7 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
  #dialog-conteo>.barra strong{display:none}
  #dialog-conteo>.barra :is(button,a){min-height:44px;display:inline-flex;align-items:center;padding:6px 12px}
 }
+
+.evento-baja{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #ccd7e6;margin-top:12px;padding-top:12px}
+.evento-baja button{color:#a11b2d;background:#fff6f6;border:1px solid #dc9da7;min-height:44px}
+.evento-baja button:hover{background:#ffe6e8}
