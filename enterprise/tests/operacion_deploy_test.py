@@ -241,3 +241,32 @@ class AccesoInteractivo(unittest.TestCase):
   with patch('sys.stdin.isatty',return_value=False),patch('getpass.getpass') as leer:
    with self.assertRaises(Exception):lector_interactivo(usuario)
    leer.assert_not_called()
+
+class AmpliarDeployTests(unittest.TestCase):
+ def test_instalacion_interrumpida_conserva_guardia_y_reanuda(self):
+  import re
+  repo=Path(__file__).resolve().parents[2]
+  triggers={}
+  corte=False
+  def admin(sql):
+   if 'information_schema.TRIGGERS' in sql:
+    nombre=re.search("TRIGGER_NAME='([^']+)'",sql)[1]
+    return [triggers[nombre]] if nombre in triggers else []
+   if 'CREATE TRIGGER' in sql:
+    m=re.search(r'CREATE TRIGGER (\w+) (BEFORE) (INSERT|UPDATE|DELETE) ON (\w+) FOR EACH ROW\s+(BEGIN.*END)\$\$',sql,re.S)
+    self.assertIsNotNone(m)
+    if corte and m[1]=='ims_nat_guard_linea_insert':raise RuntimeError('Interrupción')
+    self.assertNotIn(m[1],triggers)
+    triggers[m[1]]=[m[2],m[3],m[4],m[5].encode().hex()]
+   elif 'DROP TRIGGER' in sql:
+    nombre=re.search(r'DROP TRIGGER (\w+)',sql)[1]
+    self.assertIn(nombre[:-9] if nombre.endswith('_temporal') else nombre+'_temporal',triggers)
+    del triggers[nombre]
+   return []
+  op.triggers(repo,admin,series=True)
+  corte=True
+  with self.assertRaises(RuntimeError):op.triggers(repo,admin,series=True,centro=True)
+  self.assertIn('ims_nat_guard_linea_insert_temporal',triggers)
+  corte=False
+  for _ in range(2):op.triggers(repo,admin,series=True,centro=True)
+  self.assertEqual(len(triggers),13)

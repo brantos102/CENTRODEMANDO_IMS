@@ -1,3 +1,4 @@
+import {insertarFilas} from './lineas-legado.mjs';
 import {evidenciaEntrega} from '../centro/dominio.mjs';
 import {MOTIVOS,JUSTIFICACIONES,categoriaAjuste} from '../../public/catalogo-ajustes.mjs';
 import {encolarCambioCalendario} from '../centro/agenda-automatica.mjs';
@@ -79,6 +80,7 @@ const CAMPOS={
  nota:['inventarioId','clienteId','lineaId','versionLinea','observacion','nuevaPosicion'],
  reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo','desdeEtapa'],
  crear:['sede','codigo','clientes','fechaInicio','fechaProgramada','responsable'],
+ ampliar:['inventarioId','versionEsperada','motivo','consultaId','indices','filas','unidades'],
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
  estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
@@ -91,7 +93,7 @@ const CAMPOS={
 /** Todas las mutaciones se limitan a inventarios creados aquí, nunca al histórico migrado.
  * operacionId se conserva al reintentar, incluso si se pierde la respuesta de COMMIT.
  */
-export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conexion,legadoCentro=false,claveCentro}){
+export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obtenerVista,conexion,legadoCentro=false,claveCentro}){
  exigir(Object.hasOwn(CAMPOS,tipo));campos(s,['operacionId',...CAMPOS[tipo]]);uuid(s.operacionId);
  const digest=hash({tipo,...s,...(tipo==='usuario'?{contrasena:undefined}:{})});
 
@@ -106,6 +108,11 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
   if(['crear','usuario'].includes(tipo))await ambito(c,p,s.sede,tipo==='usuario');
   else n=await acceso(c,p,s.inventarioId,['serie','hallazgo','nota'].includes(tipo)?null:SUPER,!['serie','hallazgo','nota'].includes(tipo),true);
   if(['serie','hallazgo','nota'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
+  if(tipo==='ampliar'){
+   exigir(legadoCentro&&p.centroHabilitado&&(await politicaConteo(c,p,n)).puedeAjustar,'SIN_PERMISO','Requiere líder o administrador asignado.');
+   const [[accesoSede]]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,n.sede]);
+   exigir(accesoSede,'SIN_PERMISO','No tienes acceso a esta sede.');
+  }
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
@@ -169,6 +176,25 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
      [id,n.id,f.numero,f.depot,'',f.abc,f.despacho,f.partida,f.categoria,f.estadoMercancia]);
    }
    result={inventarioId:n.id,lineas:ids,version:await nuevaVersion(c,n)};
+  }else if(tipo==='ampliar'){
+   exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','Reabre el inventario en proceso antes de ampliar.');
+   exigir(texto(s.motivo,500,true).trim().length>=10,'SOLICITUD_INVALIDA','Justifica la ampliación con al menos 10 caracteres.');
+   let vista;
+   if(s.consultaId){
+    try{vista=obtenerVista(p.actorId,uuid(s.consultaId));}
+    catch{exigir(false,'SOLICITUD_INVALIDA','La extracción ya no está disponible. Consulta el stock otra vez.');}
+   }
+   const [actuales]=await c.execute(`SELECT l.cliente_id clienteId,l.sku,x.numero,x.despacho,x.partida,x.categoria,x.estado_mercancia estadoMercancia,d.posicion,d.serie,d.lote,d.unidad
+    FROM ims_nat_linea x JOIN ims_op_linea l ON l.id=x.linea_id JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE x.inventario_id=? FOR SHARE`,[n.id]);
+   const filas=prepararAmpliacion(n,s,vista,actuales);
+   const ids=filas.map(()=>randomUUID());
+   result={inventarioId:n.id,lineas:ids,motivo:s.motivo.trim(),consultaId:s.consultaId??null,unidades:s.unidades,version:await nuevaVersion(c,n)};
+   // El evento y sus UUID se insertan antes de las filas en la misma transacción.
+   persistir=async()=>{
+    await insertarFilas(c,'ims_op_linea',['id','inventario_id','cliente_id','sku','observacion'],filas.map((f,i)=>[ids[i],n.id,f.clienteId,f.sku,'']));
+    await insertarFilas(c,'ims_op_detalle_linea',['linea_id','posicion','descripcion','serie','lote','unidad'],filas.map((f,i)=>[ids[i],f.posicion,f.descripcion,f.serie,f.lote,f.unidad]));
+    await insertarFilas(c,'ims_nat_linea',['linea_id','inventario_id','numero','depot','justificacion','abc','despacho','partida','categoria','estado_mercancia'],filas.map((f,i)=>[ids[i],n.id,f.numero,f.depot,'',f.abc,f.despacho,f.partida,f.categoria,f.estadoMercancia]));
+   };
   }else if(tipo==='activar'){
    exigir(n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','El stock ya fue activado.');
    const [[pendientes]]=await c.execute('SELECT COUNT(*) n FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=? AND NOT EXISTS(SELECT 1 FROM ims_op_linea l WHERE l.inventario_id=ic.inventario_id AND l.cliente_id=ic.cliente_id)',[n.id]);
@@ -345,3 +371,30 @@ export async function historialCapturas(pool,p,id,{clienteId,cursor='',tipo='ser
 }
 
 export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
+
+export function prepararAmpliacion(n,s,vista,actuales){
+ let datos=s.filas;
+ if(s.consultaId){
+  exigir(!datos&&vista?.sede===n.sede&&vista.seleccion.modo==='SKU'&&vista.seleccion.skus.length>0,'SIN_PERMISO','Revisa la sede y los SKU consultados.');
+  exigir(Array.isArray(s.indices)&&s.indices.length<=500);
+  datos=s.indices.map(i=>{
+   exigir(Number.isInteger(i)&&i>=0&&i<vista.filas.length);
+   const r=vista.filas[i],clientes=n.perfiles.filter(p=>r.clienteId?p.cliente_id===r.clienteId:p.nombre.trim().toUpperCase()===r.clienteNombre.trim().toUpperCase());
+   exigir(clientes.length===1,'SIN_PERMISO','El cliente no pertenece al inventario.');
+   return {clienteId:clientes[0].cliente_id,...Object.fromEntries(['sku','descripcion','posicion','serie','lote','unidad','depot','abc','despacho','partida','categoria','estadoMercancia'].map(k=>[k,r[k]??'']))};
+  });
+ }
+ exigir(Array.isArray(datos)&&datos.length>0&&datos.length<=500);
+ const clave=f=>JSON.stringify((f.serie?.trim()?['clienteId','serie']:['clienteId','sku','posicion','lote','unidad','partida','despacho','categoria','estadoMercancia']).map(k=>String(f[k]??'').trim().toUpperCase()));
+ const vistos=new Set(actuales.map(clave));
+ let numero=actuales.reduce((m,r)=>Math.max(m,Number(r.numero)),0),total=0n;
+ const filas=datos.map(d=>{
+  const f=filaStock({...d,numero:++numero});
+  exigir(n.perfiles.some(p=>p.cliente_id===f.clienteId),'SIN_PERMISO','Cliente fuera del inventario.');
+  exigir(f.sku.trim()&&decimal(f.depot)>0n,'SOLICITUD_INVALIDA','Revisa el SKU y la cantidad positiva.');
+  exigir(!vistos.has(clave(f)),'SOLICITUD_INVALIDA','Existencia ya incluida o repetida en la selección: '+f.sku+' · '+f.posicion+'. No se agregó ninguna línea.');
+  vistos.add(clave(f));total+=decimal(f.depot);return f;
+ });
+ exigir(textoDecimal(total)===s.unidades,'SOLICITUD_INVALIDA','El total cambió. Revisa el stock.');
+ return filas;
+}

@@ -14,7 +14,22 @@
 <label for="op-programada">Fecha programada</label><input id="op-programada" type="date"><label for="op-responsable">Responsable</label><input id="op-responsable" maxlength="255">
 <button class="primario" type="submit">Crear borrador</button></form></details>
 <section class="tarjeta"><label for="op-inventario">Selecciona el inventario que deseas gestionar</label><select id="op-inventario"><option value="">Selecciona un inventario</option></select><button id="op-actualizar" class="secundario">Actualizar</button><p id="op-detalle"></p><div class="wms-acciones"><a id="op-ir-conteo" class="boton principal" href="/inventarios">Contar productos</a><a class="boton" href="#series">Series y hallazgos</a><a class="boton" href="#analisis">Análisis y exactitud</a></div>
-<div id="op-supervision" hidden><form id="op-cargar"><h2>Cargar líneas del borrador</h2><p>La carga conserva cada fila, incluso SKU repetidos. El stock queda fijo al activar. Para varios clientes usa cliente_id en cada fila.</p>
+<div id="op-supervision" hidden><details id="ampliacion" hidden><summary>Agregar códigos al inventario</summary>
+<p id="amp-cerrado">Para ampliar, cambia el estado a En proceso y justifica la reapertura cuando corresponda.</p>
+<form id="amp-form">
+<p>Se agregarán líneas pendientes de conteo en IMS. Las capturas actuales se conservan. Esta acción no agrega filas a una planilla de Google ya creada.</p>
+<label>Cliente<select id="amp-cliente"></select></label>
+<label>Origen<select id="amp-origen"><option value="erp">Stock ITSANET</option><option value="manual">Ingreso manual</option></select></label>
+<label>SKU separados por espacios o saltos de línea<textarea id="amp-sku" required></textarea></label>
+<fieldset hidden id="amp-manual"><legend>Una existencia manual por vez</legend>
+<label>Cantidad teórica<input id="amp-cantidad" inputmode="decimal"></label>
+<label>Posición<input id="amp-posicion"></label><label>Lote<input id="amp-lote"></label><label>Serie<input id="amp-serie"></label>
+<label>Descripción<input id="amp-descripcion"></label></fieldset>
+<button type="button" id="amp-leer">Consultar y revisar</button>
+<p role="status" id="amp-info"></p><div id="amp-filas"></div>
+<label>Motivo de la ampliación<input id="amp-motivo" required minlength="10" maxlength="500"></label>
+<button hidden id="amp-confirmar">Agregar al mismo inventario</button>
+</form></details><form id="op-cargar"><h2>Cargar líneas del borrador</h2><p>La carga conserva cada fila, incluso SKU repetidos. El stock queda fijo al activar. Para varios clientes usa cliente_id en cada fila.</p>
 <a href="/plantilla-stock.csv" download>Descargar plantilla CSV</a><label for="op-csv">CSV de stock</label><input id="op-csv" type="file" accept=".csv,text/csv" required>
 <label for="op-cliente-csv">Cliente si el CSV no incluye cliente_id</label><select id="op-cliente-csv"></select>
 <label for="op-formato">Formato explícito de cantidades del CSV</label><select id="op-formato"><option value="punto_decimal">Punto decimal · 1234.50</option><option value="coma_decimal">Coma decimal · 1234,50</option><option value="coma_miles">Coma de miles · 1,234.50</option></select>

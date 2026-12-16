@@ -1,8 +1,9 @@
 import {abrirTrazabilidad} from './tablas.mjs';
 import {MOTIVOS,JUSTIFICACIONES,categoriaAjuste} from './catalogo-ajustes.mjs';
 import {iniciarCamara} from './camara.mjs';
-import {prepararCsv,sumaStock} from './stock-csv.mjs';
+import {prepararCsv,sumaStock,cantidadCsv} from './stock-csv.mjs';
 import {formatearCantidad} from './cantidades.mjs';
+let revisionAmpliacion;
 const $=id=>document.getElementById(id),state={sesion:null,contexto:null,inv:null,cursor:null,ocupado:false,epoch:0};
 for(const [id,lista] of [['op-motivo',MOTIVOS],['op-justificacion',JUSTIFICACIONES]])$(id).replaceChildren(new Option('Selecciona una opción',''),...lista.map(x=>new Option(x,x)));
 const filtrosAnalisis=new Map();
@@ -29,7 +30,7 @@ async function mutar(tipo,body){
  // La contraseña de una cuenta nueva no se escribe en el almacenamiento del navegador.
  const resguardo=tipo==='usuario'?{...p,body:{...p.body,contrasena:undefined},requiereClave:true}:p;
  sessionStorage.setItem(outbox(),JSON.stringify(resguardo));
- try{return await ejecutar(p);}catch(e){if(e.status===400||e.status===409)sessionStorage.removeItem(outbox());throw e;}finally{controles();}
+ try{return await ejecutar(p);}catch(e){if(e.status===400||e.status===409||tipo==='ampliar'&&e.status===403)sessionStorage.removeItem(outbox());throw e;}finally{controles();}
 }
 async function contexto(seleccion=$('op-inventario').value,vigente=()=>true){
  const data=await api('/api/operacion');if(!vigente())return;if(!Array.isArray(data.ambitos)||!Array.isArray(data.inventarios)||!Array.isArray(data.clientes))throw Error('Contexto incompleto.');
@@ -68,6 +69,7 @@ async function detalle(mas=false,conservarAnalisis=false){if(ajusteDialog.open)a
  $('op-estado').hidden=n.estado==='CERRADO_SIN_CONSOLIDAR'&&!n.puedeCerrarSinConsolidar;for(const o of $('op-destino').options)o.hidden=o.value==='CERRADO_SIN_CONSOLIDAR'&&!n.puedeCerrarSinConsolidar;sincronizarCierre();
  $('op-detalle').textContent=n.codigo+' · '+n.estado+' · versión '+n.version+(n.borrador?' · Stock por activar':'');
  const clientes=n.perfiles.map(p=>{const c=state.contexto.clientes.find(c=>c.id===p.cliente_id);return new Option(c?.nombre||p.cliente_id,p.cliente_id);});
+ configurarAmpliacion(n,clientes,mas);
  $('op-cliente-csv').replaceChildren(...clientes.map(o=>o.cloneNode(true)));$('op-cli-permiso').replaceChildren(...clientes);
  if(!mas){$('op-lineas').replaceChildren();if(!conservarAnalisis)$('op-kpis').replaceChildren();$('op-ajustar').reset();$('op-ajuste-contexto').textContent='Selecciona Revisar ajuste en la línea que deseas corregir.';}
  for(const l of r.lineas){const tr=document.createElement('tr');
@@ -295,7 +297,7 @@ export async function abrirPanelIMS(id,tipo,{posicion=''}={}){
  if(tipo==='series'){$('op-historial-tipo').value='series';$('op-historial').click();}
 }
 
-export function cerrarSesionIMS(){for(const d of document.querySelectorAll('.ajuste-dialog[open]'))d.close();$('op-ajustar')?.reset();secuenciaIMS++;cerrarCamara();state.epoch++;state.inv=null;state.contexto=null;state.sesion=null;for(const id of ['op-lineas','op-kpis','op-historial-filas','op-inventario','op-serie-linea','op-cuenta','legado-filas','legado-hoja'])$(id)?.replaceChildren();for(const el of document.querySelectorAll('#ims-panel-operacion input,#ims-panel-operacion textarea'))if(el.type!=='checkbox'&&el.type!=='button')el.value='';}
+export function cerrarSesionIMS(){borrarRevision();$('amp-form').reset();$('ampliacion').hidden=true;delete $('amp-form').dataset.inv;for(const d of document.querySelectorAll('.ajuste-dialog[open]'))d.close();$('op-ajustar')?.reset();secuenciaIMS++;cerrarCamara();state.epoch++;state.inv=null;state.contexto=null;state.sesion=null;for(const id of ['op-lineas','op-kpis','op-historial-filas','op-inventario','op-serie-linea','op-cuenta','legado-filas','legado-hoja'])$(id)?.replaceChildren();for(const el of document.querySelectorAll('#ims-panel-operacion input,#ims-panel-operacion textarea'))if(el.type!=='checkbox'&&el.type!=='button')el.value='';}
 
 function abrirSelectorAjustes(id,buscar=''){const crear=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=String(t);return e;};const dlg=crear('dialog'),q=crear('input'),lista=crear('div'),cerrar=crear('button','Cerrar');dlg.className='ajuste-dialog';dlg.setAttribute('aria-label','Seleccionar código para ajuste');q.type='search';q.value=buscar;q.placeholder='SKU, posición o descripción';q.setAttribute('aria-label','Buscar código para ajuste');lista.className='ajuste-selector';cerrar.type='button';cerrar.onclick=()=>dlg.close();let secuencia=0,timer,cursor='',consulta='';const mas=crear('button','Cargar más coincidencias');mas.type='button';mas.hidden=true;const pintar=async(ampliar=false)=>{const seq=++secuencia;consulta=q.value.trim();if(!ampliar){cursor='';lista.replaceChildren(crear('p','Buscando…'));}try{const datos=await api('/api/operacion/inventarios/'+id+'?'+new URLSearchParams({q:consulta,cursor}));if(seq!==secuencia||!dlg.open)return;if(!ampliar)lista.replaceChildren();cursor=datos.siguiente||'';mas.hidden=!cursor;for(const f of datos.lineas){const n=[f.conteo_1,f.conteo_2,f.conteo_final].filter(v=>v!=null).length,b=crear('button',f.sku+' · '+f.posicion+' · '+f.resultado+' · '+n+'/3 conteos');b.type='button';b.disabled=n<3;b.onclick=()=>{dlg.close();if(location.pathname==='/ims')document.dispatchEvent(new CustomEvent('ims:abrir-ajuste',{detail:{inventarioId:id,linea:f}}));else seleccionarAjuste(f);};lista.append(b);}if(!lista.children.length)lista.append(crear('p','No hay coincidencias.'));}catch(e){if(seq===secuencia)lista.replaceChildren(crear('p',e.message));}};q.maxLength=120;q.oninput=()=>{clearTimeout(timer);secuencia++;timer=setTimeout(()=>void pintar(),250);};mas.onclick=()=>void pintar(true);dlg.append(crear('h2','Seleccionar línea'),q,lista,mas,crear('p','Busca en todo el inventario autorizado. Solo las líneas con C1, C2 y C3 permiten ajustes.'),cerrar);document.body.append(dlg);dlg.onclose=()=>{secuencia++;clearTimeout(timer);dlg.remove();};dlg.showModal();void pintar();q.focus();}
 
@@ -311,3 +313,82 @@ function detalleLinea(f){
 }
 
 const trazabilidadBoton=document.createElement('button');trazabilidadBoton.type='button';trazabilidadBoton.textContent='Revisar trazabilidad';trazabilidadBoton.onclick=()=>{if(state.inv)abrirTrazabilidad({inventario:state.inv.id,api});else aviso('Selecciona un inventario.');};$('op-actualizar').after(trazabilidadBoton);
+
+function borrarRevision(){
+ revisionAmpliacion=null;
+ $('amp-filas').replaceChildren();$('amp-info').textContent='';$('amp-confirmar').hidden=true;
+}
+function configurarAmpliacion(n,clientes,mas){
+ $('ampliacion').hidden=n.borrador||!n.puedeAjustar||n.estado==='CANCELADO';
+ $('amp-cerrado').hidden=n.estado==='EN_PROCESO';$('amp-form').hidden=n.estado!=='EN_PROCESO';
+ if(mas)return;
+ if($('amp-form').dataset.inv!==n.id){
+  $('amp-form').reset();$('amp-form').dataset.inv=n.id;
+  $('amp-manual').hidden=true;$('ampliacion').open=false;
+ }
+ const anterior=$('amp-cliente').value;
+ $('amp-cliente').replaceChildren(...clientes.map(o=>o.cloneNode(true)));
+ if(clientes.some(o=>o.value===anterior))$('amp-cliente').value=anterior;
+ borrarRevision();
+}
+$('amp-form').oninput=e=>{
+ if(e.target.id==='amp-motivo'||$('amp-filas').contains(e.target))return;
+ $('amp-manual').hidden=$('amp-origen').value!=='manual';borrarRevision();
+};
+function seleccionAmpliacion(){
+ const indices=[...$('amp-filas').querySelectorAll('input:checked')].map(b=>Number(b.value));
+ const unidades=sumaStock(indices.map(i=>revisionAmpliacion.filas[i]));
+ $('amp-info').textContent=indices.length+' líneas seleccionadas · '+unidades.replace(/\.?0+$/,'')+' unidades teóricas';
+ $('amp-confirmar').hidden=!indices.length;
+ return {indices,unidades};
+}
+$('amp-leer').onclick=()=>tarea(async()=>{
+ borrarRevision();
+ const n=state.inv,base=solicitud(),clienteId=$('amp-cliente').value;
+ const skus=$('amp-sku').value.trim().split(/[\s,;]+/).filter(Boolean);
+ if(!skus.length)throw Error('Escribe al menos un SKU.');
+ let consultaId,filas=[];
+ if($('amp-origen').value==='manual'){
+  if(skus.length!==1)throw Error('Ingresa un solo SKU por línea manual.');
+  filas=[{clienteId,sku:skus[0],depot:cantidadCsv($('amp-cantidad').value.replace(',','.'),'punto_decimal'),...Object.fromEntries(['posicion','lote','serie','descripcion'].map(k=>[k,$('amp-'+k).value.trim()]))}];
+ }else{
+  consultaId=crypto.randomUUID();
+  const {conexiones}=await api('/api/erp/conexiones');
+  const nombre=$('amp-cliente').selectedOptions[0].text.trim().toUpperCase();
+  const referencias=conexiones.filter(c=>c.sede===n.sede&&(c.clienteId?c.clienteId===clienteId:c.clienteNombre.trim().toUpperCase()===nombre)).map(c=>c.referencia);
+  if(!referencias.length)throw Error('Falta una conexión ERP para este cliente y sede.');
+  await api('/api/erp/consultas',{consultaId,sede:n.sede,referencias,modo:'SKU',alcance:'CUENTAS',skus,posiciones:[],incluirVariantes:false});
+  const inicio=Date.now();let desde=0;
+  do{
+   if(Date.now()-inicio>300000)throw Error('Consulta sin confirmar. No se incorporaron líneas.');
+   $('amp-info').textContent='Consultando stock de '+n.sede+' · '+Math.floor((Date.now()-inicio)/1000)+' s';
+   const r=await api('/api/erp/consultas/'+consultaId+'?desde='+desde);
+   if(r.estado==='CONSULTANDO'){await new Promise(ok=>setTimeout(ok,1500));continue;}
+   if(r.estado!=='LISTA'||r.consultaId!==consultaId)throw Error(r.error?.mensaje||'Extracción incompleta.');
+   if(r.totales.lineas>500)throw Error('Consulta menos códigos. Máximo 500 líneas por ampliación.');
+   filas.push(...r.filas);desde=r.siguiente;
+  }while(desde!=null);
+ }
+ if(!filas.length)throw Error('No se encontró stock para los códigos indicados.');
+ if(n!==state.inv)throw Error('El inventario cambió. Repite la revisión.');
+ revisionAmpliacion={base,filas,consultaId};
+ filas.forEach((f,i)=>{
+  const label=document.createElement('label'),b=document.createElement('input');
+  b.type='checkbox';b.value=i;b.checked=true;b.onchange=seleccionAmpliacion;
+  label.append(b,[f.sku,f.descripcion,f.posicion,f.lote,f.serie,f.partida,f.despacho,f.categoria,f.estadoMercancia,String(f.depot).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'')+' unidades'].filter(Boolean).join(' · '));$('amp-filas').append(label);
+ });
+ seleccionAmpliacion();
+},{mensaje:'Revisa las líneas antes de incorporarlas.',actualizar:false});
+$('amp-leer').addEventListener('click',()=>{
+ const campos=[...$('amp-form').querySelectorAll('input,textarea,select')];
+ campos.forEach(x=>x.disabled=true);
+ const esperar=()=>{if(state.ocupado)setTimeout(esperar,200);else campos.forEach(x=>x.disabled=false);};esperar();
+});
+formulario('amp-form',async()=>{
+ const rev=revisionAmpliacion;
+ if(!rev||rev.base.inventarioId!==state.inv.id)throw Error('Consulta primero el stock.');
+ const {indices,unidades}=seleccionAmpliacion();
+ if(!indices.length||!confirm('¿Agregar '+indices.length+' líneas a '+state.inv.codigo+' en IMS? Las capturas existentes se conservan.'))throw Error('No se agregaron líneas.');
+ await mutar('ampliar',{...rev.base,motivo:$('amp-motivo').value,unidades,...(rev.consultaId?{consultaId:rev.consultaId,indices}:{filas:rev.filas})});
+ borrarRevision();$('amp-form').reset();$('amp-manual').hidden=true;await detalle();
+});
