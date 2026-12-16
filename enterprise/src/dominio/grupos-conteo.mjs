@@ -19,8 +19,13 @@ export function agruparConteo(filas,{visible=false}={}){
   r.observacion=miembros.every(m=>m.observacion===primero.observacion)?primero.observacion:'';
   r.nueva_posicion=miembros.every(m=>m.nueva_posicion===primero.nueva_posicion)?primero.nueva_posicion:'';
   r.notasDistintas=miembros.some(m=>m.observacion!==primero.observacion||m.nueva_posicion!==primero.nueva_posicion);
+  // El numero de linea de la planilla identifica una fila de origen: un grupo no tiene uno solo.
+  r.numero=r.agrupada?null:primero.numero??null;
+  r.numeros=miembros.map(m=>m.numero).filter(n=>n!==null&&n!==undefined);
+  // El motivo y la justificacion acompanan al ajuste: se muestran solo si todas las filas coinciden.
+  for(const k of ['motivo','justificacion'])r[k]=miembros.every(m=>m[k]===primero[k])?primero[k]??'':'';
   if(visible){r.depot=suma(miembros,'depot');r.ajuste=suma(miembros,'ajuste');const fisicos=miembros.map(fisicoWms);const fisico=fisicos.every(f=>f!==null)?textoDecimal(fisicos.reduce((a,f)=>a+f,0n)):null;r.fisico=fisico;r.desfase=fisico===null?null:textoDecimal(decimal(fisico)-decimal(r.depot));r.resultado=r.desfase===null?'PENDIENTE':decimal(r.desfase)===0n?'CORRECTO':decimal(r.desfase)>0n?'SOBRANTE':'FALTANTE';}
-  else for(const k of ['depot','ajuste','fisico','desfase','resultado'])delete r[k];
+  else for(const k of ['depot','ajuste','fisico','desfase','resultado','motivo','justificacion'])delete r[k];
   return {vista:r,miembros};
  }).sort((a,b)=>a.vista.id.localeCompare(b.vista.id));
 }

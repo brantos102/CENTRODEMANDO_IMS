@@ -31,3 +31,23 @@ test('C1 de una fila pendiente no queda bloqueado por otra equivalente ya comple
  assert.deepEqual(distribuirConteo([completo,fila('b','2')],1,'3').map(r=>[r.linea.id,r.cantidad]),[['b','2.000000000']]);
  assert.throws(()=>distribuirConteo([fila('a','1',{conteo_1:'1',conteo_final:'1'}),fila('b','2',{conteo_1:'2'})],2,'3'),e=>e.codigo==='ETAPA_INVALIDA');
 });
+test('el numero de linea de la planilla no se inventa para un grupo de varias filas',()=>{
+ const a=fila('a','1',{numero:7}),b=fila('b','2',{numero:8});
+ const [g]=agruparConteo([a,b],{visible:true});
+ assert.equal(g.vista.numero,null,'dos filas de origen no comparten un numero de planilla');
+ assert.deepEqual(g.vista.numeros,[7,8],'los numeros de origen se conservan para la revision');
+ const [solo]=agruparConteo([a],{visible:true});
+ assert.equal(solo.vista.numero,7);assert.deepEqual(solo.vista.numeros,[7]);
+});
+test('motivo y justificacion del ajuste solo se muestran si todas las filas coinciden',()=>{
+ const base={motivo:'OMISION DE CONTEO',justificacion:'PENDIENTE GESTION ADM'};
+ const iguales=agruparConteo([fila('a','1',{...base,numero:1}),fila('b','2',{...base,numero:2})],{visible:true})[0].vista;
+ assert.equal(iguales.motivo,'OMISION DE CONTEO');assert.equal(iguales.justificacion,'PENDIENTE GESTION ADM');
+ const distintos=agruparConteo([fila('a','1',{...base,numero:1}),fila('b','2',{...base,motivo:'CODIGO CRUZADO',numero:2})],{visible:true})[0].vista;
+ assert.equal(distintos.motivo,'','no se atribuye a todo el grupo el motivo de una sola fila');
+ assert.equal(distintos.justificacion,'PENDIENTE GESTION ADM','la justificacion sigue coincidiendo');
+});
+test('el conteo a ciegas no filtra el motivo ni la justificacion del ajuste',()=>{
+ const g=agruparConteo([fila('a','1',{motivo:'DESFACE REPORTADO',justificacion:'RESUELTO GESTION ADM'})])[0].vista;
+ for(const k of ['motivo','justificacion'])assert.ok(!Object.hasOwn(g,k),k+' delata que hubo una diferencia contra el stock');
+});
