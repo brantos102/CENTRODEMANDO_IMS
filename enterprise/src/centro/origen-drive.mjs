@@ -1,8 +1,6 @@
 // Raíces operativas confirmadas por sede; nunca se deduce la sede por el cliente.
-export const CARPETAS_INVENTARIOS=Object.freeze({
- UIO:'12QkkKJ61AisU7vsNDqSuw03LGd4MSZFY',
- GYE:'1vClQh7AOD1oeVaThMH-4H6eTROVv3HJr'
-});
+import {raicesGoogle,RAICES_ECUADOR} from './identificadores-google.mjs';
+export const CARPETAS_INVENTARIOS=raicesGoogle(process.env.IMS_DRIVE_RAICES,RAICES_ECUADOR);
 export function crearResolverSedeDrive(leer){
  const cache=new Map(),raices=new Map(Object.entries(CARPETAS_INVENTARIOS).map(([s,id])=>[id,s]));
  return async archivo=>{

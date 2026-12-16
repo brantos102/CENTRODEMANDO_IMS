@@ -6,7 +6,12 @@ import {normalizar as norm} from '../migracion/modelo.mjs';
 import {SEDES} from '../dominio/sedes.mjs';
 export const SCOPE_REPORTES='https://www.googleapis.com/auth/spreadsheets';
 export const SCOPE_HOJAS='https://www.googleapis.com/auth/spreadsheets.readonly';
-export const MAESTRO_UIO='1Cq2AqRVAZJYmj_zs_zg8C63FPrgRBtJHaNcHWXygaPk';
+import {idGoogle,reservadosGoogle,MAESTRO_ECUADOR,PLANTILLA_ECUADOR,INTERFAZ_ECUADOR} from './identificadores-google.mjs';
+export const MAESTRO_UIO=idGoogle('IMS_MAESTRO_INVENTARIOS',process.env.IMS_MAESTRO_INVENTARIOS,MAESTRO_ECUADOR);
+export const ARCHIVOS_RESERVADOS=reservadosGoogle(process.env.IMS_ARCHIVOS_RESERVADOS,[
+ MAESTRO_UIO,
+ idGoogle('IMS_PLANTILLA_INVENTARIO',process.env.IMS_PLANTILLA_INVENTARIO,PLANTILLA_ECUADOR),
+ idGoogle('IMS_INTERFAZ_INVENTARIO',process.env.IMS_INTERFAZ_INVENTARIO,INTERFAZ_ECUADOR)]);
 const ID=/^[A-Za-z0-9_-]{20,120}$/;
 const valor=c=>c?.effectiveValue, texto=c=>String(c?.formattedValue??valor(c)?.stringValue??valor(c)?.numberValue??'').trim();
 function cantidad(c,{signo=false}={}){
@@ -35,7 +40,7 @@ export function interpretarPanelGoogle(rows){
  exigir(Array.isArray(rows)&&rows.length<=10001,'GOOGLE_PANEL_INVALIDO','Panel demasiado grande.');const ids=new Map(),out=[];
  const columnaOrden=(rows[0]||[]).findIndex(c=>/^ORDEN/.test(norm(texto(c))));
  for(let i=1;i<rows.length;i++){const r=rows[i],c=texto(r[2]),urls=[texto(r[1]),r[1]?.hyperlink||'',r[1]?.userEnteredValue?.formulaValue||'',...(r[1]?.chipRuns||[]).map(x=>x.chip?.richLinkProperties?.uri||'')],links=[...new Set(urls.flatMap(s=>[...s.matchAll(/https:\/\/(?:docs\.google\.com\/spreadsheets\/d\/|drive\.google\.com\/file\/d\/)([A-Za-z0-9_-]{20,120})(?=[/?#\s"')]|$)/g)].map(m=>m[1])))];let id=ID.test(c)?c:links.length===1?links[0]:null;
-  exigir(!id||!links.some(x=>x!==id),'GOOGLE_REFERENCIA_DISCORDANTE','El ID y el enlace del panel no coinciden.');const sede=({UIO:'UIO',QUITO:'UIO',GYE:'GYE',GUAYAQUIL:'GYE'})[norm(texto(r[5]))]||null;if(!id)continue;if(ids.has(id)){exigir(ids.get(id)===sede,'GOOGLE_REFERENCIA_DISCORDANTE','Un archivo aparece asignado a varias sedes.');continue;}exigir(![MAESTRO_UIO,'1Y2VZpr-fy6iuZyfX-96N1r9l3WdZOBfFnEV6Y2BHWog','1DTNYkDGdkTbMsAyUa2xeaMeY3zgk77cgua0Gd7_rJSk'].includes(id),'GOOGLE_REFERENCIA_INVALIDA','El panel referencia una plantilla o el maestro.');ids.set(id,sede);out.push({sede,archivo:id,nombre:texto(r[1]),estadoOrigen:texto(r[6]),fechaInicio:fechaPanel(r[3]),fechaFin:fechaPanel(r[4]),ordenAsunto:columnaOrden>=0?texto(r[columnaOrden]).slice(0,500):'',cliente:texto(r[0]),responsable:texto(r[8]),unidades:cantidad(r[9])??'0.000000000',referencias:cantidad(r[10])??'0.000000000',posiciones:cantidad(r[11])??'0.000000000',efectividades:[12,13,14].map(j=>texto(r[j])),observacion:texto(r[15]).slice(0,16000),filaPanel:i+1});
+  exigir(!id||!links.some(x=>x!==id),'GOOGLE_REFERENCIA_DISCORDANTE','El ID y el enlace del panel no coinciden.');const sede=({UIO:'UIO',QUITO:'UIO',GYE:'GYE',GUAYAQUIL:'GYE'})[norm(texto(r[5]))]||null;if(!id)continue;if(ids.has(id)){exigir(ids.get(id)===sede,'GOOGLE_REFERENCIA_DISCORDANTE','Un archivo aparece asignado a varias sedes.');continue;}exigir(!ARCHIVOS_RESERVADOS.includes(id),'GOOGLE_REFERENCIA_INVALIDA','El panel referencia una plantilla o el maestro.');ids.set(id,sede);out.push({sede,archivo:id,nombre:texto(r[1]),estadoOrigen:texto(r[6]),fechaInicio:fechaPanel(r[3]),fechaFin:fechaPanel(r[4]),ordenAsunto:columnaOrden>=0?texto(r[columnaOrden]).slice(0,500):'',cliente:texto(r[0]),responsable:texto(r[8]),unidades:cantidad(r[9])??'0.000000000',referencias:cantidad(r[10])??'0.000000000',posiciones:cantidad(r[11])??'0.000000000',efectividades:[12,13,14].map(j=>texto(r[j])),observacion:texto(r[15]).slice(0,16000),filaPanel:i+1});
  }return out;
 }
 export async function clienteHojasGoogle(config,{fetchImpl=fetch,controlLectura={}}={}){

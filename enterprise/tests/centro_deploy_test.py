@@ -310,6 +310,34 @@ class RepartoDeRangosTest(unittest.TestCase):
   # solo algunas de las tres, en el orden de RANGOS
   self.assertEqual(cm.lineas_rangos({'IMS_ROL_WMS':'COORDINADOR=AUDITOR'}),
                    "IMS_ROL_WMS='COORDINADOR=AUDITOR'\n")
+ def test_los_archivos_de_google_tambien_viajan_al_entorno(self):
+  arg={'IMS_DRIVE_RAICES':'MATRIZ=13LSmproa2b1jUXbmu_qnUuFEYeJfbduj',
+       'IMS_MAESTRO_INVENTARIOS':'1jsu2_sX6ZuvvVDCtKu3T-BSUohJz7-rRSuMXBVa-Wpg',
+       'IMS_PLANTILLA_SEDES':'MATRIZ'}
+  lineas=cm.lineas_rangos(arg)
+  self.assertEqual(lineas,
+    "IMS_DRIVE_RAICES='MATRIZ=13LSmproa2b1jUXbmu_qnUuFEYeJfbduj'\n"
+    "IMS_MAESTRO_INVENTARIOS='1jsu2_sX6ZuvvVDCtKu3T-BSUohJz7-rRSuMXBVa-Wpg'\n"
+    "IMS_PLANTILLA_SEDES='MATRIZ'\n")
+  with tempfile.TemporaryDirectory() as tmp:
+   datos=Path(tmp); os.chmod(datos,0o700)
+   self.entorno(datos,lineas)
+   self.assertTrue(cm.validar_entorno(datos,'b'*40))
+  # el orden es fijo: rangos primero, archivos despues
+  self.assertEqual(cm.NOMBRES_RANGO[:3],('IMS_PERMISOS_ROL','IMS_AMBITO_ROL','IMS_ROL_WMS'))
+  self.assertIn('IMS_PLANTILLA_INVENTARIO',cm.NOMBRES_RANGO)
+ def test_un_identificador_de_google_mal_escrito_no_llega_al_entorno(self):
+  for malo in [{'IMS_MAESTRO_INVENTARIOS':'corto'},
+               {'IMS_DRIVE_RAICES':'MATRIZ'},
+               {'IMS_DRIVE_RAICES':'matriz=13LSmproa2b1jUXbmu_qnUuFEYeJfbduj'},
+               {'IMS_PLANTILLA_INVENTARIO':'con espacios adentro aqui'},
+               {'IMS_PLANTILLA_SEDES':'matriz'},
+               {'IMS_ARCHIVOS_RESERVADOS':'corto,1jsu2_sX6ZuvvVDCtKu3T-BSUohJz7-rRSuMXBVa-Wpg'}]:
+   with self.assertRaises(Exception):
+    cm.lineas_rangos(malo)
+  # y los validos pasan
+  self.assertTrue(cm.lineas_rangos({'IMS_ARCHIVOS_RESERVADOS':
+    '1jsu2_sX6ZuvvVDCtKu3T-BSUohJz7-rRSuMXBVa-Wpg,13LSmproa2b1jUXbmu_qnUuFEYeJfbduj'}))
  def test_una_declaracion_mal_escrita_se_detiene_antes_de_escribir_el_entorno(self):
   for malo in [{'IMS_PERMISOS_ROL':'crear'}, {'IMS_PERMISOS_ROL':'crear=lider'},
                {'IMS_AMBITO_ROL':'COORDINADOR='}, {'IMS_ROL_WMS':'COORDINADOR=AUDITOR\nOTRA=1'},

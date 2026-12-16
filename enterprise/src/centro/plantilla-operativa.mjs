@@ -6,13 +6,19 @@ import {randomUUID} from 'node:crypto';
 import {exigir} from './dominio.mjs';
 import {MAESTRO_UIO} from './google-hojas.mjs';
 import {nombreCliente} from './clientes-identidad.mjs';
-export const PLANTILLA_UIO='1Y2VZpr-fy6iuZyfX-96N1r9l3WdZOBfFnEV6Y2BHWog';
+import {idGoogle,sedesPlantilla,PLANTILLA_ECUADOR} from './identificadores-google.mjs';
+export const PLANTILLA_UIO=idGoogle('IMS_PLANTILLA_INVENTARIO',process.env.IMS_PLANTILLA_INVENTARIO,PLANTILLA_ECUADOR);
+export const SEDES_PLANTILLA=sedesPlantilla(process.env.IMS_PLANTILLA_SEDES);
+/* Abrir la copia a otras sedes sin declarar su plantilla clonaria la de
+   Ecuador dentro de otra operacion. Se exige declarar las dos juntas. */
+if(PLANTILLA_UIO===PLANTILLA_ECUADOR&&!(SEDES_PLANTILLA.length===1&&SEDES_PLANTILLA[0]==='UIO'))
+ throw Error('IMS_PLANTILLA_SEDES requiere declarar tambien IMS_PLANTILLA_INVENTARIO: no se copia la plantilla de Ecuador en otra operacion.');
 export const SCOPE_PLANTILLAS='https://www.googleapis.com/auth/drive';
 const ID=/^[A-Za-z0-9_-]{20,120}$/;
 const valor=v=>v&&typeof v==='object'&&v.numero!==undefined?{numberValue:Number(v.numero)}:{stringValue:String(v??'')};
 // Solo destinos nuevos identificados por inventario. No reemplaza la plantilla ni sus scripts.
 export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token){
- exigir(config.plantillasInventario&&config.reportesSheets,'NO_CONFIGURADO','Autoriza Copiar plantilla operativa y escritura Sheets en Conexiones.');exigir(n.sede==='UIO','NO_CONFIGURADO','La plantilla verificada pertenece a UIO. Configura la plantilla de GYE antes de copiarla.');
+ exigir(config.plantillasInventario&&config.reportesSheets,'NO_CONFIGURADO','Autoriza Copiar plantilla operativa y escritura Sheets en Conexiones.');exigir(SEDES_PLANTILLA.includes(n.sede),'NO_CONFIGURADO','La plantilla verificada no corresponde a esta sede. Declara IMS_PLANTILLA_SEDES y la plantilla de la sede antes de copiarla.');
  const clave='operativa:'+id,url=id=>'https://docs.google.com/spreadsheets/d/'+id+'/edit',headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
  const [[registro]]=await pool.execute("SELECT JSON_EXTRACT(resultado,'$.destinoDrive') destino FROM ims_cm_auditoria WHERE tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.inventarioId'))=? LIMIT 1",[id]);
  const destino=typeof registro?.destino==='string'?JSON.parse(registro.destino):registro?.destino;
