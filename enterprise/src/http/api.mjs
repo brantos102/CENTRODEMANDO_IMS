@@ -24,7 +24,7 @@ import {iniciarGoogleOAuth,completarGoogleOAuth,callbackGoogle,consultarDiagnost
 import {consultarCatalogos,importarCatalogo,resolverEAN,previsualizarCatalogo,originalCatalogo} from '../centro/catalogos.mjs';
 import {createServer} from 'node:http';
 import {consultarCentro,mutarCentro,previsualizarCodigos} from '../centro/servicio.mjs';
-import {crearDesdeCentro} from '../centro/crear.mjs';
+import {crearDesdeCentro,resolverCreacion} from '../centro/crear.mjs';
 import {solicitarTrabajo,consultarTrabajo,descargarTrabajo} from '../centro/trabajos.mjs';
 import {consultarConectores,guardarConector} from '../centro/conectores.mjs';
 import {reporteInventario,ics,consolidarCentro} from '../centro/reportes.mjs';
@@ -246,6 +246,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='GET'&&['avisos','trazabilidad-inventario','consolidado-mysql','conteos-google-estado','auditoria-inventarios','documentos-inventario','politica-ui','revision-google','cierre','sincronizacion','contexto','perfil','usuarios','dashboard','eventos','analitica','codigos','auditoria','legado','archivo-legado','inventario','calidad'].includes(ruta)){
           const q=opciones(url,['sede','cliente','buscar','mes','desde','hasta','fuente','inventario','hoja','columna','cursor','corte','estado_inventario','origen','columnas','novedades','ordenar','direccion','historico']);return json(res,200,await consultarCentro(pool,principal,ruta,q));
         }
+        if(req.method==='POST'&&ruta==='resolver-creacion')return json(res,200,await resolverCreacion(pool,principal,await leerJson(req,4096)));
         if(req.method==='POST'&&ruta==='inventarios'){
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           return json(res,200,await crearDesdeCentro({pool,principal,claveCentro,solicitud:await leerJson(req,32*1024*1024),obtenerVista:gestorERP?(actor,id,filtros)=>gestorERP.paraCrear(actor,id,filtros):undefined}));

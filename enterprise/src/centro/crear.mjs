@@ -18,7 +18,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
  uuid(s.operacionId);const digest=hash(s);
  return transaccionOperativa(pool,p,async c=>{
   const pf=await perfilCentro(c,p,true);exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no crea inventarios.');
-  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===digest,'OPERACION_REUTILIZADA','La operación ya corresponde a otra creación.');return {...JSON.parse(prev.resultado),repetida:true};}
+  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===digest,'OPERACION_REUTILIZADA','La operación ya corresponde a otra creación.');return {...JSON.parse(prev.resultado),repetida:true};}
   const [[creador]]=await c.execute('SELECT nombre FROM ims_auth_usuario WHERE actor_id=?',[p.actorId]);const responsable=texto(s.responsable??'',255).trim()||creador.nombre;
   exigir(['API','CSV','BLANCO'].includes(s.fuente)&&['NUEVO','EXISTENTE','NINGUNO'].includes(s.vinculacion));
   exigir(Array.isArray(s.clientes)&&s.clientes.length>0&&s.clientes.length<=50&&new Set(s.clientes).size===s.clientes.length,'SOLICITUD_INVALIDA','Selecciona los clientes del inventario.');
@@ -101,4 +101,33 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
   resultado={...resultado,diagnosticoStock,operacionId:s.operacionId,eventoId:eventoId??null,carpetaId:destino.carpetaId,rutaDestino:destino.ruta??null,...(destinoDrive?{destinoDrive}:{})};
   await c.execute('INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,\'null\',?)',[p.actorId,s.operacionId,'crear-inventario',digest,JSON.stringify(resultado),JSON.stringify({fuente:s.fuente,eventoId:eventoId??null})]);return resultado;
  });
+}
+
+// Mismo bloqueo de perfil y clave de auditoría que la creación, incluso si
+// llega tarde una petición de otra pestaña después de retirar el intento.
+export async function resolverCreacion(pool,p,s){
+ uuid(s.operacionId);
+ exigir(['CONSULTAR','RETIRAR'].includes(s.accion));
+ return transaccionOperativa(pool,p,async c=>{
+  const pf=await perfilCentro(c,p,true);
+  exigir(pf.permisos.crear&&pf.sedes.includes(s.sede),'SIN_PERMISO','Sede o perfil sin acceso a la creación.');
+  return resolverIntento(c,p.actorId,s);
+ });
+}
+export async function resolverIntento(c,actor,s){
+ const clave=[actor,s.operacionId];
+ const [[prev]]=await c.execute('SELECT tipo,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',clave);
+ if(prev){
+  if(prev.tipo==='retirar-creacion')return {estado:'RETIRADA'};
+  exigir(prev.tipo==='crear-inventario','OPERACION_REUTILIZADA','La operación corresponde a otro guardado.');
+  const {inventarioId}=JSON.parse(prev.resultado);
+  const [[fila]]=await c.execute('SELECT i.codigo_operativo codigo,n.borrador FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE i.id=? AND i.sede=?',[inventarioId,s.sede]);
+  exigir(fila,'SIN_PERMISO','No se pudo verificar el inventario en esta sede.');
+  return {estado:'CONFIRMADA',inventarioId,codigo:fila.codigo,borrador:!!Number(fila.borrador)};
+ }
+ if(s.accion==='CONSULTAR')return {estado:'SIN_CONFIRMAR'};
+ exigir(s.accion==='RETIRAR');
+ const resultado={estado:'RETIRADA'};
+ await c.execute("INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,?,?,?,'null','null')",[...clave,'retirar-creacion',hash({retirada:s.operacionId}),JSON.stringify(resultado)]);
+ return resultado;
 }
