@@ -140,3 +140,77 @@ async function estadoSheets(){if(leyendoSheets||!centro||!inv||document.hidden)r
 setInterval(()=>void estadoSheets(),15000);document.addEventListener('ims:actualizar-capturas',()=>void estadoSheets());
 
 $('ims-sheets-revisar').onclick=async()=>{if(!inv)return;const id=inv.id;try{const r=await api('/api/centro/conteos-google-estado?inventario='+id+'&detalle=1');if(inv?.id!==id)return;const d=nodo('dialog'),cerrar=nodo('button','Cerrar'),tabla=nodo('table'),thead=nodo('thead'),tr=nodo('tr'),body=nodo('tbody');d.className='ajuste-dialog';d.setAttribute('aria-label','Diferencias entre IMS y Sheets');for(const t of ['SKU / serie / posición','Causa','IMS · C1 / C2 / C3','Sheets · C1 / C2 / C3','Revisión'])tr.append(nodo('th',t));thead.append(tr);tabla.append(thead,body);for(const x of r.detalle){const row=nodo('tr');row.append(nodo('td',[x.sku,x.serie,x.posicion,x.hoja].filter(Boolean).join(' · ')),nodo('td',String(x.motivo||'').replaceAll('_',' ')));for(const k of ['mysql','google'])row.append(nodo('td',x[k]?['conteo_1','conteo_2','conteo_final'].map(c=>x[k][c]??'—').join(' / '):'—'));const td=nodo('td');if(x.posicion){const b=nodo('button','Ir a esta posición');b.type='button';b.onclick=()=>{d.close();contar(x.posicion);};td.append(b);}row.append(td);body.append(row);}cerrar.type='button';cerrar.onclick=()=>d.close();d.append(nodo('h2','Diferencias entre IMS y Sheets'),nodo('p','Se conservaron los valores observados. Revisa la existencia y aplica el ajuste autorizado con motivo y justificación. Máximo 200 incidencias por consulta.'),tabla,cerrar);document.body.append(d);d.onclose=()=>d.remove();d.showModal();}catch(e){$('ims-sheets-estado').textContent=e.message;}};
+
+// El lector y las cantidades conservan sus nodos y manejadores al rotar la pantalla.
+if(location.pathname==='/ims'){
+ const cuerpo=document.body;
+ const mas=nodo('button','Más opciones');
+ mas.type='button';mas.id='ims-movil-mas';
+ mas.setAttribute('aria-controls','ims-header-operativo ims-tabs ims-resumen-conteo');
+ function ampliar(activo){
+  cuerpo.classList.toggle('ims-movil-ampliado',activo);
+  mas.setAttribute('aria-expanded',String(activo));
+  mas.textContent=activo?'Cerrar opciones':'Más opciones';
+ }
+ $('ims-archivo').parentElement.classList.add('ims-identidad');
+ $('ims-header-operativo').querySelector('.ims-header-acciones').before(mas);
+ ampliar(false);
+ mas.onclick=()=>ampliar(!cuerpo.classList.contains('ims-movil-ampliado'));
+ document.addEventListener('ims:inventario',()=>ampliar(false));
+ document.addEventListener('ims:vista-operativa',()=>ampliar(false));
+ const movil=matchMedia('(max-width:700px),(max-height:500px) and (max-width:960px) and (pointer:coarse)');
+ const codigo=$('ims-scan-codigo'),modo=nodo('button','Lector físico');
+ modo.type='button';modo.id='ims-movil-hardware';
+ let hardware=false;
+ const placeholder=codigo.placeholder;
+ const localizar=$('ims-localizar-codigo'),textoLocalizar=localizar.textContent;
+ const tabla=tabs.querySelector('[data-vista=tabla]');
+ const textoTabla=tabla.textContent;
+ tabla.setAttribute('aria-label',textoTabla);
+ localizar.setAttribute('aria-label',textoLocalizar);
+ function configurarLector(){
+  const etiqueta=tabla.querySelector('span')||tabla;
+  etiqueta.textContent=movil.matches?'Tabla':textoTabla;
+  localizar.textContent=movil.matches?'Ubicaciones':textoLocalizar;
+  codigo.placeholder=movil.matches?'EAN, SKU o serie':placeholder;
+  if(hardware&&movil.matches)codigo.inputMode='none';
+  else codigo.removeAttribute('inputmode');
+  modo.setAttribute('aria-pressed',String(hardware));
+  modo.textContent=hardware?'Lector activo ✓':'Lector físico';
+ }
+ modo.onclick=()=>{
+  hardware=!hardware;configurarLector();
+  codigo.focus({preventScroll:true});
+  $('ims-scan-form').scrollIntoView({block:'nearest'});
+ };
+ movil.addEventListener('change',configurarLector);
+ configurarLector();
+ $('ims-camara-rapida').before(modo);
+ // Mantener el resultado junto al lector sin robar el foco de una cantidad manual.
+ new MutationObserver(()=>{
+  if(!movil.matches||document.activeElement!==codigo)return;
+  if(!$('ims-resultado-captura').hidden){
+   const resultado=$('ims-resultado-captura');
+   if(resultado.getBoundingClientRect().top<0&&codigo.getBoundingClientRect().bottom-resultado.getBoundingClientRect().top<innerHeight)
+    resultado.scrollIntoView({block:'start'});
+  }
+ }).observe($('ims-resultado-captura'),{childList:true});
+ new MutationObserver(()=>{
+  const lista=$('ims-scan-coincidencias');
+  if(movil.matches&&lista.childElementCount&&document.activeElement===codigo)lista.scrollIntoView({block:'start'});
+ }).observe($('ims-scan-coincidencias'),{childList:true});
+ const ir=nodo('button','Ver filas ↓');
+ ir.type='button';ir.id='ims-movil-filas';
+ ir.onclick=()=>{
+  const tabla=$('planilla-vista').hidden?$('captura-tabla'):$('planilla-vista');
+  (tabla.querySelector('tbody tr')||tabla).scrollIntoView({block:'start'});
+ };
+ $('ims-camara-rapida').after(ir);
+ const volver=nodo('button','Volver al lector ↑');
+ volver.id='ims-movil-lector';volver.type='button';
+ volver.onclick=()=>{
+  $('ims-scan-codigo').focus({preventScroll:true});
+  $('ims-scan-form').scrollIntoView({block:'start'});
+ };
+ $('ims-panel-conteo').querySelector('.pie-tabla').prepend(volver);
+}

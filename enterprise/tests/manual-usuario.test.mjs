@@ -30,6 +30,6 @@ test('manual visual por función con capturas locales y sin instrucciones de pub
   const guia=html.split('<article class="guia g-'+rol+'">')[1].split('</article>')[0];
   assert.match(guia,/class="foto"/);assert.match(guia,/<output>/);
  }
- assert.equal((html.match(/<figure>/g)||[]).length,7);
+ assert.equal((html.match(/<figure>/g)||[]).length,8);
  assert.doesNotMatch(html,/GitHub|#publicacion|:unchecked|8 de diciembre de 2026/i);
 });
