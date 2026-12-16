@@ -79,10 +79,10 @@ test('incorporación automática conserva conflictos completos y entrega solo un
  assert.equal(inv.estado,'ENTREGADO');assert.equal(inv.fecha_entrega,'2026-12-01');
 });
 test('programación de media hora encola una sola lectura por franja y aplica las novedades recientes sin interacción',async t=>{
- const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs'),{diaEcuador}=await import('../../src/centro/dominio.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime});await conector(f);
+ const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs'),{diaOperativo}=await import('../../src/dominio/zona.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime});await conector(f);
  const {descifrar:cdesc,cifrar:ccif}=await import('../../src/centro/conectores.mjs');const [[config]]=await pool.execute("SELECT cifrado FROM ims_cm_conector WHERE tipo='GOOGLE_CALENDAR'");await pool.execute("UPDATE ims_cm_conector SET cifrado=? WHERE tipo='GOOGLE_CALENDAR'",[ccif({...cdesc(config.cifrado,clave),lecturaProgramada:true},clave)]);
  await pool.execute("UPDATE ims_cm_trabajo SET estado='CANCELADO' WHERE estado IN ('PENDIENTE','EJECUTANDO')");
- const g=grupo('google_auto_'+randomUUID().replaceAll('-',''),'261202_AUTO_'+randomUUID(),[{c1:'0'}]);g.fechaInicio=diaEcuador();
+ const g=grupo('google_auto_'+randomUUID().replaceAll('-',''),'261202_AUTO_'+randomUUID(),[{c1:'0'}]);g.fechaInicio=diaOperativo();
  for(const hora of ['12:00','12:10','12:29'])await programarServiciosCentro(runtime,{clave,actorId:f.actor,hora});
  const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='GOOGLE_DELTA'",[f.actor]);assert.equal(Number(n.n),1);
  const cronograma=Array.from({length:8},()=>[]);cronograma[7]=Array(20).fill({});for(const [i,v]of [[4,'CLIENTE'],[11,'FECHA'],[12,'ESTADO']])cronograma[7][i]=cell(v);
