@@ -862,3 +862,22 @@ test('GYE crea inventario, consulta mapa y ocupación propios sin cambiar el cor
  await assert.rejects(consultarOcupacion(runtime,p,'GYE'));
  await assert.rejects(actualizarOcupacion(runtime,p,clave,{sede:'GYE',leer:async()=>[fila]}),e=>e.codigo==='SIN_PERMISO');
 });
+
+test('FINI anula el intento, bloquea reenvíos tardíos y permite crear con el mismo código',async t=>{
+ const {resolverCreacion}=await import('../../src/centro/crear.mjs');
+ const {resolverCuenta}=await import('../../src/centro/servicio.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const carpetaId=randomUUID();
+ await pool.execute("INSERT INTO ims_cm_carpeta VALUES (?,NULL,'GYE','Prueba de recuperación')",[carpetaId]);
+ const v={consultaId:randomUUID(),sede:'GYE',filas:[{...f.solicitud.filas[0],clienteNombre:'BELIA',referencia:'a'.repeat(24),cuenta:'BELIA',codigoClienteERP:'BELIA'}],cuentas:[{clienteNombre:'BELIA'}],totales:{lineas:1,unidades:'2000.125000000'},creadaEn:new Date().toISOString(),seleccion:{referencias:['a'.repeat(24)]}};
+ const solicitud={...f.solicitud,codigo:'261216_FINI_'+randomUUID(),carpetaId,sede:'GYE',evento:{...f.solicitud.evento,sede:'GYE'},fuente:'API',consultaId:v.consultaId,filasEsperadas:1,unidadesEsperadas:v.totales.unidades};
+ const retiro={operacionId:solicitud.operacionId,sede:solicitud.sede,accion:'RETIRAR'};
+ assert.equal((await resolverCreacion(runtime,p,retiro)).estado,'RETIRADA');
+ await assert.rejects(crearDesdeCentro({pool:runtime,principal:p,solicitud,obtenerVista:()=>v}),e=>e.codigo==='OPERACION_REUTILIZADA');
+ solicitud.operacionId=randomUUID();
+ const creado=await crearDesdeCentro({pool:runtime,principal:p,solicitud,obtenerVista:()=>v});
+ const confirmado=await resolverCreacion(runtime,p,{...retiro,operacionId:solicitud.operacionId});
+ assert.equal(confirmado.estado,'CONFIRMADA');
+ assert.equal(confirmado.inventarioId,creado.inventarioId);
+ assert.equal((await resolverCuenta(runtime,p,{tipo:'usuario',operacionId:randomUUID(),accion:'RETIRAR'})).estado,'RETIRADA');
+});

@@ -19,7 +19,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
  let etapa='validar el perfil';
  try{return await transaccionOperativa(pool,p,async c=>{
   const pf=await perfilCentro(c,p,true);exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no crea inventarios.');
-  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===digest,'OPERACION_REUTILIZADA','La operación ya corresponde a otra creación.');return {...JSON.parse(prev.resultado),repetida:true};}
+  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===digest,'OPERACION_REUTILIZADA','La operación ya corresponde a otra creación.');return {...JSON.parse(prev.resultado),repetida:true};}
   const [[creador]]=await c.execute('SELECT nombre FROM ims_auth_usuario WHERE actor_id=?',[p.actorId]);const responsable=texto(s.responsable??'',255).trim()||creador.nombre;
   exigir(['API','CSV','BLANCO'].includes(s.fuente)&&['NUEVO','EXISTENTE','NINGUNO'].includes(s.vinculacion));
   exigir(Array.isArray(s.clientes)&&s.clientes.length>0&&s.clientes.length<=50&&new Set(s.clientes).size===s.clientes.length,'SOLICITUD_INVALIDA','Selecciona los clientes del inventario.');
@@ -151,7 +151,7 @@ export async function resolverCreacion(pool,p,s){
 }
 export async function resolverIntento(c,actor,s){
  const clave=[actor,s.operacionId];
- const [[prev]]=await c.execute('SELECT tipo,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',clave);
+ const [[prev]]=await c.execute('SELECT tipo,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR SHARE',clave);
  if(prev){
   if(prev.tipo==='retirar-creacion')return {estado:'RETIRADA'};
   exigir(prev.tipo==='crear-inventario','OPERACION_REUTILIZADA','La operación corresponde a otro guardado.');

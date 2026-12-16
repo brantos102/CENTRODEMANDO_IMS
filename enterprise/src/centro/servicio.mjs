@@ -253,7 +253,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
  const ejecutar=conexion?(_pool,_p,fn)=>fn(conexion):transaccionOperativa;
  return ejecutar(pool,p,async c=>{
   const pf=await perfilCentro(c,p,true);
-  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',[p.actorId,s.operacionId]);
+  const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   if(prev){exigir(prev.hash===digest,'OPERACION_REUTILIZADA','Esta operación ya se usó para otros datos.');const r=parse(prev.resultado);
    if(['usuario','clave','usuario-clave'].includes(tipo)&&s.contrasena){const [[u]]=await c.execute('SELECT password_hash FROM ims_auth_usuario WHERE actor_id=?',[tipo==='clave'?p.actorId:r.actorId]);exigir(u&&await verificarPassword(s.contrasena,u.password_hash),'OPERACION_REUTILIZADA','La operación fue confirmada con otra contraseña.');}
    return {...r,repetida:true};
@@ -417,7 +417,7 @@ export async function resolverCuenta(pool,p,s){
 }
 export async function estadoSolicitudCuenta(c,actor,s){
  const clave=[actor,s.operacionId];
- const [[prev]]=await c.execute('SELECT tipo FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR UPDATE',clave);
+ const [[prev]]=await c.execute('SELECT tipo FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=? FOR SHARE',clave);
  if(prev){
   if(prev.tipo==='retirar-'+s.tipo)return {estado:'RETIRADA'};
   exigir(prev.tipo===s.tipo,'OPERACION_REUTILIZADA','El guardado corresponde a otra operación.');
