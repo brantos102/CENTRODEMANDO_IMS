@@ -238,7 +238,10 @@ async function asignarEquipo(c,id,actor,papel){
  await c.execute(`INSERT INTO ims_cm_equipo(evento_id,actor_id,papel,estado) VALUES (?,?,?,'ACTIVO') ON DUPLICATE KEY UPDATE papel=VALUES(papel),estado='ACTIVO'`,[id,actor,papel]);
 }
 export async function permisosEquipo(c,id){
- const [es]=await c.execute(`SELECT q.actor_id,q.papel,v.inventario_id,ic.cliente_id FROM ims_cm_equipo q JOIN ims_cm_vinculo v ON v.evento_id=q.evento_id JOIN ims_nat_inventario n ON n.inventario_id=v.inventario_id JOIN ims_op_inventario_cliente ic ON ic.inventario_id=v.inventario_id WHERE q.evento_id=? AND q.estado='ACTIVO'`,[id]);
+ const [es]=await c.execute(`SELECT q.actor_id,q.papel,v.inventario_id,ic.cliente_id FROM ims_cm_equipo q JOIN ims_cm_vinculo v ON v.evento_id=q.evento_id JOIN ims_nat_inventario n ON n.inventario_id=v.inventario_id JOIN ims_op_inventario_cliente ic ON ic.inventario_id=v.inventario_id
+ JOIN ims_op_inventario i ON i.id=v.inventario_id
+ JOIN ims_cm_acceso ac ON ac.actor_id=q.actor_id AND ac.sede=i.sede
+ WHERE q.evento_id=? AND q.estado='ACTIVO' FOR SHARE`,[id]);
  for(const q of es){
   const [[pf]]=await c.execute('SELECT rol,rol_wms FROM ims_cm_perfil WHERE actor_id=?',[q.actor_id]);if(lector(pf?.rol))continue;const rol=!pf||pf.rol_wms==='AUDITOR'?'AUDITOR':q.papel==='RESPONSABLE'&&pf.rol!=='OPERARIO'?'SUPERVISOR':'OPERADOR';
   // Nunca revoca ni reduce una autorización existente al vincular un evento.
@@ -374,7 +377,10 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
   }else if(tipo==='usuario-rol'){
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId&&['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR'].includes(s.rol),'SIN_PERMISO','Solo el administrador modifica otros perfiles.');uuid(s.actorId);
    exigir(Array.isArray(s.sedes)&&s.sedes.length>0&&s.sedes.length<=2&&new Set(s.sedes).size===s.sedes.length&&s.sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sedes no autorizadas.');
-   const [[u]]=await c.execute('SELECT u.correo,pf.rol FROM ims_cm_perfil pf JOIN ims_auth_usuario u ON u.actor_id=pf.actor_id WHERE pf.actor_id=? FOR UPDATE',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');
+   const [[u]]=await c.execute('SELECT u.correo,pf.rol,pf.rol_wms FROM ims_cm_perfil pf JOIN ims_auth_usuario u ON u.actor_id=pf.actor_id WHERE pf.actor_id=? FOR UPDATE',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');
+   const [previas]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? FOR SHARE',[s.actorId]);
+   antes={actorId:s.actorId,rol:u.rol,rolWms:u.rol_wms,sedes:previas.map(x=>x.sede)};
+   if(s.sedesAnteriores!==undefined)exigir(Array.isArray(s.sedesAnteriores)&&JSON.stringify([...s.sedesAnteriores].sort())===JSON.stringify([...antes.sedes].sort()),'VERSION_DESACTUALIZADA','Las sedes cambiaron. Actualiza Usuarios antes de editar.');
    if(lector(u.rol)||lector(s.rol))await guardarClientes(c,p,pf,s,s.actorId);
    exigir(s.rol==='OPERARIO'||u.correo.includes('@'),'SOLICITUD_INVALIDA','Los perfiles distintos de operario requieren correo.');
    exigir(['ADMIN','OPERADOR','AUDITOR'].includes(s.rolWms),'SOLICITUD_INVALIDA','Selecciona un rol WMS válido.');await c.execute('UPDATE ims_cm_perfil SET rol=?,rol_wms=?,version=version+1 WHERE actor_id=?',[s.rol,['COORDINADOR','AUDITOR'].includes(s.rol)?'AUDITOR':s.rol==='OPERARIO'&&s.rolWms==='ADMIN'?'OPERADOR':s.rolWms,s.actorId]);await c.execute('DELETE FROM ims_cm_acceso WHERE actor_id=?',[s.actorId]);await c.execute('DELETE FROM ims_nat_ambito WHERE actor_id=?',[s.actorId]);
@@ -382,7 +388,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    await c.execute('DELETE p FROM ims_nat_perfil p JOIN ims_op_inventario i ON i.id=p.inventario_id WHERE p.actor_id=? AND i.sede NOT IN ('+s.sedes.map(()=>'?').join(',')+')',[s.actorId,...s.sedes]);
    await c.execute('DELETE p FROM ims_op_permiso p JOIN ims_op_inventario i ON i.id=p.inventario_id JOIN ims_nat_inventario n ON n.inventario_id=i.id WHERE p.actor_id=? AND i.sede NOT IN ('+s.sedes.map(()=>'?').join(',')+')',[s.actorId,...s.sedes]);
    const rolWms=['COORDINADOR','AUDITOR'].includes(s.rol)?'AUDITOR':s.rol==='OPERARIO'&&s.rolWms==='ADMIN'?'OPERADOR':s.rolWms;const rol=rolWms==='ADMIN'?'SUPERVISOR':rolWms==='OPERADOR'?'OPERADOR':'AUDITOR';await c.execute('UPDATE ims_nat_perfil SET rol=? WHERE actor_id=?',[rol,s.actorId]);await c.execute('UPDATE ims_op_permiso p JOIN ims_nat_inventario n ON n.inventario_id=p.inventario_id SET p.puede_contar=? WHERE p.actor_id=?',[rol==='AUDITOR'?0:1,s.actorId]);
-   await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,rol:s.rol,rolWms,sedes:s.sedes};
+   await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,rol:s.rol,rolWms,sedes:s.sedes};despues=resultado;
   }else if(tipo==='usuario-estado'){
    exigir(pf.rol==='ADMIN'&&s.actorId!==p.actorId&&typeof s.activo==='boolean','SIN_PERMISO','Solo el administrador modifica otras cuentas.');uuid(s.actorId);
    const [[u]]=await c.execute('SELECT actor_id FROM ims_cm_perfil WHERE actor_id=?',[s.actorId]);exigir(u,'SOLICITUD_INVALIDA','Cuenta no reconocida.');await c.execute('UPDATE ims_op_actor SET activo=? WHERE id=?',[s.activo?1:0,s.actorId]);await c.execute('UPDATE ims_auth_sesion SET revocada=1 WHERE actor_id=?',[s.actorId]);resultado={actorId:s.actorId,activo:s.activo};

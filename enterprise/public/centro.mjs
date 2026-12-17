@@ -198,7 +198,40 @@ function finalizar(e){
 }
 
 async function usuarios(){const r=await api('/api/centro/usuarios');ctx.personas=r.usuarios;for(const id of ['evento-responsable','evento-apoyos']){const e=$(id),seleccion=new Set([...e.selectedOptions].map(x=>x.value));opciones(e,r.usuarios.filter(u=>u.activo).map(u=>({id:u.actor_id,nombre:u.nombre})),id==='evento-responsable'?'Sin asignar':undefined);for(const o of e.options)o.selected=seleccion.has(o.value);}$('usuarios-resumen').textContent=r.usuarios.length+' cuentas · '+r.usuarios.filter(u=>u.activo).length+' activas · una cuenta por persona para Centro y conteo';opciones($('nuevo-rol'),r.roles);modoAlta();tabla($('usuarios-lista'),['Nombre','Usuario o correo','Perfil de acceso','Sedes','Estado','Acción'],r.usuarios.filter(u=>{const q=$('usuarios-buscar').value.toLocaleLowerCase('es'),f=$('usuarios-estado').value;return (!q||(u.nombre+' '+u.correo).toLocaleLowerCase('es').includes(q))&&(!f||u.activo===(f==='activo'));}).map(u=>{const a=nodo('div',undefined,'acciones');if(ctx.perfil.rol==='ADMIN'&&u.editable!==false&&u.actor_id!==estado.sesion.usuario.actorId)a.append(boton('Editar perfil',()=>editarUsuario(u)),boton('Restablecer clave',()=>claveUsuario(u)),boton(u.activo?'Desactivar':'Activar',async()=>{await mutar('/api/centro/usuario-estado',{actorId:u.actor_id,activo:!u.activo});await usuarios();}));return[u.nombre,u.correo,u.rol+' · '+(u.rol_wms==='ADMIN'?'gestiona conteos':u.rol_wms==='OPERADOR'?'captura':'consulta'),u.sedes.join(', ')+(u.clientesLectura?' · '+(ctx.clientes.filter(x=>u.clientesLectura.includes(x.id)).map(x=>x.nombre).join(', ')||'Sin clientes') : ''),u.activo?'Activo':u.cambiar_clave?'Pendiente de clave / activación':'Inactivo',a];}));}
-function editarUsuario(u){const d=nodo('form'),l=nodo('label','Perfil del Centro de Mando'),rol=nodo('select'),w=nodo('label','Permiso de conteo'),wms=nodo('select'),ls=nodo('label','Sedes autorizadas'),sedes=nodo('select');opciones(rol,u.correo.includes('@')?['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR']:['OPERARIO']);rol.value=u.rol;opciones(wms,['ADMIN','OPERADOR','AUDITOR']);wms.value=u.rol_wms;opciones(sedes,ctx.perfil.sedes);sedes.multiple=true;sedes.size=2;for(const op of sedes.options)op.selected=u.sedes.includes(op.value);l.append(rol);w.append(wms);ls.append(sedes);const lectura=clientesDeLectura(rol,u.clientesLectura,wms);d.append(l,w,ls,lectura.caja,nodo('button','Guardar permisos','principal'));d.onsubmit=async e=>{e.preventDefault();try{await mutar('/api/centro/usuario-rol',{actorId:u.actor_id,rol:rol.value,rolWms:wms.value,clientesLectura:lectura.valor(),sedes:[...sedes.selectedOptions].map(x=>x.value)});$('dialog-detalle').close();await usuarios();aviso('Permisos actualizados. Las sesiones anteriores de la cuenta se cerraron.');}catch(err){fallo(err);}};detalle(u.nombre+' · Perfil',d);}
+function editarUsuario(u){
+ const d=nodo('form'),l=nodo('label','Perfil del Centro de Mando'),rol=nodo('select'),w=nodo('label','Permiso de conteo'),wms=nodo('select');
+ opciones(rol,u.correo.includes('@')?['ADMIN','COORDINADOR','LIDER','OPERARIO','AUDITOR']:['OPERARIO']);rol.value=u.rol;
+ opciones(wms,['ADMIN','OPERADOR','AUDITOR']);wms.value=u.rol_wms;l.append(rol);w.append(wms);
+ const ls=nodo('fieldset'),resumen=nodo('p'),mensaje=nodo('p'),guardar=nodo('button','Guardar permisos','principal');
+ ls.append(nodo('legend','Sedes autorizadas'));mensaje.setAttribute('role','alert');
+ const marcas=ctx.perfil.sedes.map(sede=>{
+  const label=nodo('label',undefined,'check'),cb=nodo('input');
+  cb.type='checkbox';cb.value=sede;cb.checked=u.sedes.includes(sede);
+  label.append(cb,document.createTextNode(sede));ls.append(label);return cb;
+ });
+ const seleccion=()=>marcas.filter(c=>c.checked).map(c=>c.value);
+ function mostrar(){const elegidas=seleccion();guardar.disabled=!elegidas.length;resumen.textContent=elegidas.length?'Acceso al guardar · '+elegidas.join(' y '):'Selecciona al menos una sede.';}
+ ls.onchange=mostrar;mostrar();ls.append(resumen);
+ const lectura=clientesDeLectura(rol,u.clientesLectura,wms);
+ d.append(l,w,ls,lectura.caja,mensaje,guardar);
+ d.onsubmit=async e=>{
+  e.preventDefault();if(guardar.disabled)return;
+  const sedes=seleccion();
+  if(!sedes.length)return;
+  guardar.disabled=true;ls.disabled=true;mensaje.textContent='Guardando permisos…';
+  try{
+   await mutar('/api/centro/usuario-rol',{actorId:u.actor_id,rol:rol.value,rolWms:wms.value,clientesLectura:lectura.valor(),sedes,sedesAnteriores:u.sedes});
+  }catch(err){mensaje.textContent=err.message;mensaje.className='aviso error';ls.disabled=false;mostrar();return;}
+  try{
+   await usuarios();
+   const actual=ctx.personas.find(x=>x.actor_id===u.actor_id);
+   if(!actual||actual.sedes.length!==sedes.length||!sedes.every(x=>actual.sedes.includes(x)))throw Error();
+   if(d.isConnected)$('dialog-detalle').close();
+   aviso(u.nombre+' · Acceso confirmado en '+sedes.join(' y ')+'. Se cerraron las sesiones anteriores.');
+  }catch{mensaje.textContent='IMS recibió el cambio. Actualiza Usuarios para verificar las sedes antes de volver a editar.';}
+ };
+ detalle(u.nombre+' · Perfil',d);
+}
 function claveUsuario(u){const d=nodo('form'),l=nodo('label','Nueva contraseña temporal · mínimo 12 caracteres'),f=nodo('input'),operacionId=crypto.randomUUID();f.type='password';f.minLength=12;f.required=true;f.autocomplete='new-password';l.append(f);d.append(l,nodo('p','La persona deberá cambiarla al entrar. No se envía por correo ni se conserva en el navegador.'),nodo('button','Restablecer contraseña','principal'));d.onsubmit=async e=>{e.preventDefault();try{await api('/api/centro/usuario-clave',{operacionId,actorId:u.actor_id,contrasena:f.value});f.value='';$('dialog-detalle').close();aviso('Contraseña restablecida. Se cerraron las sesiones anteriores de la cuenta.');}catch(err){fallo(err);}};detalle('Restablecer contraseña de '+u.nombre,d);}
 
 async function analitica(){const r=await api('/api/centro/analitica');tabla($('analitica-lista'),['Nombre','Responsable','Apoyos','Exclusiones','Asignados','Entregados','En curso','Pendientes'],r.usuarios.map(u=>[u.nombre,u.responsabilidades,u.apoyos,u.exclusiones,u.asignados,u.entregados,u.enCurso,u.pendientes]));const box=nodo('section');box.append(nodo('h2','KPI de inventarios por cliente'),nodo('p',r.alcance));const contenidoKpi=nodo('div');box.append(contenidoKpi);tabla(contenidoKpi,['Cliente','Sede','Estado','Inventarios','Avance %','Correctos','Faltantes','Sobrantes','Pendientes','Efectividad unidades %','Referencias %','Posiciones %'],r.clientes.map(c=>[c.cliente,c.sede,estadoAuditoria(c.estado),c.inventarios,c.avance.porcentaje,c.resultados.CORRECTO,c.resultados.FALTANTE,c.resultados.SOBRANTE,c.resultados.PENDIENTE,c.kpis.efectividadUnidades,c.kpis.efectividadRef,c.kpis.efectividadPos]));$('analitica-lista').append(box);for(const [key,title]of [['motivos','Motivos de ajustes'],['justificaciones','Justificaciones de ajustes']]){const b=nodo('section');b.append(nodo('h3',title));const categoriasTabla=nodo('div');b.append(categoriasTabla);tabla(categoriasTabla,['Cliente','Sede','Estado','Categoría','Líneas','% de categorías registradas'],r.clientes.flatMap(c=>{const total=Object.values(c[key]).reduce((a,b)=>a+b,0);return Object.entries(c[key]).map(([n,v])=>[c.cliente,c.sede,c.estado,n,v,total?Math.round(v*10000/total)/100:0]);}));$('analitica-lista').append(b);}}

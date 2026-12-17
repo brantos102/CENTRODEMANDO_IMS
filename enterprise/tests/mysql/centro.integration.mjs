@@ -881,3 +881,19 @@ test('FINI anula el intento, bloquea reenvíos tardíos y permite crear con el m
  assert.equal(confirmado.inventarioId,creado.inventarioId);
  assert.equal((await resolverCuenta(runtime,p,{tipo:'usuario',operacionId:randomUUID(),accion:'RETIRAR'})).estado,'RETIRADA');
 });
+
+test('solo UIO revoca GYE y evita recuperar permisos por el equipo anterior',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const cambio=(tipo,datos)=>mutarCentro({pool:runtime,principal:p,tipo,solicitud:{operacionId:randomUUID(),...datos}});
+ const {actorId}=await cambio('usuario',{correo:randomUUID()+'@sintetico.invalid',nombre:'Operario dos sedes',rol:'OPERARIO',sedes:['UIO','GYE'],contrasena:'Prueba_sedes_2026!'});
+ const carpetaId=randomUUID();
+ await pool.execute("INSERT INTO ims_cm_carpeta VALUES (?,NULL,'GYE','Control permisos')",[carpetaId]);
+ const gye=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,carpetaId,sede:'GYE',evento:{...f.solicitud.evento,sede:'GYE',apoyos:[actorId]}}});
+ const uio=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,operacionId:randomUUID()}});
+ const permisos=async()=> (await pool.execute('SELECT inventario_id FROM ims_op_permiso WHERE actor_id=?',[actorId]))[0].map(x=>x.inventario_id);
+ assert.ok((await permisos()).includes(gye.inventarioId));
+ await cambio('usuario-rol',{actorId,rol:'OPERARIO',rolWms:'OPERADOR',sedes:['UIO']});
+ assert.deepEqual(await permisos(),[uio.inventarioId]);
+ await cambio('accion',{eventoId:gye.eventoId,accion:'iniciar',version:String((await pool.execute('SELECT version FROM ims_cm_evento WHERE id=?',[gye.eventoId]))[0][0].version)});
+ assert.deepEqual(await permisos(),[uio.inventarioId]);
+});
