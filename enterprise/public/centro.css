@@ -126,3 +126,10 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
 .evento-baja{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #ccd7e6;margin-top:12px;padding-top:12px}
 .evento-baja button{color:#a11b2d;background:#fff6f6;border:1px solid #dc9da7;min-height:44px}
 .evento-baja button:hover{background:#ffe6e8}
+
+#inicio-terminal[hidden]{display:none}
+@media(max-width:600px){
+ #inicio-terminal .boton,.centro-mando #login button{min-height:44px}
+ #inicio-terminal .boton{display:flex;align-items:center;justify-content:center;margin:8px 0}
+ .centro-mando #login input{font-size:16px;min-height:44px}
+}

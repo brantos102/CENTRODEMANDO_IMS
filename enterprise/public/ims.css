@@ -179,3 +179,9 @@ body.ims-terminal .ims-home-lateral .ims-ubicacion{background:color-mix(in srgb,
  body.ims-terminal.ims-seleccionado #ims-scan-form .primario{font-size:12px}
  body.ims-terminal.ims-seleccionado #modal-conteo[open]{max-width:96vw;max-height:96dvh;overflow-y:auto}
 }
+
+@media(max-width:600px){
+ #acceso .presentacion{display:none}
+ #acceso:not([hidden]){grid-template-columns:minmax(0,1fr);min-height:0;padding:8px}
+ #form-login input,#form-login button{font-size:16px;min-height:44px;max-width:100%;box-sizing:border-box}
+}

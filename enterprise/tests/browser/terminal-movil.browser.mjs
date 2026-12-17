@@ -61,3 +61,29 @@ await p.goto('http://localhost/ims?inventario='+id);
  assert.deepEqual(errores,[]);
 }finally{await b.close()}
 });
+
+test('acceso a 320 px con fallo de Centro y sin cargar el visor 3D',async()=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ try{
+  const p=await b.newPage({viewport:{width:320,height:480},isMobile:true,hasTouch:true});
+  p.setDefaultTimeout(4000);
+  let bloquear=true,visor=false;
+  await p.route('**/*',r=>{
+   const path=new URL(r.request().url()).pathname;
+   if(path.endsWith('/visor-almacen-3d.mjs'))visor=true;
+   if(bloquear&&path.endsWith('/centro.mjs'))return r.abort();
+   if(path.startsWith('/api/'))return r.fulfill({status:401,json:{error:'NO_AUTENTICADO'}});
+   const file=({'/centro':'centro.html','/ims':'index.html'})[path]||path.slice(8);
+   return r.fulfill({path:'public/'+file}).catch(()=>r.abort());
+  });
+  await p.goto('http://localhost/centro');
+  await p.locator('#inicio-terminal a[href="/ims"]').click();
+  await p.locator('#form-login input[type=password]').waitFor();
+  assert.equal(visor,false);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  bloquear=false;
+  await p.goto('http://localhost/centro');
+  await p.locator('#login').waitFor();
+  assert.equal(await p.locator('#inicio-terminal').isVisible(),false);
+ }finally{await b.close();}
+});
