@@ -1,13 +1,15 @@
 import {reiniciarTabla} from './tablas.mjs';
 import {PRESETS,columnasVisibles,columnasOpcionales,leerPreferencias,guardarPreferencias} from './columnas-conteo.mjs';
 import './ingreso-google.mjs';
-import {etiquetaEstado,resumenConteo} from './presentacion-conteo.mjs';
+import {etiquetaEstado,estadoLinea,resumenConteo} from './presentacion-conteo.mjs';
 import {abrirEvidencias,cerrarEvidencias} from './evidencias-ui.mjs';
 import {guardarBorrador,leerBorradores,retirarBorrador,politicaLectura,crearColaLecturas} from './borradores-wms.mjs';
 import {iniciarCamara} from './camara.mjs';
 import {cantidadNormalizada,siguienteEtapa,acuseValido,validarPagina,validarResumen,mostrarEntero} from './modelo.mjs';
 import {formatearCantidad as mostrarCantidad} from './cantidades.mjs';
 import {listarPendientes,guardarPendiente,confirmarPendiente} from './pendientes.mjs';
+import {pedirMotivoAnulacion,puedeAnularse} from './anular-conteo.mjs';
+import {resumirCoincidencias,tituloCoincidencias,filtrarCoincidencias,ordenarCoincidencias} from './coincidencias-conteo.mjs';
 const lecturas=crearColaLecturas();
 const $=id=>document.getElementById(id);$('ims-filtros-avanzados').before($('limpiar-lineas'));
 const state={usuario:null,csrf:null,sedes:[],epoch:0,inventarios:[],lineas:[],inv:null,pendientes:[],almacen:false,sync:false,formulario:false,scanOcupado:false,cargandoLineas:false,bloquearScope:false,scopeLineas:null,cursorInv:null,cursorLineas:null};
@@ -227,14 +229,57 @@ function celdaProducto(row){
 }
 function celdaPosicion(row){
  const location=el('td');location.className='conteo-posicion';
- location.append(el('strong',row.posicion||'Sin posición registrada'),el('small','Serie: '+(row.serie||'—')),el('small','Lote: '+(row.lote||'—')));
- for(const [k,label] of [['codigo_cliente_erp','Cliente ERP'],['estado_mercancia','Estado'],['categoria','Categoría'],['partida','Partida'],['despacho','Despacho'],['abc','ABC']])if(row[k])location.append(el('small',label+': '+row[k]));
+ location.append(el('strong',row.posicion||'Sin posición registrada'),el('small','Serie: '+(row.serie||'—'),'detalle-extra'),el('small','Lote: '+(row.lote||'—'),'detalle-extra'));
+ for(const [k,label] of [['codigo_cliente_erp','Cliente ERP'],['estado_mercancia','Estado'],['categoria','Categoría'],['partida','Partida'],['despacho','Despacho'],['abc','ABC']])if(row[k])location.append(el('small',label+': '+row[k],'detalle-extra'));
  location.dataset.orden=row.posicion||'';return location;
 }
 function celdaEstado(row){
  const estado=el('td');estado.append(etiquetaEstado(row));
  if(borradores.has(row.id))estado.append(el('small','Borrador sin confirmar','borrador-etiqueta'));
+ // Con los tres conteos completos la diferencia se arregla con un ajuste
+ // auditado, no contando otra vez. Abre el formulario que ya existe, con sus
+ // listas de motivo y justificacion.
+ if(metaTabla?.puedeAjustar===true&&!row.agrupada&&['EN_PROCESO','EN_VALIDACION'].includes(state.inv?.estado||'')
+    &&[row.conteo_1,row.conteo_2,row.conteo_final].every(v=>v!==null&&v!==undefined)){
+  const a=el('button','Ajustar','texto-boton ajustar-conteo');a.type='button';
+  a.title='Registrar el ajuste de esta linea con motivo y justificacion';
+  a.disabled=state.bloquearScope||state.soloLectura;
+  a.onclick=()=>document.dispatchEvent(new CustomEvent('ims:abrir-ajuste',{detail:{inventarioId:state.inv.id,linea:row}}));
+  estado.append(a);
+ }
+ // Anular es cosa del lider de conteo: el servidor lo comprueba otra vez.
+ if(puedeAnularse(row,{puedeReiniciar:metaTabla?.puedeReiniciar===true,estadoInventario:state.inv?.estado})){
+  const b=el('button','Anular','texto-boton anular-conteo');b.type='button';
+  b.title='Borrar C1, C2, C3 y el ajuste de esta linea, con motivo y justificacion';
+  b.disabled=state.bloquearScope||state.soloLectura;
+  b.onclick=()=>void anularConteo(row);
+  estado.append(b);
+ }
  return estado;
+}
+/** Borra los conteos de una linea y la deja por contar. Los conteos anteriores
+ * quedan en la auditoria con quien los anulo. */
+async function anularConteo(row){
+ const c=contexto(),id=state.inv?.id;if(!id)return;
+ const motivo=await pedirMotivoAnulacion(row,{formatear:mostrarCantidad});
+ if(!motivo||!actual(c)||state.inv?.id!==id)return;
+ state.formulario=true;
+ try{
+  // La tabla de conteo no trae la version del inventario, que el servidor
+  // exige para no pisar un cambio de otro: se pide fresca antes de anular.
+  const d=await api('/api/operacion/inventarios/'+id);
+  if(!actual(c)||state.inv?.id!==id)return;
+  const versionEsperada=d?.inventario?.version;
+  if(!versionEsperada)throw Error('No se pudo leer la version del inventario. Actualiza la tabla y repite la anulacion.');
+  await api('/api/operacion/reiniciar',{method:'POST',body:{operacionId:crypto.randomUUID(),
+   inventarioId:id,versionEsperada,lineaId:row.id,versionLinea:row.version,motivo}});
+  if(!actual(c)||state.inv?.id!==id)return;
+  borradores.delete(row.id);elegidas.delete(row.id);edicionesCantidad.delete(row.id);
+  ultimaCaptura=null;$('ims-resultado-captura').hidden=true;
+  aviso('Conteo anulado: '+row.sku+' en '+(row.posicion||'sin posicion')+' vuelve a quedar por contar. '+motivo);
+  await cargarLineas();
+ }catch(e){errorActual(e,c);}
+ finally{state.formulario=false;}
 }
 function celdaNota(row,k,titulo){
  const td=el('td',undefined,'conteo-notas'),campo=el('input'),d=borradores.get(row.id);
@@ -324,7 +369,7 @@ function pintarLineas(){
      const valor=c.lee?c.lee(row):null;
      const texto=valor===null||valor===undefined||valor===''?'—':String(valor);
      const td=el('td',texto,c.clase||undefined);
-     td.dataset.etiqueta=c.titulo;
+     td.dataset.etiqueta=c.titulo;td.dataset.col=c.id;
      if(texto!=='—')td.title=c.titulo+': '+texto;
      tr.append(td);
     }
@@ -480,6 +525,51 @@ async function guardarCantidadFila(row,valor){
 $('ims-guardar-masivo').onclick=async()=>{if(state.formulario||state.guardandoMasivo||state.bloquearScope||state.soloLectura||!state.almacen||!state.inv)return;const c=contexto();state.guardandoMasivo=true;state.formulario=true;let confirmadas=0;try{await lecturas.terminar();await Promise.all([...escriturasBorrador.values()]);for(const [id,edicion]of [...edicionesCantidad]){if(!actual(c))break;await encolarBorrador(edicion.row,edicion.valor);if(edicionesCantidad.get(id)===edicion)edicionesCantidad.delete(id);}await Promise.all([...escriturasBorrador.values()]);for(const id of [...elegidas]){if(!actual(c))break;const d=borradores.get(id),row=state.lineas.find(r=>r.id===id)||d?.fila;if(!d||!row)continue;await enviarBorrador(row,d,c);confirmadas++;}if(actual(c)){aviso(confirmadas+' capturas confirmadas. Las demás conservan su borrador.');await cargarLineas();}}catch(e){errorActual(e,c);}finally{state.guardandoMasivo=false;state.formulario=false;if(actual(c))await actualizarPendientes();}};
 $('ims-todas-filas').onchange=()=>{for(const e of document.querySelectorAll('[data-elegir]')){if(e.disabled||!e.getClientRects().length)continue;e.checked=$('ims-todas-filas').checked;e.checked?elegidas.add(e.dataset.elegir):elegidas.delete(e.dataset.elegir);}};
 $('ims-info-extra').onchange=()=>{document.body.classList.toggle('ims-info-extra',$('ims-info-extra').checked);$('ims-ojo-info').setAttribute('aria-pressed',String($('ims-info-extra').checked));};$('ims-ojo-info').onclick=()=>{$('ims-info-extra').checked=!$('ims-info-extra').checked;$('ims-info-extra').onchange();};
+/** El codigo no esta en la posicion que se esta contando. En vez de un error
+ * sin salida, se busca en el resto del inventario y se dice donde esta y en que
+ * estado, con un boton para ir a contar alli. No se registra nada: contar aqui
+ * lo que fisicamente esta en otra posicion falsearia las dos. */
+async function avisarDondeEsta({c,id,sku,valor,posicionIntento}){
+ const box=$('ims-scan-coincidencias');box.replaceChildren();
+ const coincide=l=>l.sku.toUpperCase()===sku.toUpperCase()||l.serie?.toUpperCase()===valor.toUpperCase();
+ let otras=[];
+ try{
+  const q=new URLSearchParams({buscar:sku,limite:'100'});if(location.pathname==='/ims')q.set('agrupar','1');
+  const r=await api('/api/inventarios/'+id+'/lineas?'+q);
+  if(!actual(c)||state.inv?.id!==id)return;
+  validarPagina(r,'lineas');
+  otras=r.datos.filter(l=>coincide(l)&&String(l.posicion??'').trim()!==String(posicionIntento??'').trim());
+ }catch(e){
+  if(actual(c))aviso('No se encontro el codigo en esta ubicacion y la consulta del resto fallo: '+e.message,true);
+  return;
+ }
+ if(!posicionIntento){
+  aviso('El codigo '+valor+' no tiene una linea autorizada para contar en este inventario.',true);
+  return;
+ }
+ if(!otras.length){
+  aviso('El codigo '+valor+' no tiene una linea autorizada en '+posicionIntento+' ni en ninguna otra ubicacion de este inventario.',true);
+  return;
+ }
+ // Aviso, no error: el operario no hizo nada mal, el articulo esta en otro sitio.
+ aviso('El codigo '+valor+' no esta en '+posicionIntento+'. Esta en '+otras.map(l=>l.posicion||'sin posicion').join(', ')+'.');
+ box.append(el('strong','El codigo '+valor+' no pertenece a '+posicionIntento+'. No se registro ninguna captura.'));
+ for(const l of otras){
+  const detalle=[l.sku,l.posicion||'sin posicion',estadoLinea(l).texto];
+  if(state.mostrarTeorico&&l.depot!==undefined&&l.depot!==null)detalle.push('teorico '+mostrarCantidad(l.depot));
+  for(const [k,t] of [['serie','Serie'],['lote','Lote'],['cliente','Cliente']])if(l[k])detalle.push(t+': '+l[k]);
+  const fila=el('div',undefined,'wms-tools');
+  fila.append(el('span',detalle.join(' · ')));
+  if(l.posicion){
+   const ir=el('button','Contar en '+l.posicion,'secundario');ir.type='button';
+   ir.onclick=()=>{box.replaceChildren();document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:id,posicion:l.posicion}}));};
+   fila.append(ir);
+  }
+  box.append(fila);
+ }
+ const cerrar=el('button','Entendido','texto-boton');cerrar.type='button';
+ cerrar.onclick=()=>box.replaceChildren();box.append(cerrar);
+}
 async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento,clienteIntento}){
  if(!actual(c)||state.inv?.id!==id)throw Error('La lectura pertenece a otro inventario.');
  if(state.posicionLineas!==posicionIntento)throw Error('La ubicación cambió. Repite la lectura en la ubicación elegida.');
@@ -490,11 +580,37 @@ async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento
   const r=await api('/api/inventarios/'+id+'/lineas?'+q);if(!actual(c))return;validarPagina(r,'lineas');
   const rs=r.datos.filter(l=>(l.sku.toUpperCase()===sku.toUpperCase()||l.serie?.toUpperCase()===valor.toUpperCase())&&l.puede_contar);
   if(r.siguiente)throw Error('Hay más coincidencias. Selecciona primero una ubicación exacta.');
-  if(!rs.length)throw Error('No hay una línea autorizada para ese código en esta ubicación.');
+  if(!rs.length){await avisarDondeEsta({c,id,sku,valor,posicionIntento});return;}
   let row=rs[0];if(rs.length>1){
-   row=await new Promise((resolve,reject)=>{state.cancelarEleccion=()=>{state.cancelarEleccion=null;$('ims-scan-coincidencias').replaceChildren();reject(Error('La selección cambió. Repite la lectura.'));};const box=$('ims-scan-coincidencias');box.replaceChildren(el('strong','Elige qué existencia estás contando. Las demás se conservan.'));
-    for(const l of rs){const atributos=[l.sku,l.posicion,l.cliente,...[['lote','Lote'],['estado_mercancia','Estado'],['categoria','Categoría'],['partida','Partida'],['despacho','Despacho'],['codigo_cliente_erp','Cliente ERP'],['serie','Serie']].filter(([k])=>l[k]).map(([k,t])=>t+': '+l[k])];const b=el('button',atributos.join(' · '),'secundario');b.type='button';b.onclick=()=>{state.cancelarEleccion=null;box.replaceChildren();resolve(l);};box.append(b);}
-    const cancelar=el('button','Cancelar esta lectura');cancelar.type='button';cancelar.onclick=()=>{state.cancelarEleccion=null;box.replaceChildren();reject(Error('Lectura cancelada sin modificar capturas.'));};box.append(cancelar);
+   row=await new Promise((resolve,reject)=>{
+    state.cancelarEleccion=()=>{state.cancelarEleccion=null;$('ims-scan-coincidencias').replaceChildren();reject(Error('La selección cambió. Repite la lectura.'));};
+    const box=$('ims-scan-coincidencias');box.replaceChildren();
+    const {comunes,opciones}=resumirCoincidencias(rs),{cuantas,comun}=tituloCoincidencias(rs);
+    const porId=new Map(rs.map(l=>[l.id,l]));
+    box.append(el('strong','Elige la ubicación que estás contando · '+cuantas+' existencias. Las demás se conservan.'));
+    if(comun)box.append(el('small','Todas comparten: '+comun,'nota'));
+    const lista=el('div',undefined,'coincidencias-lista');
+    const buscar=el('input');buscar.type='search';buscar.className='coincidencias-buscar';
+    buscar.placeholder='Filtrar por ubicación…';buscar.setAttribute('aria-label','Filtrar las ubicaciones del código leído');
+    const pintar=()=>{
+     const vistas=ordenarCoincidencias(filtrarCoincidencias(opciones,buscar.value));
+     lista.replaceChildren(...(vistas.length?vistas.map(o=>{
+      const l=porId.get(o.id),b=el('button',undefined,'coincidencia');b.type='button';
+      b.append(el('strong',o.posicion));
+      b.append(el('small',estadoLinea(l).texto));
+      if(state.mostrarTeorico&&l.depot!==undefined&&l.depot!==null)b.append(el('small','Teórico '+mostrarCantidad(l.depot)));
+      for(const d of o.distintivos)b.append(el('small',d));
+      b.setAttribute('aria-label','Contar en '+o.posicion+(o.distintivos.length?' · '+o.distintivos.join(' · '):''));
+      b.onclick=()=>{state.cancelarEleccion=null;box.replaceChildren();resolve(l);};
+      return b;}):[el('small','Ninguna ubicación coincide con «'+buscar.value+'».','nota')]));
+    };
+    buscar.oninput=pintar;
+    // El buscador solo estorba con pocas opciones.
+    if(opciones.length>6)box.append(buscar);
+    box.append(lista);pintar();
+    const cancelar=el('button','Cancelar esta lectura','texto-boton');cancelar.type='button';
+    cancelar.onclick=()=>{state.cancelarEleccion=null;box.replaceChildren();reject(Error('Lectura cancelada sin modificar capturas.'));};
+    box.append(cancelar);
    });
   }
   if(!actual(c)||state.inv?.id!==id||state.posicionLineas!==posicionIntento)throw Error('El inventario o la ubicación cambió. Repite la lectura.');

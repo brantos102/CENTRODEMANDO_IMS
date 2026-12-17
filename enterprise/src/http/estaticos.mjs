@@ -9,6 +9,8 @@ const FILES={
   '/assets/ingreso-google.mjs':['ingreso-google.mjs','text/javascript; charset=utf-8'],
   '/assets/catalogo-ajustes.mjs':['catalogo-ajustes.mjs','text/javascript; charset=utf-8'],
   '/assets/columnas-conteo.mjs':['columnas-conteo.mjs','text/javascript; charset=utf-8'],
+  '/assets/anular-conteo.mjs':['anular-conteo.mjs','text/javascript; charset=utf-8'],
+  '/assets/coincidencias-conteo.mjs':['coincidencias-conteo.mjs','text/javascript; charset=utf-8'],
   '/assets/itsa-icono.svg':['itsa-icono.svg','image/svg+xml'],
   '/assets/itsa-marca.svg':['itsa-marca.svg','image/svg+xml'],
   '/assets/vendor/SchibstedGrotesk.ttf':['vendor/SchibstedGrotesk.ttf','font/ttf'],
