@@ -915,3 +915,20 @@ test('sin evento solo los asignados reciben aviso y repetir la creación no dupl
  const [jobs]=await pool.execute("SELECT parametros FROM ims_cm_trabajo WHERE tipo='ASIGNACION_DIRECTA' AND actor_id=?",[f.actor]);
  assert.deepEqual(jobs.map(x=>JSON.parse(x.parametros).destinatario),[a.actorId]);
 });
+
+test('prorrogar y cancelar el plazo de inventario conserva el evento y sus fechas',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),principal={actorId:f.actor};
+ const limite='2099-01-01T12:00:00',solicitud={...f.solicitud,limite,evento:{...f.solicitud.evento,limite}};
+ const r=await crearDesdeCentro({pool:runtime,principal,solicitud});
+ const leer=async()=> (await consultarCentro(runtime,principal,'avisos')).plazos.filter(x=>[r.inventarioId,r.eventoId].includes(x.id));
+ const plazos=await leer(),i=plazos.find(x=>x.clase==='INVENTARIO'),e=plazos.find(x=>x.clase==='EVENTO');
+ assert.equal(i.limite,limite);assert.equal(e.limite,limite);
+ const cambiar=(plazo,accion)=>mutarCentro({pool:runtime,principal,tipo:'cambiar-plazo',solicitud:{
+  operacionId:randomUUID(),clase:'INVENTARIO',id:i.id,plazo,accion,motivo:'Reconteo',limite:'2099-01-02T08:15:30'}});
+ await cambiar(i.plazo,'EXTENDER');
+ await assert.rejects(cambiar(i.plazo,'CANCELAR'));
+ const nuevo=(await leer()).find(x=>x.id===i.id);
+ assert.equal(nuevo.limite,'2099-01-02T08:15:30');
+ await cambiar(nuevo.plazo,'CANCELAR');
+ assert.deepEqual(await leer(),[e]);
+});

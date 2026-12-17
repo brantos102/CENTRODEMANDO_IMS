@@ -57,3 +57,26 @@ test('Calendar no reenvía invitación por pasar a En curso y retira los avisos 
  await sincronizarEventoGoogle({calendario:'primary',notificarEquipo:true},e,mock);
  assert.deepEqual(actualizacion.reminders,{useDefault:false});assert.equal(actualizacion.attendees[0].responseStatus,'accepted');
 });
+
+test('prórrogas sucesivas conservan autor, invalidan trabajos y rechazan cambios simultáneos',async()=>{
+ const {cambiarPlazo,plazosAbiertos}=await import('../src/centro/plazos.mjs');
+ const id=crypto.randomUUID(),plazo=crypto.randomUUID(),autor=crypto.randomUUID();
+ const rows=[{tipo:'plazo',id:plazo,inventarioId:id,autor,limite:'2026-12-10T09:00:00'}];
+ const c={execute:async sql=>sql.includes('FROM ims_cm_auditoria')?[rows]:[[{sede:'GYE'}]]};
+ const pf={rol:'LIDER',permisos:{crear:true},modulos:{notificaciones:true},sedes:['GYE']};
+ const s={id,plazo,clase:'INVENTARIO',accion:'EXTENDER',motivo:'Reconteo',limite:'2026-12-14T09:01'};
+ const cambiar=(sol={},perfil={})=>cambiarPlazo(c,{...pf,...perfil},{...s,...sol},Date.parse('2026-12-14T14:00:00Z'));
+ for(const perfil of [{rol:'OPERARIO'},{rol:'COORDINADOR'},{sedes:['UIO']}])await assert.rejects(cambiar({},perfil));
+ for(const sol of [{motivo:' '},{limite:''},{limite:'2026-12-14T09:00:00'},{limite:'2026-12-10T09:00'}])await assert.rejects(cambiar(sol));
+ const aplicar=({resultado})=>rows.unshift({...resultado,tipo:'cambiar-plazo',limite:resultado.limite??'null',id:crypto.randomUUID()});
+ const r=await cambiar();assert.equal(r.antes.limite,rows[0].limite);aplicar(r);
+ await assert.rejects(cambiar({accion:'CANCELAR'}));
+ const [x]=await plazosAbiertos(c,pf.sedes);
+ assert.equal(x.autor,autor);assert.notEqual(x.id,plazo);assert.equal(x.limite,'2026-12-14T09:01:00');
+ assert.equal((await avisarPlazo(c,{parametros:JSON.stringify({plazo})},pf.sedes,assert.fail)).omitido,true);
+ aplicar(await cambiar({plazo:x.id,limite:'2026-12-14T09:01:01'}));
+ const [y]=await plazosAbiertos(c,pf.sedes);assert.notEqual(y.id,x.id);
+ aplicar(await cambiar({plazo:y.id,accion:'CANCELAR'},{rol:'ADMIN'}));
+ assert.deepEqual(await plazosAbiertos(c,pf.sedes),[]);
+ await assert.rejects(cambiar({plazo:y.id,limite:'2027-01-02T11:00'}));
+});

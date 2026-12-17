@@ -1,7 +1,7 @@
 import {misAsignaciones} from './asignaciones.mjs';
 import {ambasSedes,administraCuenta} from './dominio.mjs';
 import {lector,guardarClientes,asignaciones,consultarClientes} from './consulta-clientes.mjs';
-import {guardarPlazo,plazosAbiertos,vencido} from './plazos.mjs';
+import {guardarPlazo,cambiarPlazo,plazosAbiertos,vencido} from './plazos.mjs';
 import {leerConsolidado} from './consolidado-visor.mjs';
 import {auditoriaInventarios,kpisClientes,observacionesInventarios} from './auditoria-inventarios.mjs';
 import {nombreCliente} from './clientes-identidad.mjs';
@@ -83,7 +83,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
    JOIN ims_op_permiso pe ON pe.actor_id=a.actor_id AND pe.inventario_id=i.id AND pe.puede_contar=1
    WHERE i.estado='EN_PROCESO' ORDER BY i.codigo_operativo DESC LIMIT 100`,[p.actorId]):[[]];
   const plazos=(await plazosAbiertos(c,pf.sedes)).filter(x=>['LIDER','ADMIN'].includes(pf.rol)||x.autor===p.actorId||x.responsable_id===p.actorId)
-   .map(x=>({titulo:x.titulo,sede:x.sede,limite:x.limite,vencido:vencido(x)}));
+   .map(x=>({clase:x.inventarioId?'INVENTARIO':'EVENTO',...(['ADMIN','LIDER'].includes(pf.rol)&&pf.permisos.crear?{plazo:x.id,id:x.inventarioId||x.eventoId}:{}),titulo:x.titulo,sede:x.sede,limite:x.limite,vencido:vencido(x)}));
   return {asignaciones:pf.rol==='OPERARIO'&&pf.permisos.contar?await misAsignaciones(c,p.actorId):[],plazos,trabajos,tareas,disponibles,solicitudes:solicitudes.map(({resultado,...x})=>({...x,...parse(resultado)}))};
  }
  if(recurso==='auditoria-inventarios')return auditoriaInventarios(c,p,pf);
@@ -276,6 +276,8 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    exigir(pf.permisos.solicitar&&pf.sedes.includes(s.sede),'SIN_PERMISO','Solicitud fuera de tu sede.');
    exigir(['INVENTARIO','EVENTO'].includes(s.clase));
    resultado={sede:s.sede,clase:s.clase,detalle:texto(s.detalle,400,true),autor:p.actorId};
+  }else if(tipo==='cambiar-plazo'){
+   ({resultado,antes,despues}=await cambiarPlazo(c,pf,s));
   }else if(tipo==='atender'){
    exigir(pf.permisos.crear&&pf.modulos.notificaciones,'SIN_PERMISO','Solo los responsables pueden atender solicitudes.');
    await c.execute("SELECT actor_id FROM ims_cm_perfil WHERE actor_id=? FOR UPDATE",[uuid(s.autor)]);
@@ -309,7 +311,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    await c.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND papel='RESPONSABLE' AND actor_id<>?",[e.id,s.responsableId]);await asignarEquipo(c,e.id,s.responsableId,'RESPONSABLE');await permisosEquipo(c,e.id);despues={responsableId:s.responsableId,responsableNombre:u.nombre};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),...despues};
   }else if(tipo==='evento'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no crea eventos.');const e=evento(s);exigir(pf.sedes.includes(e.sede),'SIN_PERMISO','Sede no autorizada.');
-   exigir(!s.eventoId||!s.limite,'SOLICITUD_INVALIDA','El límite se define al crear la tarea.');
+   exigir(!s.eventoId||!s.limite,'SOLICITUD_INVALIDA','Para extender o cancelar un límite, abre Avisos → Plazos abiertos.');
    if(s.eventoId){uuid(s.eventoId);const [[old]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[s.eventoId]);exigir(old&&pf.sedes.includes(old.sede),'SIN_PERMISO','Evento no autorizado.');exigir(['ADMIN','LIDER'].includes(pf.rol)||old.responsable_id===p.actorId||!old.responsable_id&&pf.permisos.crear,'SIN_PERMISO','Solo líderes y administración pueden modificar esta tarea y sus colaboradores.');exigir(String(old.version)===String(s.version),'VERSION_DESACTUALIZADA','El evento cambió. Actualiza antes de guardar.');exigir(old.estado!=='Entregado','INVENTARIO_NO_EDITABLE','La entrega ya está registrada.');
     if(old.sede!==e.sede||old.cliente!==e.cliente){const [[v]]=await c.execute('SELECT COUNT(*) n FROM ims_cm_vinculo WHERE evento_id=?',[s.eventoId]);exigir(Number(v.n)===0,'INVENTARIO_NO_EDITABLE','El evento vinculado conserva su sede y cliente. Crea otro evento para una operación distinta.');}
     if(!Object.hasOwn(s,'fechaFin'))e.fecha_fin=date(old.fecha_fin);

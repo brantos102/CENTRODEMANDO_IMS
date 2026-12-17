@@ -111,11 +111,42 @@ function configurarAvisos(perfil,s){
  const botones=[header,document.querySelector('body.centro-mando>header'),document.querySelector('.ims-header-acciones')].filter(Boolean).map(h=>{
   const b=boton('Avisos',()=>{pendientes=0;marcar();dialog.showModal();void cargar();});b.hidden=true;h.append(b);b.hidden=false;return b;
  });
+ let editorPlazo=null;
+ function editarPlazo(x,accion){
+  const extender=accion==='EXTENDER',titulo=extender?'Extender plazo':'Cancelar plazo';
+  const d=make('dialog',null,'ims-bandeja ims-plazo'),form=make('form'),fecha=make('input'),motivo=make('textarea'),estado=make('p');
+  editorPlazo=d;d.setAttribute('aria-label',titulo);
+  form.append(make('h2',titulo),make('strong',[x.clase,x.sede,x.titulo].join(' · ')),make('p','Límite vigente en Ecuador · '+x.limite.replace('T',' ')));
+  if(extender){
+   const label=make('label','Nuevo límite · Ecuador (UTC−5)');
+   fecha.type='datetime-local';fecha.step='1';fecha.required=true;fecha.min=x.limite;fecha.value=x.limite;
+   label.append(fecha);form.append(label);
+  }else form.append(make('p','Se retirará el límite y dejarán de generarse alertas de este plazo. La actividad, los conteos y los demás plazos se conservarán.'));
+  const label=make('label','Motivo del cambio');
+  motivo.maxLength=400;motivo.required=true;motivo.rows=3;label.append(motivo);
+  const volver=boton('Volver',()=>d.close()),guardar=make('button',extender?'Guardar extensión':'Confirmar cancelación');
+  guardar.type='submit';estado.setAttribute('role','alert');estado.className='error';
+  form.append(label,estado,volver,guardar);d.append(form);document.body.append(d);
+  d.onclose=()=>{d.remove();editorPlazo=null;};
+  d.oncancel=e=>{if(guardar.disabled)e.preventDefault();};
+  form.onsubmit=async e=>{
+   e.preventDefault();if(guardar.disabled)return;
+   if(!motivo.value.trim()){estado.textContent='Indica el motivo del cambio.';return;}
+   guardar.disabled=volver.disabled=true;estado.textContent='Guardando…';
+   try{
+    const r=await consulta('cambiar-plazo',{id:x.id,plazo:x.plazo,clase:x.clase,accion,motivo:motivo.value.trim(),...(extender?{limite:fecha.value}:{})});
+    d.close();anterior='';await cargar();
+    estadoAvisos.textContent=r.limite?'Plazo extendido hasta '+r.limite.replace('T',' ')+' EC.':'Plazo cancelado. La actividad se conserva.';
+    dialog.scrollTop=0;
+   }catch(error){estado.textContent=error.message;guardar.disabled=volver.disabled=false;}
+  };
+  d.showModal();
+ }
  function marcar(){for(const b of botones)b.textContent=pendientes?'Avisos · '+pendientes:'Avisos';}
  barra.append(make('h2','Avisos de IMS'),boton('Actualizar',()=>void cargar()),boton('Cerrar',()=>dialog.close()));
  estadoAvisos.setAttribute('role','status');dialog.setAttribute('aria-label','Avisos de IMS');dialog.append(barra,estadoAvisos,formulario,local,lista);document.body.append(dialog);
  const asignadas=avisarAsignaciones(s.usuario?.actorId);
- const cerrar=()=>{asignadas.cerrar();activo=false;clearInterval(reloj);obs.disconnect();dialog.close();dialog.remove();botones.forEach(b=>b.remove());document.removeEventListener('ims:sesion-cerrada',cerrar);};
+ const cerrar=()=>{editorPlazo?.remove();asignadas.cerrar();activo=false;clearInterval(reloj);obs.disconnect();dialog.close();dialog.remove();botones.forEach(b=>b.remove());document.removeEventListener('ims:sesion-cerrada',cerrar);};
  const obs=new MutationObserver(ms=>{
   for(const m of ms){
    const el=m.target.nodeType===1?m.target:m.target.parentElement;
@@ -168,7 +199,10 @@ function configurarAvisos(perfil,s){
      fila.append(make('p',[x.sede,x.clase,x.nombre,x.detalle,Number(x.atendida)?'Atendida':'Pendiente'].join(' · ')));
      if(!Number(x.atendida)&&perfil.permisos.crear){const b=boton('Marcar atendida',()=>ejecutar(b,'atender',{autor:x.autor,solicitudId:x.id}));fila.append(b);}
     });
-    grupo('Plazos abiertos',datos.plazos||[],(fila,x)=>fila.append(make('p',[x.vencido?'Plazo vencido':'Vence',x.limite.replace('T',' ')+' EC',x.sede,x.titulo].join(' · '),x.vencido?'error':'')));
+    grupo('Plazos abiertos',datos.plazos||[],(fila,x)=>{
+     fila.append(make('p',[x.clase,x.sede,x.titulo,x.vencido?'Vencido':'Vence',x.limite.replace('T',' ')+' EC'].filter(Boolean).join(' · '),x.vencido?'error':''));
+     if(x.plazo&&x.id)fila.append(boton('Extender plazo',()=>editarPlazo(x,'EXTENDER')),boton('Cancelar plazo',()=>editarPlazo(x,'CANCELAR')));
+    });
     grupo('Inventarios asignados',datos.asignaciones||[],(fila,x)=>fila.append(asignadas.enlace(x)));
     grupo('Mis tareas',datos.tareas,(fila,x)=>fila.append(make('p',[String(x.fecha_inicio).slice(0,10),x.sede,x.titulo,x.estado].join(' · '))));
     grupo('Mis trabajos',datos.trabajos,(fila,x)=>fila.append(make('p',x.tipo.replaceAll('_',' ')+' · '+x.estado+(x.estado==='EJECUTANDO'?' · '+x.progreso+'%':''),x.estado==='ERROR'?'error':'')));
