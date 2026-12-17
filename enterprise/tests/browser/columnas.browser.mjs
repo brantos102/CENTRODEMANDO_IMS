@@ -185,3 +185,31 @@ test('el conteo a ciegas no arma columnas de stock, ni en la vista de planilla',
  await p.locator('#columnas-conteo-selector summary').click();
  assert.equal(await p.locator('#columnas-conteo-lista label').filter({hasText:'DEPOT'}).count(),0);
 });
+
+test('el panel del filtro no lo recorta la tabla ni queda fuera de la pantalla',async t=>{
+ const f=await fixture(t),p=f.page,id=await crear(f,'161226_REC_'+f.actor.slice(0,8));
+ await abrirTabla(p,id,f.correo);
+ await p.locator('#vista-columnas').selectOption('PLANILLA');
+ await p.waitForFunction(()=>[...document.querySelectorAll('#lineas-encabezado th')].some(t=>t.dataset.titulo==='LOTE'));
+ // Pantalla corta y pocas filas: la tabla queda mas baja que el panel. Dentro
+ // del contenedor con desplazamiento, el boton de quitar el filtro se
+ // recortaba y los clics los recibia la pagina de debajo.
+ await p.setViewportSize({width:1280,height:520});
+ for(const col of ['lote','cat_log','nueva_posicion','accion','motivo','sku','posicion']){
+  const boton=p.locator('#lineas-encabezado th[data-col='+col+'] .tabla-filtro-boton');
+  if(!await boton.count())continue;   // columnas sin filtro
+  await boton.click();
+  const panel=p.locator('#lineas-encabezado th[data-col='+col+'] .tabla-filtro-panel');
+  await panel.waitFor({state:'visible'});
+  const estado=await p.evaluate(c=>{
+   const panel=document.querySelector('#lineas-encabezado th[data-col='+c+'] .tabla-filtro-panel');
+   const b=panel.getBoundingClientRect(),q=panel.querySelector('.tabla-filtro-limpiar').getBoundingClientRect();
+   const encima=document.elementFromPoint(q.x+q.width/2,q.y+q.height/2);
+   return {dentro:b.left>=0&&b.top>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1,
+    alcanzable:!!panel.contains(encima),tapa:encima?.className||encima?.id||null};
+  },col);
+  assert.equal(estado.dentro,true,'el panel de '+col+' se sale de la pantalla');
+  assert.equal(estado.alcanzable,true,'el boton de quitar filtro de '+col+' lo tapa '+estado.tapa);
+  await p.keyboard.press('Escape');
+ }
+});

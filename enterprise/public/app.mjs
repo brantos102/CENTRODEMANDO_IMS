@@ -251,7 +251,7 @@ function celdaAccion(row){
  else if(!state.soloLectura&&row.puede_contar&&state.inv?.estado==='EN_PROCESO'&&etapa&&state.almacen){
    const b=el('button','Contar · '+etapa,'primario');b.type='button';b.setAttribute('aria-label','Contar · '+etapa);b.title='Abrir detalle de captura: cantidad, observación y nueva posición';b.textContent='C'+etapa+' →';b.classList.add('conteo-detalle');b.disabled=state.bloquearScope;b.addEventListener('click',()=>{$('ims-scan-etapa').value=String(etapa);abrirConteo(row);});action.append(b);const elegir=el('input');elegir.type='checkbox';elegir.disabled=state.bloquearScope;elegir.checked=elegidas.has(row.id);elegir.dataset.elegir=row.id;elegir.setAttribute('aria-label','Seleccionar '+row.sku+' en '+row.posicion);elegir.onchange=()=>elegir.checked?elegidas.add(row.id):elegidas.delete(row.id);action.prepend(elegir);const draft=borradores.get(row.id),input=el('input');input.dataset.borrador=row.id;input.onfocus=()=>indicarLinea(row);input.onblur=()=>indicarLinea(null);input.inputMode='decimal';input.placeholder=(row.agrupada?'Total C':'C')+etapa;input.setAttribute('aria-label',(row.agrupada?'Cantidad total ':'Cantidad ')+row.sku+' en '+row.posicion);input.value=edicionesCantidad.get(row.id)?.valor??draft?.cantidad??'';input.disabled=state.bloquearScope||borradorDesactualizado(row,draft);input.oninput=()=>edicionesCantidad.set(row.id,{row,valor:input.value});input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void guardarCantidadFila(row,input.value);}};input.onchange=()=>{if(state.formulario||state.scanOcupado)return;const edicion=edicionesCantidad.get(row.id)||{row,valor:input.value};void encolarBorrador(row,edicion.valor).then(()=>{if(edicionesCantidad.get(row.id)===edicion)edicionesCantidad.delete(row.id);}).catch(()=>{});};action.append(input);if(borradorDesactualizado(row,draft)){action.append(el('small','La línea cambió. Borrador: '+draft.cantidad+'. Revisa sus capturas antes de continuar.','error'));const descartar=el('button','Descartar borrador');descartar.type='button';descartar.onclick=async()=>{const c=contexto(),id=state.inv.id;try{await retirarBorrador(c.actorId,id,row.id);if(actual(c)&&state.inv?.id===id){borradores.delete(row.id);elegidas.delete(row.id);edicionesCantidad.delete(row.id);pintarLineas();}}catch(e){errorActual(e,c);}};action.append(descartar);}
  }else action.append(el('small',state.soloLectura||!row.puede_contar?'Solo lectura':!state.almacen?'Captura no disponible':etapa?'Consulta':'Etapas completas o por revisar'));
- if(state.centroDisponible){const foto=el('button','📷 Fotos','foto-linea');foto.type='button';foto.disabled=state.bloquearScope;foto.setAttribute('aria-label','Fotos de '+row.sku+' en '+row.posicion);foto.onclick=()=>{const c=contexto();void abrirEvidencias({linea:row,actorId:c.actorId,puedeGuardar:!state.soloLectura&&row.puede_contar&&state.inv?.estado==='EN_PROCESO',api,vigente:()=>actual(c)});};action.append(foto);}
+ if(state.centroDisponible){const foto=el('button',undefined,'foto-linea');foto.append('📷',el('span',' Fotos','etiqueta-boton'));foto.type='button';foto.disabled=state.bloquearScope;foto.setAttribute('aria-label','Fotos de '+row.sku+' en '+row.posicion);foto.onclick=()=>{const c=contexto();void abrirEvidencias({linea:row,actorId:c.actorId,puedeGuardar:!state.soloLectura&&row.puede_contar&&state.inv?.estado==='EN_PROCESO',api,vigente:()=>actual(c)});};action.append(foto);}
  actionCell.append(action);return actionCell;
 }
 const CELDAS_INTERACTIVAS={producto_compuesto:celdaProducto,posicion_compuesta:celdaPosicion,estado:celdaEstado,
@@ -266,6 +266,9 @@ function pintarEncabezado(cols){
  const fila=$('lineas-encabezado'),firma=cols.map(c=>c.id).join('|');
  if(fila.dataset.firma===firma)return false;
  fila.dataset.firma=firma;
+ // La hoja de estilos aprieta la tabla segun la vista: la planilla trae muchas
+ // mas columnas y no cabe con el alto de fila de la vista compacta.
+ fila.closest('table').dataset.vista=prefsColumnas.preset;
  fila.replaceChildren(...cols.map(c=>{
   const th=el('th',c.titulo,c.clase||undefined);
   th.dataset.col=c.id;th.dataset.titulo=c.titulo;
@@ -319,8 +322,10 @@ function pintarLineas(){
      const interactiva=CELDAS_INTERACTIVAS[c.id];
      if(interactiva){tr.append(interactiva(row));continue;}
      const valor=c.lee?c.lee(row):null;
-     const td=el('td',valor===null||valor===undefined||valor===''?'—':String(valor),c.clase||undefined);
+     const texto=valor===null||valor===undefined||valor===''?'—':String(valor);
+     const td=el('td',texto,c.clase||undefined);
      td.dataset.etiqueta=c.titulo;
+     if(texto!=='—')td.title=c.titulo+': '+texto;
      tr.append(td);
     }
     tbody.append(tr);

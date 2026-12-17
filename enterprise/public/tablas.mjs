@@ -110,6 +110,7 @@ export function prepararTabla(table){
   else if(ordenadas.length>mostradas.length){const n=document.createElement('small');n.textContent='Se muestran '+mostradas.length+' de '+ordenadas.length+' valores. Usa el buscador para acotar.';nodos.push(n);}
   lista.replaceChildren(...nodos);
   refrescarEstado(i,panel);
+  if(!panel.hidden)colocar(panel,heads[i].querySelector('.tabla-filtro-boton'));
  }
  function construirPanel(i,h){
   const panel=document.createElement('div');panel.className='tabla-filtro-panel';panel.hidden=true;
@@ -133,6 +134,22 @@ export function prepararTabla(table){
   paneles.set(i,panel);return panel;
  }
  const cerrarPaneles=salvo=>{for(const [i,p]of paneles)if(p!==salvo&&!p.hidden){p.hidden=true;heads[i].querySelector('.tabla-filtro-boton')?.setAttribute('aria-expanded','false');}};
+ /** El panel va en posicion fija y se coloca aqui: dentro de la tabla lo
+  * recortaba el contenedor con desplazamiento en cuanto el panel era mas alto
+  * que las filas cargadas, y el boton de quitar el filtro quedaba fuera. */
+ const colocar=(panel,boton)=>{
+  const r=boton.getBoundingClientRect();
+  panel.style.maxHeight=Math.max(180,innerHeight-24)+'px';
+  const ancho=panel.offsetWidth||230,alto=panel.offsetHeight||260;
+  const izq=Math.round(Math.min(Math.max(8,r.left),Math.max(8,innerWidth-ancho-8)));
+  // Si no cabe debajo, se abre hacia arriba antes que salirse de la pantalla.
+  const abajo=r.bottom+2,arriba=r.top-alto-2;
+  const top=Math.round(abajo+alto<=innerHeight-8||arriba<8?Math.min(abajo,Math.max(8,innerHeight-alto-8)):arriba);
+  panel.style.left=izq+'px';panel.style.top=top+'px';
+ };
+ const recolocar=()=>{for(const [i,p]of paneles)if(!p.hidden)colocar(p,heads[i].querySelector('.tabla-filtro-boton'));};
+ addEventListener('scroll',recolocar,true);addEventListener('resize',recolocar);
+ table.addEventListener('ims:tabla-reiniciada',()=>{removeEventListener('scroll',recolocar,true);removeEventListener('resize',recolocar);},{once:true});
  heads.forEach((h,i)=>{
   const nombre=titulo(h);
   if(!filtrables.includes(i)){const span=document.createElement('span');span.textContent=nombre;h.replaceChildren(span);return;}
@@ -140,8 +157,12 @@ export function prepararTabla(table){
   const abrir=document.createElement('button');abrir.type='button';abrir.className='tabla-filtro-boton';abrir.textContent='▼';
   abrir.setAttribute('aria-expanded','false');abrir.setAttribute('aria-label','Filtrar '+nombre);
   const panel=construirPanel(i,h);
-  abrir.onclick=e=>{e.stopPropagation();const abierto=panel.hidden;cerrarPaneles(panel);panel.hidden=!abierto;abrir.setAttribute('aria-expanded',String(abierto));if(abierto){llenarPanel(i,panel);panel.querySelector('.tabla-filtro-buscar').focus();}};
-  h.replaceChildren(b,abrir,panel);
+  abrir.onclick=e=>{e.stopPropagation();const abierto=panel.hidden;cerrarPaneles(panel);panel.hidden=!abierto;abrir.setAttribute('aria-expanded',String(abierto));if(abierto){llenarPanel(i,panel);colocar(panel,abrir);panel.querySelector('.tabla-filtro-buscar').focus();}};
+  // El titulo y el desplegable van en una misma linea base: con titulos de dos
+  // renglones, el triangulo se descolgaba a una esquina.
+  const cabeza=document.createElement('span');cabeza.className='tabla-encabezado';
+  cabeza.append(b,abrir);
+  h.replaceChildren(cabeza,panel);
   b.onclick=()=>{m.dir=m.col===i?-m.dir:1;m.col=i;pintar();};
  });
  input.oninput=()=>{m.q=input.value;pintar();};
