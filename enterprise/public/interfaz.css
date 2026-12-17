@@ -120,3 +120,15 @@ body[data-rol-interfaz=COORDINADOR] :is(#ims-scan-form,#ims-guardar-masivo,#ims-
 #dialog-ayuda-ims .ims-recorrido [aria-live]{line-height:1.5}
 #dialog-ayuda-ims>button:last-child{position:sticky;bottom:0}
 #dialog-ayuda-ims{box-sizing:border-box;max-width:94vw}@media(max-width:520px){#dialog-ayuda-ims{padding:12px}#dialog-ayuda-ims .ims-recorrido{padding:10px}}
+
+#operarios-directos{max-height:18rem;overflow:auto;overflow-wrap:anywhere}
+#operarios-directos label[hidden],#asignacion-directa[hidden]{display:none}
+dialog.ims-asignacion{box-sizing:border-box;width:min(94vw,34rem);max-height:90dvh;margin:auto;border:0;border-radius:20px;padding:clamp(18px,5vw,36px);color:#10284c;background:white;overflow:auto;overflow-wrap:anywhere}
+.ims-asignacion::backdrop{background:#071d41b8}
+dialog.ims-asignacion h2{font-size:1.6rem;line-height:1.25}
+dialog.ims-asignacion p{font-size:1rem}
+dialog.ims-asignacion a,dialog.ims-asignacion button{display:block;box-sizing:border-box;width:100%;padding:16px;margin:12px 0;font-size:1.1rem;font-weight:700;text-align:center;border-radius:12px;text-decoration:none;background:#174ed4;color:white}
+dialog.ims-asignacion button{background:#edf3ff;color:#17365d;border:0}
+@media(max-width:760px),(pointer:coarse){
+ dialog.ims-asignacion{width:100%;max-width:100%;height:100vh;height:100dvh;max-height:100%;border-radius:0;padding-block:max(26px,env(safe-area-inset-top)) max(26px,env(safe-area-inset-bottom))}
+}

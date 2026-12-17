@@ -73,6 +73,35 @@ const logoTerminal=document.querySelector('.ims-logo');if(logoTerminal){const im
 // Misma bandeja en todos los módulos. Los mensajes de pantalla solo viven
 // durante esta sesión. Las solicitudes y los trabajos se consultan en IMS.
 let bandeja=null;
+function avisarAsignaciones(actor){
+ const dialog=make('dialog',null,'ims-asignacion'),leidas=new Set();
+ dialog.setAttribute('aria-label','Inventarios asignados');
+ let firma='',actuales=[];
+ const clave=id=>'ims.asignacion.'+actor+'.'+id;
+ function leida(id){try{return leidas.has(id)||localStorage.getItem(clave(id))==='1';}catch{return leidas.has(id);}}
+ function marcar(id){leidas.add(id);try{localStorage.setItem(clave(id),'1');}catch{}}
+ function posponer(){actuales.forEach(x=>marcar(x.id));dialog.close();}
+ dialog.oncancel=posponer;
+ const enlace=x=>{
+  const a=make('a','Abrir inventario · '+x.sede+' · '+x.codigo_operativo);
+  a.href='/ims?inventario='+encodeURIComponent(x.id);a.onclick=()=>marcar(x.id);return a;
+ };
+ function actualizar(filas){
+  if(window.top!==window||document.hidden)return;
+  const abierto=location.pathname==='/ims'&&(document.getElementById('op-inventario')?.value||new URL(location.href).searchParams.get('inventario'));
+  const nuevas=filas.filter(x=>x.id!==abierto&&!leida(x.id));
+  if(!nuevas.length){dialog.close();return;}
+  if(!dialog.open&&(document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,select,[contenteditable=true]')))return;
+  const ids=JSON.stringify(nuevas.map(x=>x.id));
+  if(dialog.open&&firma===ids)return;
+  actuales=nuevas;firma=ids;
+  const despues=make('button','Ver después');despues.type='button';despues.autofocus=true;despues.onclick=posponer;
+  dialog.replaceChildren(make('h2',nuevas.length===1?'Tienes un inventario asignado':'Tienes '+nuevas.length+' inventarios asignados'),
+   make('p','Abre el conteo ahora o vuelve a encontrarlo en Avisos → Inventarios asignados.'),...nuevas.map(enlace),despues);
+  if(!dialog.open){document.body.append(dialog);dialog.showModal();}
+ }
+ return {actualizar,enlace,cerrar(){dialog.close();dialog.remove();}};
+}
 function configurarAvisos(perfil,s){
  bandeja?.cerrar();bandeja=null;
  if(!perfil||perfil.cambiar_clave||perfil.modulos?.notificaciones===false)return;
@@ -85,7 +114,8 @@ function configurarAvisos(perfil,s){
  function marcar(){for(const b of botones)b.textContent=pendientes?'Avisos · '+pendientes:'Avisos';}
  barra.append(make('h2','Avisos de IMS'),boton('Actualizar',()=>void cargar()),boton('Cerrar',()=>dialog.close()));
  estadoAvisos.setAttribute('role','status');dialog.setAttribute('aria-label','Avisos de IMS');dialog.append(barra,estadoAvisos,formulario,local,lista);document.body.append(dialog);
- const cerrar=()=>{activo=false;clearInterval(reloj);obs.disconnect();dialog.close();dialog.remove();botones.forEach(b=>b.remove());document.removeEventListener('ims:sesion-cerrada',cerrar);};
+ const asignadas=avisarAsignaciones(s.usuario?.actorId);
+ const cerrar=()=>{asignadas.cerrar();activo=false;clearInterval(reloj);obs.disconnect();dialog.close();dialog.remove();botones.forEach(b=>b.remove());document.removeEventListener('ims:sesion-cerrada',cerrar);};
  const obs=new MutationObserver(ms=>{
   for(const m of ms){
    const el=m.target.nodeType===1?m.target:m.target.parentElement;
@@ -129,6 +159,7 @@ function configurarAvisos(perfil,s){
   if(abriendo||!activo)return;abriendo=true;
   try{
    const datos=await consulta('avisos');if(!activo)return;
+   asignadas.actualizar(datos.asignaciones||[]);
    const firma=JSON.stringify(datos);
    if(firma!==anterior){
     lista.replaceChildren();
@@ -138,6 +169,7 @@ function configurarAvisos(perfil,s){
      if(!Number(x.atendida)&&perfil.permisos.crear){const b=boton('Marcar atendida',()=>ejecutar(b,'atender',{autor:x.autor,solicitudId:x.id}));fila.append(b);}
     });
     grupo('Plazos abiertos',datos.plazos||[],(fila,x)=>fila.append(make('p',[x.vencido?'Plazo vencido':'Vence',x.limite.replace('T',' ')+' EC',x.sede,x.titulo].join(' · '),x.vencido?'error':'')));
+    grupo('Inventarios asignados',datos.asignaciones||[],(fila,x)=>fila.append(asignadas.enlace(x)));
     grupo('Mis tareas',datos.tareas,(fila,x)=>fila.append(make('p',[String(x.fecha_inicio).slice(0,10),x.sede,x.titulo,x.estado].join(' · '))));
     grupo('Mis trabajos',datos.trabajos,(fila,x)=>fila.append(make('p',x.tipo.replaceAll('_',' ')+' · '+x.estado+(x.estado==='EJECUTANDO'?' · '+x.progreso+'%':''),x.estado==='ERROR'?'error':'')));
     grupo('Inventarios disponibles',datos.disponibles,(fila,x)=>{const b=boton((Number(x.tomado)?'Continuar conteo · ':'Tomar como operador · ')+x.codigo_operativo,()=>Number(x.tomado)?location.assign('/ims?inventario='+encodeURIComponent(x.id)):ejecutar(b,'tomar',{inventarioId:x.id}));fila.append(b);});

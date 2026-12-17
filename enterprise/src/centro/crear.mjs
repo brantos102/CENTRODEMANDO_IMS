@@ -1,3 +1,4 @@
+import {asignarDirectos} from './asignaciones.mjs';
 import {guardarPlazo} from './plazos.mjs';
 import {validarSeleccionDrive} from './drive-carpetas.mjs';
 import {asegurarDestino,replicarRutaDrive} from './carpetas.mjs';
@@ -106,6 +107,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
   }
   etapa='asignar permisos';
   await accesoWmsNuevo(c,resultado.inventarioId);
+  await asignarDirectos(c,p.actorId,s,resultado);
   if(s.fuente==='CSV'&&s.diagnosticoStock){exigir(Array.isArray(s.diagnosticoStock)&&JSON.stringify(s.diagnosticoStock).length<=50000,'SOLICITUD_INVALIDA','El diagnóstico CSV supera el límite.');diagnosticoStock=s.diagnosticoStock;}
   etapa='confirmar el inventario';
   resultado={...resultado,diagnosticoStock,operacionId:s.operacionId,eventoId:eventoId??null,carpetaId:destino.carpetaId,rutaDestino:destino.ruta??null,...(destinoDrive?{destinoDrive}:{})};

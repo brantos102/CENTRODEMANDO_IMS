@@ -1,3 +1,4 @@
+import {misAsignaciones} from './asignaciones.mjs';
 import {ambasSedes,administraCuenta} from './dominio.mjs';
 import {lector,guardarClientes,asignaciones,consultarClientes} from './consulta-clientes.mjs';
 import {guardarPlazo,plazosAbiertos,vencido} from './plazos.mjs';
@@ -83,7 +84,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
    WHERE i.estado='EN_PROCESO' ORDER BY i.codigo_operativo DESC LIMIT 100`,[p.actorId]):[[]];
   const plazos=(await plazosAbiertos(c,pf.sedes)).filter(x=>['LIDER','ADMIN'].includes(pf.rol)||x.autor===p.actorId||x.responsable_id===p.actorId)
    .map(x=>({titulo:x.titulo,sede:x.sede,limite:x.limite,vencido:vencido(x)}));
-  return {plazos,trabajos,tareas,disponibles,solicitudes:solicitudes.map(({resultado,...x})=>({...x,...parse(resultado)}))};
+  return {asignaciones:pf.rol==='OPERARIO'&&pf.permisos.contar?await misAsignaciones(c,p.actorId):[],plazos,trabajos,tareas,disponibles,solicitudes:solicitudes.map(({resultado,...x})=>({...x,...parse(resultado)}))};
  }
  if(recurso==='auditoria-inventarios')return auditoriaInventarios(c,p,pf);
  if(recurso==='conteos-google-estado'){

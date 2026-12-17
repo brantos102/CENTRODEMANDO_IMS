@@ -1,3 +1,4 @@
+import {encolarAsignaciones} from '../centro/asignaciones.mjs';
 import {insertarFilas} from './lineas-legado.mjs';
 import {evidenciaEntrega} from '../centro/dominio.mjs';
 import {MOTIVOS,JUSTIFICACIONES,categoriaAjuste} from '../../public/catalogo-ajustes.mjs';
@@ -203,6 +204,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    exigir(Number.isInteger(s.filasEsperadas)&&s.filasEsperadas>0&&Number(v.n)===s.filasEsperadas&&Number(v.maximo)===s.filasEsperadas&&decimal(v.total)===decimal(s.depotEsperado),
     'SOLICITUD_INVALIDA','La cantidad de filas o suma de stock no coincide. El borrador se conserva.');
    await c.execute('UPDATE ims_nat_inventario SET borrador=0 WHERE inventario_id=?',[n.id]);
+   if(legadoCentro)await encolarAsignaciones(c,n.id);
    result={inventarioId:n.id,borrador:false,filas:Number(v.n),version:await nuevaVersion(c,n)};
   }else if(tipo==='asignar'){
    uuid(s.actorId);uuid(s.clienteId);exigir([...ROLES,'REVOCADO'].includes(s.rol));

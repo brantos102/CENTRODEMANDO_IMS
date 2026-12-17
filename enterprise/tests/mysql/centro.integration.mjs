@@ -897,3 +897,21 @@ test('solo UIO revoca GYE y evita recuperar permisos por el equipo anterior',asy
  await cambio('accion',{eventoId:gye.eventoId,accion:'iniciar',version:String((await pool.execute('SELECT version FROM ims_cm_evento WHERE id=?',[gye.eventoId]))[0][0].version)});
  assert.deepEqual(await permisos(),[uio.inventarioId]);
 });
+
+test('sin evento solo los asignados reciben aviso y repetir la creación no duplica el correo',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),principal={actorId:f.actor};
+ const alta=correo=>mutarCentro({pool:runtime,principal,tipo:'usuario',solicitud:{
+  operacionId:randomUUID(),correo,nombre:'Operario de prueba',rol:'OPERARIO',rolWms:'OPERADOR',
+  sedes:['UIO'],contrasena:'Clave_nueva_sintetica_2026!'}});
+ const a=await alta(randomUUID()+'@sintetico.invalid'),b=await alta('op'+randomUUID().slice(0,8)),otro=await alta(randomUUID()+'@sintetico.invalid');
+ const solicitud={...f.solicitud,vinculacion:'NINGUNO',operarios:[a.actorId,b.actorId]};
+ delete solicitud.evento;
+ const crear=()=>crearDesdeCentro({pool:runtime,principal,solicitud});
+ const r=await crear();
+ assert.equal(r.eventoId,null);
+ assert.equal((await crear()).repetida,true);
+ const {misAsignaciones}=await import('../../src/centro/asignaciones.mjs');
+ for(const u of [a,b,otro])assert.equal((await misAsignaciones(runtime,u.actorId)).some(x=>x.id===r.inventarioId),u!==otro);
+ const [jobs]=await pool.execute("SELECT parametros FROM ims_cm_trabajo WHERE tipo='ASIGNACION_DIRECTA' AND actor_id=?",[f.actor]);
+ assert.deepEqual(jobs.map(x=>JSON.parse(x.parametros).destinatario),[a.actorId]);
+});

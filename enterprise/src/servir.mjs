@@ -48,7 +48,7 @@ async function main(){
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve);});
     console.log(`Centro de Mando candidato disponible en ${config.host}:${config.port}; modo ${config.soloLectura?'solo lectura':'operativo de ensayo'}.`);
     if(config.centroHabilitado)cerrarOcupacion=iniciarOcupacionAutomatica({pool,clave:process.env.IMS_CENTRO_CLAVE,actorId:process.env.IMS_CENTRO_ADMIN_ID});
-    if(config.centroHabilitado)trabajador=iniciarTrabajadorCentro({pool,separarPlanillas:true,clave:process.env.IMS_CENTRO_CLAVE,actorAutomatico:process.env.IMS_CENTRO_ADMIN_ID});
+    if(config.centroHabilitado)trabajador=iniciarTrabajadorCentro({pool,publicUrl:config.publicUrl,separarPlanillas:true,clave:process.env.IMS_CENTRO_CLAVE,actorAutomatico:process.env.IMS_CENTRO_ADMIN_ID});
     let cerrando=false;
     const cerrar=()=>{if(cerrando)return;cerrando=true;cerrarOcupacion?.();server.close(async()=>{await trabajador?.cerrar();await pool.end();process.exitCode=0;});};
     process.once('SIGTERM',cerrar);process.once('SIGINT',cerrar);

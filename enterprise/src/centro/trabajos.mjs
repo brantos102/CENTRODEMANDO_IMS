@@ -1,3 +1,4 @@
+import {enviarAsignacion} from './asignaciones.mjs';
 import {programarPlazos,avisarPlazo} from './plazos.mjs';
 import {diagnosticoTrabajador} from './trabajador-diagnostico.mjs';
 import {sincronizarConteosGoogle} from './conteos-google.mjs';
@@ -69,7 +70,7 @@ export function iniciarTrabajadorCentro(opciones){
  const sheets=iniciarCola({...opciones,soloPlanillas:true,intervalo:2000});
  return {ejecutar:()=>Promise.all([general.ejecutar(),sheets.ejecutar()]),cerrar:()=>Promise.all([general.cerrar(),sheets.cerrar()])};
 }
-function iniciarCola({pool,clave,separarPlanillas=false,soloPlanillas=false,actorAutomatico,enviar,google=sincronizarAgendaVerificada,cronograma=sincronizarCronogramaGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
+function iniciarCola({pool,clave,publicUrl,separarPlanillas=false,soloPlanillas=false,actorAutomatico,enviar,google=sincronizarAgendaVerificada,cronograma=sincronizarCronogramaGoogle,clienteHojas,clienteCentro,intervalo=3000,registrar=evento=>console.error(JSON.stringify({trabajadorCentro:evento}))}){
  const enviarAgenda=async(config,e,publicarCronograma=false)=>{if(await eventoCerradoSinConsolidar(pool,e.id))e={...e,estado:'Cerrado sin consolidar'};e={...e,requiereInicio:tareaAbierta(e)&&await requiereInicio(pool,e.id)};
  if(!tareaAbierta(e)&&!e.eliminado)config={...config,notificarEquipo:false};
  let asistentes=[];if(config.notificarEquipo){const us=await equipoRecordatorio(pool,e.id,{invitarMandos:config.invitarMandos===true});exigir(us.length<=100,'SOLICITUD_INVALIDA','La tarea supera cien asistentes de Calendar.');asistentes=[...new Set(us.map(u=>u.correo.trim().toLowerCase()))];}if(!publicarCronograma)return google(config,{...e,asistentes});const resultados=await Promise.allSettled([google(config,{...e,asistentes}),cronograma(config,e)]);for(const r of resultados)if(r.status==='rejected')throw r.reason;return {...resultados[0].value,cronograma:resultados[1].value};};
@@ -98,7 +99,9 @@ function iniciarCola({pool,clave,separarPlanillas=false,soloPlanillas=false,acto
   diagnostico.etapa('EJECUTAR',job);diagnostico.emitir('TRABAJO_INICIADO');
   try{
    const s=parse(job.parametros);exigir(s&&typeof s==='object'&&!Array.isArray(s),'SOLICITUD_INVALIDA','El trabajo no contiene una solicitud válida.');
-   if(job.tipo==='PLAZO'){
+   if(job.tipo==='ASIGNACION_DIRECTA'){
+    r=(await cuentaCorreo(pool,clave)).config.automaticos?await enviarAsignacion(pool,job,s,publicUrl,correo):{omitido:true,motivo:'AVISOS_DESACTIVADOS'};
+   }else if(job.tipo==='PLAZO'){
     const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));
     exigir(pf.permisos.recordatorios,'SIN_PERMISO','Permiso revocado.');
     r=(await cuentaCorreo(pool,clave)).config.automaticos?await avisarPlazo(pool,job,pf.sedes,correo):{omitido:true,motivo:'AVISOS_DESACTIVADOS'};
