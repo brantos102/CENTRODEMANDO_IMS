@@ -48,6 +48,8 @@ def exigir(ok, mensaje):
 def sql_consolidado(texto, base):
     """El SQL del repositorio, apuntado a la base declarada."""
     exigir(BASE.fullmatch(base) and len(base) <= 64, 'la base debe ser centromando_ims o centromando_ims_*')
+    exigir(re.match(r'(?:\s*--[^\n]*\n)*\s*SET NAMES utf8mb4;', texto),
+           'el SQL tiene que fijar utf8mb4 antes de nada: con un cliente en latin1 los nombres de columna con tilde se crean mal')
     exigir('CREATE DATABASE IF NOT EXISTS ims_indicadores' in texto, 'el SQL no crea la base de indicadores')
     exigir('CREATE PROCEDURE IF NOT EXISTS ims_indicadores.' + PROCEDIMIENTO in texto, 'el SQL no define ' + PROCEDIMIENTO)
     exigir(texto.rstrip().endswith('CALL ims_indicadores.' + PROCEDIMIENTO + '();'), 'el SQL no termina con su primera carga')
@@ -75,6 +77,8 @@ def sql_consolidado(texto, base):
 
 def vistas_indicadores(texto, base_indicadores='ims_indicadores'):
     """Las vistas de indicadores: solo lectura sobre el corte, nada mas."""
+    exigir(re.match(r'(?:\s*--[^\n]*\n)*\s*SET NAMES utf8mb4;', texto),
+           'las vistas tienen que fijar utf8mb4 antes de nada, por la misma razon que el consolidado')
     exigir('ims_indicadores.inventarios_consolidado' in texto, 'las vistas no leen el consolidado')
     for prohibido in ('INSERT', 'UPDATE', 'DELETE', 'DROP', 'TRUNCATE', 'ALTER', 'CREATE TABLE', 'CREATE PROCEDURE'):
         exigir(not re.search(r'\b' + prohibido + r'\b', texto), 'las vistas no pueden ' + prohibido)

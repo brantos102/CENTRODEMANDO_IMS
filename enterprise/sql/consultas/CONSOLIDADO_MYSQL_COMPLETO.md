@@ -117,3 +117,25 @@ Lectura para una cuenta de indicadores, sin escritura en ningún caso:
 ```bash
 python3 deploy/preparar_consolidado.py --concesion lector_ims
 ```
+
+## El juego de caracteres de la instalación
+
+Los dos archivos SQL empiezan con `SET NAMES utf8mb4;`. No es decorativo: el
+cliente de MySQL elige su juego de caracteres según el entorno, y en varias
+distribuciones resulta `latin1` aunque el servidor sea `utf8mb4`. Instalado
+desde una conexión así y sin esa línea, la tabla se crea con los nombres de
+columna acentuados corrompidos — `N de línea`, `POSICIÓN`, `DESCRIPCIÓN DEL
+PRODUCTO` — y el procedimiento queda inservible: cada corte muere con
+`Illegal mix of collations ... for operation 'coalesce'`, un mensaje que no
+apunta a la causa. Como el corte lo dispara un temporizador a las 18:30, el
+fallo no lo ve nadie hasta que alguien mira los indicadores y están vacíos.
+
+`preparar_consolidado.py` se niega a redactar un SQL que no fije utf8mb4 como
+primera instrucción, y `tests/mysql/consolidado_integracion.py` instala
+expresamente desde un cliente `latin1` para que esa línea no se pueda perder sin
+que una prueba lo diga. `32_comprobar.sh` verifica además que las tres columnas
+acentuadas existan con su nombre correcto: si falta alguna, el consolidado se
+instaló desde una conexión equivocada y hay que reinstalarlo.
+
+Esto mismo le pasa a Ecuador, cuyo SQL no trae la línea: hoy funciona porque su
+cliente habla utf8mb4, no porque esté protegido.

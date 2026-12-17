@@ -1,3 +1,8 @@
+-- La conexion que instala esto fija utf8mb4 aqui mismo. Si el cliente de
+-- MySQL trae otro juego por omision (latin1 en varias distribuciones), los
+-- nombres de columna con tilde se crean mal y el procedimiento queda
+-- inservible con un error de colaciones imposible de relacionar con la causa.
+SET NAMES utf8mb4;
 -- Indicadores sobre el consolidado. Solo vistas de lectura: no escriben nada,
 -- no crean tablas y no dependen de Google. Se apoyan exclusivamente en
 -- ims_indicadores.inventarios_consolidado, que es el corte diario.

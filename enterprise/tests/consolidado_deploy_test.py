@@ -82,6 +82,21 @@ class ConsolidadoDeployTest(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=viejo):
                 pc.sql_consolidado(SQL.replace(viejo, nuevo), 'centromando_ims_ensayo')
 
+    def test_exige_que_el_sql_fije_utf8mb4_el_mismo(self):
+        # El juego de caracteres del cliente de MySQL depende del entorno. Si el
+        # SQL no lo fija, los nombres de columna con tilde se crean mal y el
+        # procedimiento falla cada noche con un error de colaciones que no
+        # apunta a la causa.
+        self.assertRegex(SQL, r'\ASET NAMES utf8mb4;|\n SET NAMES utf8mb4;|--[^\n]*\nSET NAMES utf8mb4;')
+        for texto, fn, args in ((SQL, pc.sql_consolidado, ('centromando_ims_ensayo',)),
+                                (VISTAS, pc.vistas_indicadores, ())):
+            with self.assertRaises(SystemExit, msg='sin SET NAMES') as e:
+                fn(texto.replace('SET NAMES utf8mb4;\n', ''), *args)
+            self.assertIn('utf8mb4', str(e.exception))
+            # Tampoco vale dejarlo despues del primer CREATE.
+            with self.assertRaises(SystemExit):
+                fn(texto.replace('SET NAMES utf8mb4;\n', '') + '\nSET NAMES utf8mb4;', *args)
+
     def test_exige_que_el_sql_haga_su_primera_carga(self):
         with self.assertRaises(SystemExit):
             pc.sql_consolidado(SQL.replace('CALL ims_indicadores.actualizar_consolidado_v2();', ''),

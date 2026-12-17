@@ -1,3 +1,8 @@
+-- La conexion que instala esto fija utf8mb4 aqui mismo. Si el cliente de
+-- MySQL trae otro juego por omision (latin1 en varias distribuciones), los
+-- nombres de columna con tilde se crean mal y el procedimiento queda
+-- inservible con un error de colaciones imposible de relacionar con la causa.
+SET NAMES utf8mb4;
 -- Fuente exclusiva MySQL. No escribe tablas operativas ni consulta Google.
 CREATE DATABASE IF NOT EXISTS ims_indicadores CHARACTER SET utf8mb4;
 CREATE TABLE IF NOT EXISTS ims_indicadores.inventarios_consolidado (

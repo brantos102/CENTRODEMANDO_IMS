@@ -32,8 +32,13 @@ if os.environ.get('IMS_MYSQL_PRUEBAS') != '1' or not re.fullmatch(r'centromando_
     raise SystemExit('Solo base sintetica propia: exporta IMS_MYSQL_PRUEBAS=1 y MYSQL_DATABASE=centromando_ims_pruebas_*')
 
 
-def mysql(sql, falla=False):
-    p = subprocess.run(['mysql', '--batch', '--skip-column-names', '--default-character-set=utf8mb4'],
+def mysql(sql, falla=False, juego='utf8mb4'):
+    """juego='latin1' instala desde un cliente que NO habla utf8mb4, que es lo
+    que pasa cuando el entorno del servidor no trae una configuracion regional
+    UTF-8. El SQL que se instala tiene que bastarse solo: si no fija utf8mb4 el
+    mismo, los nombres de columna con tilde (N de linea, POSICION) se crean mal
+    y el procedimiento queda inservible con un error de colaciones."""
+    p = subprocess.run(['mysql', '--batch', '--skip-column-names', '--default-character-set=' + juego],
                        input=sql, text=True, capture_output=True)
     if falla:
         assert p.returncode != 0, 'se esperaba que MySQL rechazara esto'
@@ -150,7 +155,7 @@ def main():
     preparar_base()
     mysql('DROP DATABASE IF EXISTS `%s`;' % INDICADORES)
     sembrar()
-    mysql(sql_del_consolidado())
+    mysql(sql_del_consolidado(), juego='latin1')
 
     rows = filas()
     assert len(rows) == len(EN_CORTE), 'se esperaban %d filas en el corte: %r' % (len(EN_CORTE), rows)
@@ -224,7 +229,7 @@ def main():
     # dejo la tabla marcada como ajena.
     mysql("ALTER TABLE %s.inventarios_consolidado COMMENT='IMS_CONSOLIDADO_MYSQL_V1';" % INDICADORES)
     mysql('CALL %s.actualizar_consolidado_v2();' % INDICADORES)
-    mysql(sql_de_las_vistas())
+    mysql(sql_de_las_vistas(), juego='latin1')
 
     resumen = mysql("SELECT inventario_id_ims,lineas,contadas,pendientes,correctas,faltantes,sobrantes,"
                     "unidades_teoricas,unidades_correctas,efectividad_unidades,efectividad_referencias,"
