@@ -80,3 +80,14 @@ test('prórrogas sucesivas conservan autor, invalidan trabajos y rechazan cambio
  assert.deepEqual(await plazosAbiertos(c,pf.sedes),[]);
  await assert.rejects(cambiar({plazo:y.id,limite:'2027-01-02T11:00'}));
 });
+
+test('fin planificado calcula días inclusivos, también en febrero bisiesto, sin dar por entregado',async()=>{
+ const {evento,finalEvento}=await import('../src/centro/dominio.mjs');
+ const base={sede:'GYE',titulo:'Prueba',cliente:'Demo',fechaInicio:'2028-02-28',duracion:2};
+ assert.equal(evento(base).fecha_fin,null);
+ assert.equal(finalEvento(evento(base)),'2028-02-29');
+ assert.equal(evento({...base,fechaFin:base.fechaInicio}).duracion,1);
+ const e=evento({...base,fechaFin:'2028-03-01'});
+ assert.equal(e.duracion,3);assert.equal(finalEvento(e),'2028-03-01');assert.equal(e.estado,undefined);
+ assert.throws(()=>evento({...base,fechaFin:'2028-02-27'}));
+});

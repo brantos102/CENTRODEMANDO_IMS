@@ -19,7 +19,7 @@ export async function guardarPlazo(c,p,pf,valor,inicio,ref){
  [p.actorId,uuidEstable('plazo-ims',ref),createHash('sha256').update(json).digest('hex'),json]);
 }
 
-export async function plazosAbiertos(c,sedes,id=null,ref=null){
+export async function plazosAbiertos(c,sedes,id=null,ref=null,incluirCancelados=false){
  if(!sedes.length)return [];
  const [rows]=await c.execute(`SELECT a.tipo,a.operacion_id id,a.actor_id autor,e.responsable_id,
  COALESCE(i.sede,e.sede) sede,COALESCE(i.codigo_operativo,e.titulo) titulo,
@@ -45,7 +45,7 @@ export async function plazosAbiertos(c,sedes,id=null,ref=null){
  return base.flatMap(x=>{
   const cambio=cambios.get(clave(x));
   if(cambio){
-   if(!cambio.limite||cambio.limite==='null')return [];
+   if(!cambio.limite||cambio.limite==='null')return incluirCancelados?[{...x,limite:null}]:[];
    x={...x,limite:cambio.limite,id:uuidEstable('prorroga-ims',[x.id,cambio.limite])};
   }
   return !id||id===x.id?[x]:[];

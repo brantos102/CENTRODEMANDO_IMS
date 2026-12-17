@@ -29,6 +29,10 @@ export const sumarDias=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).to
 export function finalEvento(e){const fin=sumarDias(e.fecha_inicio,Math.max(1,Number(e.duracion)||1)-1);return e.fecha_fin&&e.fecha_fin>=e.fecha_inicio?e.fecha_fin:fin;}
 export function evento(s){
  const r={sede:s.sede,cliente:texto(s.cliente,255,true),titulo:texto(s.titulo,500,true),categoria:texto(s.categoria??'Inventario Cíclico'),frecuencia:texto(s.frecuencia??'MENSUAL',100),prioridad:texto(s.prioridad??'Media',30),observacion:texto(s.observacion??'',8000),fecha_inicio:fecha(s.fechaInicio),fecha_fin:s.fechaFin?fecha(s.fechaFin):null,duracion:Number(s.duracion??1),responsable_id:s.responsableId?uuid(s.responsableId):null,responsable_nombre:texto(s.responsableNombre??'')};
+ if(r.fecha_fin){
+  exigir(r.fecha_fin>=r.fecha_inicio,'SOLICITUD_INVALIDA','La finalización no puede ser anterior al inicio.');
+  r.duracion=(Date.parse(r.fecha_fin)-Date.parse(r.fecha_inicio))/86400000+1;
+ }
  exigir(['UIO','GYE'].includes(r.sede)&&Number.isInteger(r.duracion)&&r.duracion>=1&&r.duracion<=3660&&['Baja','Media','Alta','Urgente'].includes(r.prioridad));exigir(!r.fecha_fin||r.fecha_fin>=r.fecha_inicio);return r;
 }
 export function transicion(e,accion,p,actorId){

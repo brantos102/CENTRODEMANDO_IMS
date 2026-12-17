@@ -932,3 +932,19 @@ test('prorrogar y cancelar el plazo de inventario conserva el evento y sus fecha
  await cambiar(nuevo.plazo,'CANCELAR');
  assert.deepEqual(await leer(),[e]);
 });
+
+test('añadir finalización y primer plazo después de crear conserva estado y evita duplicar la alerta',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),principal={actorId:f.actor};
+ const guardar=datos=>mutarCentro({pool:runtime,principal,tipo:'evento',solicitud:{...f.solicitud.evento,operacionId:randomUUID(),...datos}});
+ const {eventoId,version}=await guardar({});
+ const leer=async()=> (await consultarCentro(runtime,principal,'eventos')).eventos.find(e=>e.id===eventoId);
+ const inicial=await leer(),fechaFin='2026-11-15',limite=fechaFin+'T18:00:30';
+ const cambio=await guardar({eventoId,version,fechaFin,limite});
+ const actualizado=await leer();
+ assert.equal(actualizado.estado,inicial.estado);
+ assert.equal(actualizado.fecha_fin,fechaFin);
+ assert.equal(Number(actualizado.duracion),3);
+ assert.equal(actualizado.limiteEvento,limite);
+ await assert.rejects(guardar({eventoId,version:cambio.version,fechaFin,limite}),/ya tuvo un plazo/);
+ assert.equal((await leer()).version,cambio.version);
+});
