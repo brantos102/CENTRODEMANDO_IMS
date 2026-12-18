@@ -14,6 +14,7 @@ await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname,key=path.s
  return r.fulfill({json:{...body,ok:true,version:row.version}});
 }
 const params=new URL(r.request().url()).searchParams;
+if(params.has('rutaConteo'))return r.fulfill({json:{total:1,contadas:1,tareas:[{estado:'Recontar',posicion:row.posicion,cliente:row.cliente,sku:row.sku}]}});
 if(params.has('sugerir'))return r.fulfill({json:{sugerencias:[row]}});
 if(path==='/api/centro/evidencias'){
  if(r.request().method()==='GET')return r.fulfill({json:{fotos}});
@@ -104,9 +105,9 @@ await p.goto('http://localhost/ims?inventario='+id);
  await el('#tabla-planilla .ims-ver-notas').click();
  assert.ok(await el('#tabla-planilla').evaluate(t=>t.scrollWidth<=t.clientWidth));
  await el('.ims-alternar-tabla').click();assert.ok(await el('#tabla-planilla thead').isVisible());
- await el('.ims-alternar-tabla').click();await contar.click();
+ await el('.ims-alternar-tabla').click();await el('.cantidad-tabla').fill('45');await contar.click();
  await el('#modal-conteo').waitFor();
- await el('#cantidad').fill('45');await el('#guardar-conteo').click();
+ assert.equal(await el('#cantidad').inputValue(),'45');await el('#guardar-conteo').click();
  await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura').innerText.includes('C2: 45'));
  assert.equal(envios.length,2);assert.equal(envios[1].etapa,2);
  await p.waitForFunction(()=>document.querySelector('#tabla-planilla td[data-campo=conteo_2]')?.textContent==='45');
@@ -120,6 +121,9 @@ await p.goto('http://localhost/ims?inventario='+id);
  assert.equal(envios.length,2);await dialog.locator('.primario').click();
  await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura.resultado-confirmado')?.innerText.includes('C3: 1'));
  assert.equal(envios.length,3);assert.equal(envios[2].serieEscaneada,'SN555');
+ await el('#ims-tabs [data-vista=analisis]').click();
+ await el('#ims-avance-ciego details button').first().click();
+ await el('#ims-scan-form').waitFor();
  await p.setViewportSize({width:1366,height:820});
  await el('#ims-movil-mas').waitFor({state:'hidden'});
  assert.ok(await el('#ims-tema').isVisible());

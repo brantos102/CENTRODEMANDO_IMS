@@ -125,7 +125,7 @@ body.ims-terminal .ims-home-lateral .ims-ubicacion{background:color-mix(in srgb,
   body.ims-terminal.ims-seleccionado #ims-header-operativo .ims-header-acciones{flex-wrap:wrap;justify-content:flex-start}
   body.ims-terminal.ims-seleccionado #ims-movil-mas,body.ims-terminal.ims-seleccionado #ims-movil-filas,body.ims-terminal.ims-seleccionado #ims-movil-lector{display:inline-flex;align-items:center;justify-content:center;min-height:44px;font-size:13px;padding:6px 12px}
   body.ims-terminal.ims-seleccionado:not(.ims-movil-ampliado) #ims-header-operativo>:is(.ims-logo,.ims-header-acciones,.ims-avance-chip:not(.ims-identidad)),
-  body.ims-terminal.ims-seleccionado:not(.ims-movil-ampliado) #ims-tabs>button:not([data-vista=inicio],[data-vista=conteo],[data-vista=tabla],.actual),
+  body.ims-terminal.ims-seleccionado:not(.ims-movil-ampliado) #ims-tabs>button:not([data-vista=inicio],[data-vista=conteo],[data-vista=tabla],[data-vista=analisis],.actual),
   body.ims-terminal.ims-seleccionado:not(.ims-movil-ampliado) #ims-resumen-conteo{display:none}
   body.ims-terminal.ims-seleccionado #ims-ubicacion-chip{margin:2px 8px;padding:4px 10px;max-width:calc(100% - 16px);white-space:normal;overflow-wrap:anywhere;font-size:12px}
   body.ims-terminal.ims-seleccionado #ims-tabs{position:static;flex-wrap:wrap;justify-content:start;gap:4px;padding:4px;margin:4px 6px;overflow:visible;width:auto;border-radius:16px}
@@ -268,4 +268,14 @@ dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;
  body.ims-terminal .evidencias-dialogo{box-sizing:border-box;max-width:96vw;max-height:94dvh;overflow:auto;padding:14px}
  .evidencias-dialogo :is(button,input,textarea){min-height:44px;max-width:100%;font-size:16px}
  .evidencias-dialogo [role=status]{overflow-wrap:anywhere}
+}
+#ims-avance-ciego{display:grid;grid-template-columns:1fr;gap:10px}
+#ims-avance-ciego summary,#ims-avance-ciego button{min-height:44px;padding:12px;cursor:pointer;overflow-wrap:anywhere}
+#ims-avance-ciego details button{display:block;width:100%;text-align:left;margin:5px 0}
+#tabla-planilla .cantidad-tabla{width:100%;min-width:100px;min-height:44px;font-size:17px;grid-column:1/-1}
+@media(max-width:700px),(max-height:500px) and (max-width:960px) and (pointer:coarse){
+ body.ims-terminal.ims-seleccionado:not([data-ims-vista=conteo]) #ims-ubicacion-chip{display:none}
+ body.ims-terminal.ims-seleccionado #ims-ubicacion-chip{font-size:12px;background:#123461;color:white;border-radius:10px;text-align:center}
+ #ims-ubicacion-nombre{display:block;font-size:20px;color:white}
+ body.ims-terminal.ims-seleccionado:not(.ims-movil-ampliado) #ims-tabs button{flex:1 1 20%;padding:4px 2px}
 }

@@ -55,6 +55,20 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
    ${cliente?'AND l.cliente_id=?':''} ORDER BY l.sku,d.serie,d.posicion LIMIT 12`,[principal.actorId,inventarioId,patronInicio,patronInicio,...(cliente?[cliente]:[])]);
   return {sugerencias:filas};
  }
+ if(opciones?.rutaConteo){
+  if(!nativo||principal.consulta)throw new ErrorAuth('SIN_PERMISO','Consulta no autorizada.',403);
+  const lineas=(await gruposAutorizados(pool,principal,inventarioId)).map(g=>g.vista).filter(r=>r.puede_contar);
+  const tareas=[];
+  let contadas=0;
+  for(const r of lineas){
+   const primero=r.conteo_1!==null;
+   if(primero)contadas++;
+   const estado=!primero?'Sin contar':r.conteo_final!==null?'':r.conteo_2===null?'Solo C1':
+    decimal(r.conteo_1)!==decimal(r.conteo_2)?'Recontar':'';
+   if(estado)tareas.push({estado,sku:r.sku,posicion:r.posicion,cliente:r.cliente});
+  }
+  return {total:lineas.length,contadas,tareas};
+ }
  if(opciones?.revisionSku){
   if(!nativo||!visible||!cliente||principal.consulta)throw new ErrorAuth('SIN_PERMISO','Revisión no autorizada.',403);
   return {codigos:resumenSku(await gruposAutorizados(pool,principal,inventarioId,{visible:true}),cliente)};
