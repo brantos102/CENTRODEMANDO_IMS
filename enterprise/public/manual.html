@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Manual de usuario de ITSANET IMS por rango: operario, líder de conteo, coordinador y administrador. Funciones, errores frecuentes y glosario.">
+<title>Manual por rango · ITSANET IMS</title>
+<link rel="stylesheet" href="/assets/manual.css">
+</head>
+<body>
+<a class="salto" href="#contenido">Ir al contenido</a>
+
+<header class="portada">
+  <div class="sobrelinea">Inventarios · Centro de Mando</div>
+  <h1>Manual de usuario por rango</h1>
+  <p>Cada rango ve lo suyo: qué puede hacer, cómo se hace y qué significa cada aviso que le aparece. Elige tu rango arriba; si entras desde la aplicación, se selecciona solo.</p>
+  <div class="contexto">
+    <span id="ctx-sede">Sede: la de tu sesión</span>
+    <span id="ctx-zona">Hora: la declarada en la instalación</span>
+    <span id="ctx-rol">Rango: elígelo arriba</span>
+  </div>
+</header>
+
+<div class="barra">
+  <span class="etiqueta">Ver el manual de</span>
+  <div class="rangos" role="group" aria-label="Elegir rango">
+    <button type="button" class="rango" data-rango="TODOS" aria-pressed="true">Todos los rangos</button>
+    <button type="button" class="rango" data-rango="OPERARIO" aria-pressed="false">Operario</button>
+    <button type="button" class="rango" data-rango="LIDER" aria-pressed="false">Líder de conteo</button>
+    <button type="button" class="rango" data-rango="COORDINADOR" aria-pressed="false">Coordinador · auditor</button>
+    <button type="button" class="rango" data-rango="ADMIN" aria-pressed="false">Administrador</button>
+  </div>
+  <input id="buscar" type="search" placeholder="Buscar en el manual…" aria-label="Buscar en el manual">
+</div>
+
+<div class="disposicion">
+<nav class="indice" aria-label="Índice"><strong>Contenido</strong><div id="indice-enlaces"></div></nav>
+
+<main id="contenido">
+<p id="sin-resultados" role="status">Ningún apartado de este rango coincide con lo que buscas. Borra el texto o elige «Todos los rangos».</p>
+
+<!-- ───────────────────────── Para todos ───────────────────────── -->
+<section id="que-es">
+  <h2>1 · Qué es y cómo se cuenta</h2>
+  <p class="resumen">Lo mínimo que conviene saber antes de tocar nada. Vale para cualquier rango.</p>
+  <p>El IMS guarda, para cada <b>línea</b> de inventario, hasta tres conteos: <b>C1</b>, <b>C2</b> y <b>C3</b>. Una línea es una existencia concreta: un producto, en una posición, de un cliente.</p>
+  <ul>
+    <li><b>C1</b> es el primer conteo. Si nadie más cuenta, manda C1.</li>
+    <li><b>C2</b> es el recuento. Si C1 y C2 coinciden, manda C1 y no hace falta nada más.</li>
+    <li><b>C3</b> es el desempate. Solo se usa cuando C1 y C2 difieren.</li>
+  </ul>
+  <div class="aviso">
+    <b>Conteo a ciegas.</b> Quien cuenta no ve el stock teórico. No es desconfianza: ver el número de antemano arrastra el conteo hacia él. El teórico y las diferencias aparecen solo para los rangos que los necesitan para decidir.
+  </div>
+  <p>Un conteo vacío y un conteo en cero <b>no son lo mismo</b>. Vacío significa «todavía no se contó»; cero significa «se fue a mirar y no había nada». El cero se confirma igual que cualquier otra cantidad.</p>
+</section>
+
+<section id="entrar">
+  <h2>2 · Entrar</h2>
+  <p class="resumen">Con correo o con usuario, según cómo te hayan dado de alta.</p>
+  <figure>
+    <img src="/manual/acceso.png" alt="Formulario de acceso con los campos de identificación y contraseña" loading="lazy">
+    <figcaption>Pantalla de acceso. Admite correo (<code>nombre@empresa</code>) o nombre de usuario.</figcaption>
+  </figure>
+  <ol class="pasos">
+    <li>Escribe tu <b>correo o tu usuario</b>. Quien no tiene buzón corporativo entra con usuario.</li>
+    <li>Escribe tu contraseña. La primera vez el sistema te obliga a cambiarla.</li>
+    <li>Si te equivocas varias veces, espera un momento antes de reintentar.</li>
+  </ol>
+  <div class="aviso ojo">
+    <b>Los recordatorios por correo solo llegan a quien tiene correo.</b> Si entras con usuario, tu líder te avisa por otra vía.
+  </div>
+</section>
+
+<section id="pantallas">
+  <h2>3 · Las dos pantallas</h2>
+  <p class="resumen">Dónde se cuenta y dónde se organiza.</p>
+  <h3>Terminal de conteo</h3>
+  <p>Es donde se cuenta. Tiene pestañas: <b>Inicio</b>, <b>Conteo físico</b>, <b>Tabla del inventario</b>, <b>Series</b>, <b>Análisis</b>, <b>Adicionales</b> y <b>Cambiar inventario</b>.</p>
+  <figure>
+    <img src="/manual/pestanas.png" alt="Barra de pestañas de la terminal de conteo" loading="lazy">
+    <figcaption>Las pestañas de la terminal. No todas aparecen para todos los rangos.</figcaption>
+  </figure>
+  <h3>Centro de Mando</h3>
+  <p>Es donde se organiza: cronograma, inventarios, usuarios, reportes y conexiones. Lo usan quienes coordinan, no quienes cuentan.</p>
+</section>
+
+<section id="tabla">
+  <h2>4 · La tabla del inventario</h2>
+  <p class="resumen">La misma tabla, en dos vistas. Vale para cualquier rango que la vea.</p>
+  <p>El selector <b>Vista de la tabla</b> cambia entre dos formas de mirar lo mismo:</p>
+  <h3>Operativa · compacta</h3>
+  <p>Producto y posición agrupados en dos columnas. Es la de contar en el pasillo: caben más líneas y se lee de un vistazo.</p>
+  <figure>
+    <img src="/manual/tabla-operativa.png" alt="Tabla de conteo en vista operativa" loading="lazy">
+    <figcaption>Vista operativa. El botón <code>C1 →</code> abre la captura de esa línea.</figcaption>
+  </figure>
+  <h3>Planilla · columnas del Excel</h3>
+  <p>Una columna por cada campo de la planilla de inventario y en su mismo orden, para comparar con el Excel sin abrir fila por fila. La columna de captura se queda fija a la izquierda aunque te desplaces a la derecha.</p>
+  <figure>
+    <img src="/manual/tabla-planilla.png" alt="Tabla de conteo en vista de planilla con las columnas del Excel" loading="lazy">
+    <figcaption>Vista de planilla. <b>Columnas visibles</b> apaga las que no uses; el navegador lo recuerda.</figcaption>
+  </figure>
+  <h3>Filtros de encabezado</h3>
+  <p>Cada columna abre la lista de los valores que trae, con casillas y su cuenta de filas, igual que una hoja de cálculo. Se aplica mientras marcas, sin botón de confirmar.</p>
+  <figure>
+    <img src="/manual/filtro-columna.png" alt="Panel de filtro de una columna con casillas por valor" loading="lazy">
+    <figcaption>Los valores que ofrece salen de las filas que pasan los demás filtros, así que combinar dos columnas no deja opciones vacías.</figcaption>
+  </figure>
+  <div class="aviso">
+    <b>«Detalles de las existencias»</b>, dentro de <i>Opciones de captura y etiquetas</i>, muestra u oculta lote, serie, estado, categoría y los atributos del ERP. Apagarlo deja las filas más cortas.
+  </div>
+</section>
+
+<!-- ───────────────────────── Operario ───────────────────────── -->
+<section id="operario" data-roles="OPERARIO">
+  <h2>5 · Operario · contar</h2>
+  <p class="resumen">Tu trabajo es contar lo que te asignan y dejar constancia de lo que encuentres raro.</p>
+  <div class="para-quien"><b>Operario</b></div>
+
+  <div class="funcion" data-permiso="contar">
+    <h4>Contar una posición</h4>
+    <ol class="pasos">
+      <li>Elige la <b>ubicación</b> que vas a contar. Desde el mapa, desde <i>Buscar ubicaciones</i> o desde la tabla.</li>
+      <li>Escanea el <b>EAN, el SKU o la serie</b>, o escríbelo y pulsa Enter.</li>
+      <li>Con <b>cantidad 1</b> cada lectura suma una unidad al borrador. Con <b>otra cantidad</b> (incluido el cero) se guarda ese total.</li>
+      <li>Al terminar la posición pulsa <b>Guardar masivo · confirmar acumulado</b>.</li>
+    </ol>
+    <figure>
+      <img src="/manual/escaneo.png" alt="Barra de escaneo con el campo de código, la cantidad y el botón de registrar" loading="lazy">
+      <figcaption>Una serie identificada siempre guarda 1 unidad, aunque el campo diga otra cantidad.</figcaption>
+    </figure>
+    <div class="aviso ojo"><b>Un borrador no es un conteo.</b> Mientras no confirmes, el avance no sube y nadie más ve tu cantidad. Los borradores se guardan en tu navegador y sobreviven a una recarga.</div>
+  </div>
+
+  <div class="funcion" data-permiso="contar">
+    <h4>El código no está en esta ubicación</h4>
+    <p>Si escaneas algo que no pertenece a la ubicación que estás contando, el sistema <b>no lo cuenta</b> y te dice dónde está y en qué estado, con un botón para ir allí.</p>
+    <p>Esto es a propósito: contar en una posición lo que físicamente está en otra falsea las dos. Si de verdad la mercancía se movió, cuéntala donde está y anota el cambio en <b>Nueva posición</b>.</p>
+  </div>
+
+  <div class="funcion" data-permiso="contar">
+    <h4>El código está en varias ubicaciones</h4>
+    <p>Cuando el mismo producto aparece en varias existencias, el sistema te pide elegir cuál estás contando. Arriba se dice lo que todas comparten y cada opción se encabeza con su ubicación.</p>
+    <figure>
+      <img src="/manual/elegir-existencia.png" alt="Selector de existencias con una tarjeta por ubicación" loading="lazy">
+      <figcaption>Ordenadas por número. Con más de seis opciones aparece un buscador.</figcaption>
+    </figure>
+    <div class="aviso alto"><b>No elijas al azar.</b> Si no sabes cuál es, cancela la lectura y pregunta a tu líder. Las demás existencias se conservan intactas.</div>
+  </div>
+
+  <div class="funcion" data-permiso="contar">
+    <h4>Observación y nueva posición</h4>
+    <p>Dos campos de texto por línea. <b>Observación</b> es para lo que viste (caja rota, producto sin etiqueta). <b>Nueva posición</b> es para cuando la mercancía está en otro sitio del que dice el sistema.</p>
+  </div>
+
+  <div class="funcion" data-permiso="contar">
+    <h4>Fotos</h4>
+    <p>El botón <b>📷</b> de cada línea adjunta evidencia. Úsalo cuando la diferencia necesite explicación: una etiqueta ilegible, un pallet abierto, un daño.</p>
+  </div>
+
+  <h3>Lo que un operario no puede hacer</h3>
+  <table>
+    <tr><th>No puedes</th><th>Por qué</th></tr>
+    <tr><td>Ver el stock teórico ni las diferencias</td><td>El conteo es a ciegas. Verlo arrastraría tu conteo.</td></tr>
+    <tr><td>Crear inventarios</td><td>Los crea el líder de conteo. Puedes pedírselo.</td></tr>
+    <tr><td>Ajustar o anular un conteo</td><td>Un ajuste y una anulación quedan auditados a nombre de quien los hace. Pídeselo a tu líder.</td></tr>
+    <tr><td>Exportar reportes</td><td>Es de coordinación.</td></tr>
+  </table>
+</section>
+
+<!-- ───────────────────────── Líder de conteo ───────────────────────── -->
+<section id="lider" data-roles="LIDER">
+  <h2>6 · Líder de conteo</h2>
+  <p class="resumen">Montas el inventario, repartes el trabajo, revisas las diferencias y cierras.</p>
+  <div class="para-quien"><b>Líder de conteo</b></div>
+
+  <div class="funcion" data-permiso="crear">
+    <h4>Crear un inventario</h4>
+    <ol class="pasos">
+      <li>Elige la <b>sede</b>, la <b>fecha de inicio</b> y el <b>cliente principal</b>.</li>
+      <li>Elige la fuente: <b>Stock ITSANET</b> (extrae las existencias del ERP), <b>CSV / TXT</b> (archivo del cliente) o <b>En blanco</b> (cargas las líneas después).</li>
+      <li>Revisa el <b>resumen ejecutivo</b> de la derecha antes de procesar.</li>
+      <li>Pulsa <b>Procesar y crear inventario</b>.</li>
+    </ol>
+    <div class="aviso ojo">Si la extracción del ERP falla, <b>no se crea nada</b>: ni inventarios ni resultados a medias. Puedes repetir sin miedo a duplicar.</div>
+  </div>
+
+  <div class="funcion" data-permiso="usuarios">
+    <h4>Dar de alta operarios y asignar trabajo</h4>
+    <p>Desde <b>Usuarios</b> creas cuentas subordinadas y las asignas a inventarios y clientes. Un operario sin correo entra con usuario.</p>
+  </div>
+
+  <div class="funcion" data-permiso="analitica">
+    <h4>Ver el teórico y el análisis</h4>
+    <p>Tu rango ve el stock teórico, el físico calculado y la diferencia, además de las tres efectividades (unidades, referencias y posiciones) y el avance.</p>
+    <figure>
+      <img src="/manual/analisis.png" alt="Pantalla de análisis con los indicadores del inventario" loading="lazy">
+      <figcaption>Las mismas fórmulas que usa el consolidado de indicadores.</figcaption>
+    </figure>
+  </div>
+
+  <div class="funcion" data-permiso="analitica">
+    <h4>Ajustar una línea</h4>
+    <p>Cuando los tres conteos están completos y sigue habiendo diferencia, la salida es un <b>ajuste auditado</b>, no contar otra vez. Desde la tabla, el botón <b>Ajustar</b> abre el formulario con las listas de <b>MOTIVO</b> y <b>JUSTIFICACIÓN</b>.</p>
+    <p>Las listas son fijas a propósito: así el consolidado agrupa las diferencias por causa en lugar de por cómo lo escribió cada uno.</p>
+  </div>
+
+  <div class="funcion" data-permiso="analitica">
+    <h4>Anular un conteo</h4>
+    <p>El botón <b>Anular</b>, junto al estado de la línea, borra C1, C2, C3 y el ajuste de esa línea y la deja otra vez por contar. Hay que elegir motivo y justificación, y puedes añadir una nota.</p>
+    <figure>
+      <img src="/manual/anular.png" alt="Diálogo de anulación con motivo, justificación y nota" loading="lazy">
+      <figcaption>Los conteos anteriores no se pierden: quedan en la auditoría con quién los anuló.</figcaption>
+    </figure>
+    <div class="aviso alto"><b>Anular no es deshacer un error de tecleo.</b> Para corregir una cantidad mal escrita existe el recuento. Anula cuando el conteo entero no sirve: se contó otra posición, se contó el pallet vecino, se duplicó.</div>
+  </div>
+
+  <div class="funcion" data-permiso="conexionesErp">
+    <h4>Credenciales del ERP</h4>
+    <p>En <b>Centro de Mando → Validación y conexiones → Credenciales ERP</b> das de alta la cuenta API de cada cliente: etiqueta, cliente del inventario, códigos autorizados, usuario y contraseña.</p>
+    <div class="aviso alto"><b>La contraseña no se vuelve a mostrar.</b> Se guarda cifrada con la llave del Centro. Si se pierde, se da de alta otra vez.</div>
+  </div>
+
+  <div class="funcion" data-permiso="recordatorios">
+    <h4>Recordatorios</h4>
+    <p>Envías recordatorios a los líderes activos asignados. Solo llegan a quien tiene correo.</p>
+  </div>
+
+  <div class="funcion" data-permiso="exportar">
+    <h4>Entregar el inventario</h4>
+    <p>Antes de entregar, el sistema comprueba que no queden conteos pendientes. Si quedan, te lo dice y puedes confirmar la entrega incompleta de forma explícita.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── Coordinador ───────────────────────── -->
+<section id="coordinador" data-roles="COORDINADOR">
+  <h2>7 · Coordinador · auditor</h2>
+  <p class="resumen">Revisas y exportas. No cuentas ni creas: esa es justamente la idea.</p>
+  <div class="para-quien"><b>Coordinador</b></div>
+  <p>En esta operación el coordinador es un <b>auditor</b>. Mira el trabajo hecho sin participar en él, que es lo que da valor a su revisión. Puede ser alguien de la casa o alguien de fuera.</p>
+
+  <div class="funcion" data-permiso="analitica">
+    <h4>Revisar</h4>
+    <p>Ves los inventarios, sus líneas, el análisis y los indicadores. Te asignas a un inventario como <b>AUDITOR</b>, que es un perfil de solo mirar.</p>
+  </div>
+  <div class="funcion" data-permiso="exportar">
+    <h4>Exportar</h4>
+    <p>Descargas los reportes y el corte general, con el original tal como se cargó.</p>
+  </div>
+
+  <h3>Lo que un coordinador no puede hacer en esta operación</h3>
+  <table>
+    <tr><th>No puedes</th><th>Por qué</th></tr>
+    <tr><td>Contar</td><td>Auditar lo que uno mismo contó no es auditar.</td></tr>
+    <tr><td>Crear inventarios</td><td>Los crea el líder de conteo.</td></tr>
+    <tr><td>Consultar stock del ERP</td><td>No tienes ámbito nativo: es una decisión de esta instalación, no un fallo.</td></tr>
+    <tr><td>Dar de alta usuarios o credenciales</td><td>Es del líder y del administrador.</td></tr>
+  </table>
+  <div class="aviso">Este reparto es de <b>esta</b> instalación y se declara al instalar. En otra operación el coordinador puede tener otras funciones.</div>
+</section>
+
+<!-- ───────────────────────── Administrador ───────────────────────── -->
+<section id="administrador" data-roles="ADMIN">
+  <h2>8 · Administrador</h2>
+  <p class="resumen">Todo lo anterior, más lo que nadie más toca.</p>
+  <div class="para-quien"><b>Administrador</b></div>
+  <div class="funcion" data-permiso="administrar">
+    <h4>Administración</h4>
+    <p>Configuras qué módulos ve cada perfil, los grupos y la política de la interfaz. <b>La administración no se delega</b>: por diseño, solo el administrador la tiene, y la instalación se niega a arrancar si alguien intenta repartirla.</p>
+  </div>
+  <figure>
+    <img src="/manual/centro.png" alt="Centro de Mando con el calendario y los indicadores" loading="lazy">
+    <figcaption>Centro de Mando. El administrador ve todas las pestañas.</figcaption>
+  </figure>
+  <div class="funcion" data-permiso="conexionesErp">
+    <h4>Conexiones</h4>
+    <p>Validación y conexiones: cuentas del ERP, acceso de Google y diagnóstico. Los diagnósticos nunca muestran contraseñas ni tokens.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── Matriz ───────────────────────── -->
+<section id="matriz">
+  <h2>9 · Quién puede qué</h2>
+  <p class="resumen">El reparto real de esta instalación. Si entras desde la aplicación, la columna de tu rango se marca.</p>
+  <div class="tabla-ancha">
+  <table id="tabla-permisos">
+    <thead><tr><th>Permiso</th><th>Qué habilita</th><th data-rango="ADMIN">Admin</th><th data-rango="COORDINADOR">Coordinador</th><th data-rango="LIDER">Líder</th><th data-rango="OPERARIO">Operario</th></tr></thead>
+    <tbody>
+      <tr data-permiso="administrar"><td><code>administrar</code></td><td>Configurar módulos, grupos y política de la interfaz</td><td class="si">Sí</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+      <tr data-permiso="crear"><td><code>crear</code></td><td>Crear inventarios y eventos del cronograma</td><td class="si">Sí</td><td class="no">No</td><td class="si">Sí</td><td class="no">No</td></tr>
+      <tr data-permiso="exportar"><td><code>exportar</code></td><td>Descargar reportes y cortes</td><td class="si">Sí</td><td class="si">Sí</td><td class="si">Sí</td><td class="no">No</td></tr>
+      <tr data-permiso="usuarios"><td><code>usuarios</code></td><td>Dar de alta cuentas y asignarlas</td><td class="si">Sí</td><td class="no">No</td><td class="si">Sí</td><td class="no">No</td></tr>
+      <tr data-permiso="analitica"><td><code>analitica</code></td><td>Ver el análisis y los indicadores del equipo</td><td class="si">Sí</td><td class="si">Sí</td><td class="si">Sí</td><td class="no">No</td></tr>
+      <tr data-permiso="recordatorios"><td><code>recordatorios</code></td><td>Enviar recordatorios por correo</td><td class="si">Sí</td><td class="no">No</td><td class="si">Sí</td><td class="no">No</td></tr>
+      <tr data-permiso="conexionesErp"><td><code>conexionesErp</code></td><td>Dar de alta credenciales API de los clientes</td><td class="si">Sí</td><td class="no">No</td><td class="si">Sí</td><td class="no">No</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Aparte de los permisos del Centro, cada inventario tiene su propio perfil: <b>SUPERVISOR</b> (revisa y cuenta), <b>OPERADOR</b> (solo cuenta) y <b>AUDITOR</b> (solo mira). El administrador y el líder entran como supervisores; el operario, como operador; el coordinador, como auditor.</p>
+  <div class="aviso">El administrador siempre conserva todos los permisos, aunque no se le nombre al declarar el reparto.</div>
+</section>
+
+<!-- ───────────────────────── Errores ───────────────────────── -->
+<section id="errores">
+  <h2>10 · Avisos y errores</h2>
+  <p class="resumen">Qué significa cada aviso y qué hacer. Los que no te afectan se ocultan al elegir tu rango.</p>
+
+  <h3>Permisos y sesión</h3>
+  <div class="fallo" data-error="NO_AUTENTICADO"><h4><code>NO_AUTENTICADO</code> · Inicia sesión para continuar</h4>
+    <p>Tu sesión caducó o se cerró en otra pestaña.</p><p class="quehacer">Entra de nuevo. Los borradores sin confirmar siguen en tu navegador.</p></div>
+  <div class="fallo" data-error="SIN_PERMISO"><h4><code>SIN_PERMISO</code> · Acceso no autorizado</h4>
+    <p>Tu rango no hace esa operación, o el inventario no está entre los tuyos.</p><p class="quehacer">No insistas: pídeselo a quien sí puede. La tabla «Quién puede qué» dice a quién.</p></div>
+
+  <h3>Datos de la solicitud</h3>
+  <div class="fallo" data-error="SOLICITUD_INVALIDA"><h4><code>SOLICITUD_INVALIDA</code> · Revisa los datos enviados</h4>
+    <p>Algún dato no cumple el formato: un código con caracteres raros, un filtro mal formado, un motivo demasiado corto.</p><p class="quehacer">Revisa el campo que acabas de tocar. Si fue un escaneo, vuelve a leer el código.</p></div>
+  <div class="fallo" data-error="CANTIDAD_INVALIDA"><h4><code>CANTIDAD_INVALIDA</code> · La cantidad no es válida</h4>
+    <p>La cantidad no es un número exacto, es negativa, o no cabe en la precisión que guarda el sistema.</p><p class="quehacer">Escribe la cantidad con cifras. Para «no hay nada» escribe <code>0</code>, no dejes el campo vacío.</p></div>
+
+  <h3>Conteos y etapas</h3>
+  <div class="fallo" data-error="ETAPA_COMPLETA" data-roles="OPERARIO LIDER ADMIN"><h4><code>ETAPA_COMPLETA</code> · Esa etapa ya tiene conteo</h4>
+    <p>Alguien registró esa etapa mientras tú la tenías abierta.</p><p class="quehacer">Actualiza la tabla y mira qué quedó guardado antes de volver a contar.</p></div>
+  <div class="fallo" data-error="ETAPA_INVALIDA" data-roles="OPERARIO LIDER ADMIN"><h4><code>ETAPA_INVALIDA</code> · La secuencia no lo permite</h4>
+    <p>Se intenta C2 sin C1, o C3 sin C2, o completar una etapa de un historial con huecos.</p><p class="quehacer">Cuenta la etapa que toca. Si el historial viene con huecos, avisa a tu líder: hace falta revisarlo.</p></div>
+  <div class="fallo" data-error="VERSION_DESACTUALIZADA"><h4><code>VERSION_DESACTUALIZADA</code> · La línea cambió</h4>
+    <p>Otra persona modificó esa línea o ese inventario entre que abriste la pantalla y pulsaste guardar. El sistema prefiere avisarte a pisar su trabajo.</p><p class="quehacer">Actualiza, mira qué cambió y repite tu captura si sigue haciendo falta.</p></div>
+  <div class="fallo" data-error="OPERACION_REUTILIZADA"><h4><code>OPERACION_REUTILIZADA</code> · Identificador ya usado</h4>
+    <p>Se reenvió una solicitud con el identificador de otra distinta. Protege contra guardar dos veces lo mismo.</p><p class="quehacer">Recarga la pantalla y repite la acción una sola vez.</p></div>
+  <div class="fallo" data-error="SERIE_DUPLICADA" data-roles="OPERARIO LIDER ADMIN"><h4><code>SERIE_DUPLICADA</code> · Esa serie ya se registró</h4>
+    <p>El número de serie que escaneaste ya está contado en este inventario.</p><p class="quehacer">Comprueba que no estés releyendo la misma etiqueta. Si de verdad hay dos, avisa: una de las dos está mal.</p></div>
+  <div class="fallo" data-error="SERIE_SIMILAR" data-roles="OPERARIO LIDER ADMIN"><h4><code>SERIE_SIMILAR</code> · Hay una serie parecida</h4>
+    <p>Existe una serie que se diferencia en poco. Suele ser un dígito mal leído.</p><p class="quehacer">Vuelve a leer la etiqueta. Si es correcta, confirma expresamente.</p></div>
+  <div class="fallo" data-error="CONFIRMACION_REQUERIDA"><h4><code>CONFIRMACION_REQUERIDA</code> · Falta confirmar</h4>
+    <p>La operación tiene consecuencias que el sistema no asume por ti: entregar con conteos pendientes, por ejemplo.</p><p class="quehacer">Lee lo que te pide confirmar y decide. No es un error.</p></div>
+
+  <h3>Estado del inventario</h3>
+  <div class="fallo" data-error="INVENTARIO_NO_EDITABLE" data-roles="LIDER COORDINADOR ADMIN"><h4><code>INVENTARIO_NO_EDITABLE</code> · El inventario no admite cambios</h4>
+    <p>Está entregado, cancelado o todavía en borrador.</p><p class="quehacer">Comprueba el estado arriba de la pantalla. Un inventario entregado no se vuelve a contar.</p></div>
+  <div class="fallo" data-error="CONTEOS_PENDIENTES" data-roles="LIDER COORDINADOR ADMIN"><h4><code>CONTEOS_PENDIENTES</code> · Quedan líneas por contar</h4>
+    <p>Se intenta cerrar con conteos sin registrar.</p><p class="quehacer">Filtra por «Falta contar» para ver cuáles. Si la entrega es incompleta a propósito, confírmalo expresamente.</p></div>
+  <div class="fallo" data-error="CODIGO_EXISTENTE" data-roles="LIDER ADMIN"><h4><code>CODIGO_EXISTENTE</code> · Ya hay un inventario con ese código</h4>
+    <p>El código del archivo (<code>AAMMDD_CLIENTE</code>) ya está en uso.</p><p class="quehacer">Cambia la fecha o el cliente, o abre el inventario que ya existe.</p></div>
+  <div class="fallo" data-error="ACTUALIZACION_EN_CURSO" data-roles="LIDER COORDINADOR ADMIN"><h4><code>ACTUALIZACION_EN_CURSO</code> · Hay otra actualización corriendo</h4>
+    <p>Dos procesos no pueden tocar lo mismo a la vez.</p><p class="quehacer">Espera a que termine y repite.</p></div>
+
+  <h3>Guardado</h3>
+  <div class="fallo" data-error="CONFIRMACION_PENDIENTE"><h4><code>CONFIRMACION_PENDIENTE</code> · No se pudo confirmar</h4>
+    <p>Se perdió la respuesta del servidor. El conteo <b>puede</b> haberse guardado.</p><p class="quehacer">No repitas a ciegas: actualiza la tabla y mira si tu cantidad está. El sistema está preparado para que repetir no duplique.</p></div>
+  <div class="fallo" data-error="GUARDADO_RECHAZADO"><h4><code>GUARDADO_RECHAZADO</code> · La base rechazó el guardado</h4>
+    <p>Un fallo del servidor o de la base de datos.</p><p class="quehacer">Reintenta una vez. Si se repite, avisa: no sigas contando sobre un guardado dudoso.</p></div>
+  <div class="fallo" data-error="BASE_NO_PERMITIDA" data-roles="ADMIN"><h4><code>BASE_NO_PERMITIDA</code> · Base de datos no autorizada</h4>
+    <p>El servicio apunta a una base que no es la de esta operación. Es una protección del despliegue.</p><p class="quehacer">Es de administración. Avisa a quien mantiene el servidor; no es algo que se arregle desde la pantalla.</p></div>
+
+  <h3>ERP y extracciones</h3>
+  <div class="fallo" data-error="ERP_CONSULTA_UTILIZADA" data-roles="LIDER ADMIN"><h4><code>ERP_CONSULTA_UTILIZADA</code> · Esa extracción ya se usó</h4>
+    <p>Con una extracción se crea un inventario, no dos.</p><p class="quehacer">Vuelve a extraer si necesitas otro inventario.</p></div>
+  <div class="fallo" data-error="ERP_CLIENTE_PENDIENTE" data-roles="LIDER ADMIN"><h4><code>ERP_CLIENTE_PENDIENTE</code> · Falta asociar un cliente</h4>
+    <p>El ERP devolvió filas de un código de cliente que no está asociado a ningún cliente del inventario.</p><p class="quehacer">Asocia el código en las credenciales ERP, o quita ese código de los autorizados.</p></div>
+  <div class="fallo" data-error="ERP_LIMITE_EXCEDIDO" data-roles="LIDER ADMIN"><h4><code>ERP_LIMITE_EXCEDIDO</code> · La selección es demasiado grande</h4>
+    <p>La extracción supera el tamaño que se transporta de una vez.</p><p class="quehacer">Filtra por SKU o por posiciones y extrae por partes.</p></div>
+  <div class="fallo" data-error="ERP_NO_DISPONIBLE" data-roles="LIDER ADMIN"><h4><code>ERP_NO_DISPONIBLE</code> · No se pudo completar la extracción</h4>
+    <p>El ERP no respondió, respondió algo que no se entiende, o las credenciales dejaron de servir. <b>No se creó ningún inventario ni se publicaron resultados a medias.</b></p>
+    <p class="quehacer">Repite una vez. Si se repite: comprueba la cuenta en Credenciales ERP y, si sigue, pide el diagnóstico de conexión al administrador. Mientras tanto puedes crear el inventario desde CSV o en blanco.</p></div>
+  <div class="fallo" data-error="ERP_CUENTA_CAMBIO" data-roles="LIDER ADMIN"><h4><code>ERP_CUENTA_CAMBIO</code> · La cuenta cambió durante la consulta</h4>
+    <p>Alguien guardó credenciales mientras la extracción estaba en marcha.</p><p class="quehacer">Repite la extracción.</p></div>
+  <div class="fallo" data-error="ERP_OCUPADO" data-roles="LIDER ADMIN"><h4><code>ERP_OCUPADO</code> · Hay una extracción en curso</h4>
+    <p>No se cambian las credenciales bajo los pies de una consulta ya autorizada.</p><p class="quehacer">Guarda la credencial cuando termine la extracción.</p></div>
+
+  <h3>Google Drive</h3>
+  <div class="fallo" data-error="GOOGLE_CARPETAS_SIN_CONEXION" data-roles="LIDER ADMIN"><h4><code>GOOGLE_CARPETAS_SIN_CONEXION</code> · Sin conexión con Drive</h4>
+    <p>No hay una cuenta de Google conectada.</p><p class="quehacer">Puedes continuar sin carpeta: el inventario se registra igual y las carpetas se actualizan después.</p></div>
+  <div class="fallo" data-error="GOOGLE_CARPETA_NO_DISPONIBLE" data-roles="LIDER ADMIN"><h4><code>GOOGLE_CARPETA_NO_DISPONIBLE</code> · Drive no respondió</h4>
+    <p>Fallo temporal del servicio de Google.</p><p class="quehacer">Reintenta más tarde. No bloquea el conteo.</p></div>
+  <div class="fallo" data-error="GOOGLE_CARPETA_NO_AUTORIZADA" data-roles="LIDER ADMIN"><h4><code>GOOGLE_CARPETA_NO_AUTORIZADA</code> · Carpeta no autorizada</h4>
+    <p>La carpeta elegida no cuelga de la raíz declarada para esta operación.</p><p class="quehacer">Elige una carpeta dentro del árbol autorizado.</p></div>
+  <div class="fallo" data-error="GOOGLE_LECTURA_INCOMPLETA" data-roles="LIDER COORDINADOR ADMIN"><h4><code>GOOGLE_LECTURA_INCOMPLETA</code> · La lectura quedó a medias</h4>
+    <p>La revisión de archivos de Google no pudo terminar.</p><p class="quehacer">La pantalla te dice qué archivos faltaron y por qué. Repite solo esos.</p></div>
+</section>
+
+<!-- ───────────────────────── Glosario ───────────────────────── -->
+<section id="glosario">
+  <h2>11 · Glosario</h2>
+  <p class="resumen">Las palabras que se usan aquí y no significan lo mismo en otros sitios.</p>
+  <div class="termino" data-glosario="linea"><h4>Línea</h4><p>Una existencia concreta: un producto, en una posición, de un cliente. Es lo que se cuenta. Dos pallets del mismo producto en dos posiciones son dos líneas.</p></div>
+  <div class="termino" data-glosario="c1"><h4>C1 · C2 · C3</h4><p>Las tres etapas del conteo: primero, recuento y desempate. C3 solo se usa si C1 y C2 difieren.</p></div>
+  <div class="termino" data-glosario="ciego"><h4>Conteo a ciegas</h4><p>Contar sin ver el stock teórico. Es el modo normal para quien cuenta.</p></div>
+  <div class="termino" data-glosario="teorico"><h4>Teórico · DEPOT</h4><p>Lo que el sistema del cliente dice que debería haber. Es el número contra el que se compara, no la verdad.</p></div>
+  <div class="termino" data-glosario="fisico"><h4>Físico</h4><p>Lo que de verdad se contó, ya resueltas las etapas y sumado el ajuste.</p></div>
+  <div class="termino" data-glosario="desfase"><h4>Desfase</h4><p>Físico menos teórico. Positivo es sobrante; negativo, faltante; cero, correcto.</p></div>
+  <div class="termino" data-glosario="ajuste"><h4>Ajuste</h4><p>Corrección auditada que se aplica cuando los tres conteos están completos y sigue habiendo diferencia. Lleva motivo y justificación obligatorios.</p></div>
+  <div class="termino" data-glosario="motivo"><h4>Motivo y justificación</h4><p>Dos listas fijas que explican una diferencia: el motivo dice qué pasó (omisión de conteo, código cruzado, ubicación errónea…) y la justificación en qué estado está su gestión.</p></div>
+  <div class="termino" data-glosario="anular"><h4>Anular</h4><p>Borrar los conteos de una línea para volver a contarla desde cero. Lo hace el líder, con motivo, y queda en la auditoría.</p></div>
+  <div class="termino" data-glosario="borrador"><h4>Borrador</h4><p>Cantidad escrita pero no confirmada. Vive en tu navegador, no suma al avance y nadie más la ve.</p></div>
+  <div class="termino" data-glosario="posicion"><h4>Posición · ubicación</h4><p>El sitio físico del almacén, con el código del maestro de posiciones (por ejemplo <code>AV-I-24-5</code>).</p></div>
+  <div class="termino" data-glosario="sku"><h4>SKU · EAN · serie</h4><p>El SKU identifica el producto; el EAN es el código de barras comercial; la serie identifica una unidad concreta. Una serie siempre cuenta 1.</p></div>
+  <div class="termino" data-glosario="agrupada"><h4>Línea agrupada</h4><p>Varias filas de origen idénticas en todo lo comercial se presentan juntas para contarlas de una vez. La captura se reparte entre ellas.</p></div>
+  <div class="termino" data-glosario="sede"><h4>Sede</h4><p>La bodega. Esta instalación trabaja con las sedes que se declararon al instalarla.</p></div>
+  <div class="termino" data-glosario="erp"><h4>ERP · Depot</h4><p>El sistema del que se extrae el stock teórico. Cada cliente tiene su cuenta API y sus códigos autorizados.</p></div>
+  <div class="termino" data-glosario="consolidado"><h4>Consolidado</h4><p>Tabla única con todas las líneas de todos los inventarios y sus indicadores, para leer desde fuera sin tocar la operación. Se rehace entera una vez al día.</p></div>
+  <div class="termino" data-glosario="efectividad"><h4>Efectividad</h4><p>Tres medidas: de unidades, de referencias y de posiciones. Una referencia o una posición cuenta como correcta solo si ninguna de sus líneas tiene diferencia.</p></div>
+</section>
+
+<section id="ayuda">
+  <h2>12 · Si algo no cuadra</h2>
+  <p class="resumen">Qué contar cuando pides ayuda.</p>
+  <ol class="pasos">
+    <li>Anota el <b>código del inventario</b> y la <b>posición</b> donde estabas.</li>
+    <li>Copia el <b>aviso completo</b>, con su código en mayúsculas si lo trae.</li>
+    <li>Di qué <b>acabas de pulsar</b>. La mayoría de los avisos se explican por el paso anterior.</li>
+    <li>No repitas la misma acción muchas veces esperando que cambie: si el aviso dice que algo cambió, lo que toca es actualizar y mirar.</li>
+  </ol>
+</section>
+</main>
+</div>
+<script type="module" src="/assets/manual.mjs"></script>
+</body>
+</html>

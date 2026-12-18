@@ -33,10 +33,19 @@ test('cada import relativo de la interfaz apunta a un archivo publicado', async 
 });
 
 test('los archivos publicados existen en public/', async () => {
-  const hay = new Set(await readdir(RAIZ));
-  const sub = new Set(await readdir(new URL('vendor/', RAIZ)).catch(() => []));
-  const faltan = [...publicados].filter(a =>
-    a.startsWith('vendor/') ? !sub.has(a.slice('vendor/'.length)) : !hay.has(a));
+  // Se comprueba la ruta real, sea cual sea su carpeta: el manual publica sus
+  // imagenes desde public/manual/ y vendor/ no es la unica subcarpeta posible.
+  const carpetas = new Map();
+  const listar = async dir => {
+    if (!carpetas.has(dir)) carpetas.set(dir, new Set(await readdir(new URL(dir, RAIZ)).catch(() => [])));
+    return carpetas.get(dir);
+  };
+  const faltan = [];
+  for (const a of publicados) {
+    const corte = a.lastIndexOf('/');
+    const dir = corte < 0 ? './' : a.slice(0, corte + 1), nombre = a.slice(corte + 1);
+    if (!(await listar(dir)).has(nombre)) faltan.push(a);
+  }
   assert.deepEqual(faltan, []);
 });
 

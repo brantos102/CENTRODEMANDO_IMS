@@ -154,6 +154,9 @@ test('un operario no ve el boton de anular',async t=>{
  await p.locator('#ims-scan-cantidad').fill('7');
  await p.locator('#ims-scan-form button.primario').click();
  await p.waitForFunction(()=>/Captura confirmada/.test(document.querySelector('#ims-resultado-captura')?.textContent||''));
+ // El boton aparece cuando la tabla se repinta con el conteo ya confirmado,
+ // que puede ser un instante despues del aviso de captura.
+ await p.locator('#lineas .anular-conteo').first().waitFor({state:'visible'});
  assert.equal(await p.locator('#lineas .anular-conteo').count(),1,'el lider si lo ve');
  // El mismo usuario, ahora como operario del inventario.
  await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO',rol_wms='OPERADOR' WHERE actor_id=?",[f.actor]);
