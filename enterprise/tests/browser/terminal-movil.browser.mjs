@@ -209,3 +209,25 @@ test('creación empieza vacía y limpia principal y adicionales al cambiar de se
  }
  assert.deepEqual(errores,[]);
 });
+
+test('Análisis identifica cada cantidad en móvil y conserva encabezados en escritorio',async t=>{
+ const {readFile}=await import('node:fs/promises');
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>b.close());
+ const p=await b.newPage();
+ await p.setContent('<body class="suite-ims ims-terminal"><div id="detalle"><section class="ims-resultados"><div class="tabla-scroll"></div></section></div></body>');
+ for(const name of ['estilos','interfaz','ims'])await p.addStyleTag({path:'public/'+name+'.css'});
+ const js=await readFile('public/operacion.mjs','utf8');
+ const inicio=js.indexOf("const reporte=crear('section'),busqueda=");
+ await p.evaluate(code=>{
+  const crear=(tag,v)=>{const e=document.createElement(tag);e.textContent=v??'';return e;};
+  const datos={resultados:[{sku:'001',posicion:'G-1',resultado:'FALTANTE',conteo_1:10,conteo_2:12,depot:15,fisico:12,desfase:-3}]};
+  const state={},id='i',formatearCantidad=x=>x??'—';
+  eval(code);
+ },js.slice(inicio,js.indexOf('let sec=0',inicio))+js.slice(js.indexOf('for(const f of datos.resultados',inicio),js.indexOf('cursor=datos.siguienteResultados',inicio))+"document.querySelector('.tabla-scroll').append(tabla)");
+ for(const width of [320,390,700,1280]){
+  await p.setViewportSize({width,height:700});
+  const datos=await p.evaluate(()=>[...document.querySelectorAll('td')].slice(4,10).map((e,i)=>innerWidth<=700?getComputedStyle(e,'::before').content:document.querySelectorAll('th')[i+4].innerText));
+  for(const [i,k]of ['C1','C2','C3','Stock teórico','Físico','Diferencia'].entries())assert.ok(datos[i].toLowerCase().includes(k.toLowerCase()),datos[i]);
+ }
+});
