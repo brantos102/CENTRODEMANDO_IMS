@@ -1,3 +1,4 @@
+import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {createHash} from 'node:crypto';
 import {ETAPAS,identidadConteo} from '../dominio/grupos-conteo.mjs';
 
@@ -48,9 +49,11 @@ export function totalAutorizado(grupos,base,permiso){
  if(series.some(s=>['','0','N/A'].includes(s)))diferencias.push('serie ausente');
  if(new Set(series).size!==series.length)diferencias.push('serie repetida');
  const fijas=miembros.filter(r=>r[ETAPAS[idx]]!==null).length;
- const aviso=['Total autorizado por líder sin validar series',diferencias.length?'Sin separar por atributos: '+diferencias.join(', '):'',fijas?'Incluye en el total las capturas previas de C'+(idx+1)+' ('+fijas+' líneas). Se conservan.':''].filter(Boolean).join(' · ');
+ const previas=textoDecimal(miembros.reduce((sum,r)=>sum+(decimal(r[ETAPAS[idx]])??0n),0n)).replace(/\.0+$/,'');
+ if(!/^\d+$/.test(previas))return null;
+ const aviso=['Total autorizado por líder sin validar series',diferencias.length?'Sin separar por atributos: '+diferencias.join(', '):'',fijas?'Se conservan '+previas+' unidades previas de C'+(idx+1)+' ('+fijas+' líneas).':''].filter(Boolean).join(' · ');
  const firmaGrupo=createHash('sha256').update(JSON.stringify(['cantidad-posicion-v1',base.inventario_id,permiso.actor_id,permiso.operacion_id,idx,miembros.map(r=>[r.id,identidadConteo(r),String(r.version)])])).digest('hex');
  const version=miembros.reduce((v,r)=>v+BigInt(r.version),0n).toString();
  const {id,cliente_id,cliente,sku,posicion}=miembros[0];
- return {miembros,idsVista:seleccion.map(g=>g.vista.id),vista:{id,cliente_id,cliente,sku,posicion,etapa:idx+1,version,firmaGrupo,aviso}};
+ return {miembros,idsVista:seleccion.map(g=>g.vista.id),vista:{id,cliente_id,cliente,sku,posicion,etapa:idx+1,version,firmaGrupo,aviso,...(fijas?{previas,pendientes:miembros.length-fijas}:{})}};
 }

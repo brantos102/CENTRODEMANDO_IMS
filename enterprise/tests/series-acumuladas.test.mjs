@@ -62,3 +62,21 @@ test('103 unidades con distintos lotes y etapa parcial: solo asigna las pendient
  assert.notEqual(armar(datos,{...permiso,operacion_id:'otra'}).vista.firmaGrupo,g.vista.firmaGrupo);
  for(const cambio of [{puede_contar:false},{unidad:'KG'},{conteo_final:'1'}])assert.equal(armar([datos[0],{...datos[1],...cambio}]),null);
 });
+import {planConteosGoogle} from '../src/centro/conteos-google.mjs';
+test('58 confirmadas + 66 adicionales conserva C2 y final y solo envía las 66 C1 nuevas',()=>{
+ const uno='1.000000000';
+ const datos=filas.slice(0,124).map((r,i)=>({...r,cliente:'Prueba',partida:r.serie,conteo_1:i<58?uno:null,conteo_2:i<12?uno:null,conteo_final:i<4?uno:null}));
+ const g=totalAutorizado(agruparConteo(datos),datos[0],permiso);
+ assert.equal(g.vista.previas,'58');
+ assert.equal(g.vista.pendientes,66);
+ assert.equal(distribuirConteo(g.miembros,1,'66').filter(x=>Number(x.cantidad)===0).length,58);
+ const cambios=new Map(distribuirConteo(g.miembros,1,'124').map(x=>[x.linea.id,x.cantidad]));
+ const locales=datos.map(r=>({...r,conteo_1:cambios.get(r.id)??r.conteo_1}));
+ const hoja=datos.map((r,i)=>({...r,fila:i+2}));
+ const plan=planConteosGoogle(locales,hoja);
+ assert.deepEqual(plan.incidencias,[]);
+ assert.equal(plan.salidas.length,66);
+ assert.ok(plan.salidas.every(s=>s.fila>=60&&s.etapa===1&&s.cantidad===uno));
+ for(const s of plan.salidas)hoja[s.fila-2].conteo_1=s.cantidad;
+ assert.deepEqual(planConteosGoogle(locales,hoja),{entradas:[],salidas:[],incidencias:[]});
+});

@@ -1,7 +1,7 @@
 import {chromium} from 'playwright-core';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-for(const filtro of [true,false])test('500 series con posición explícita: '+filtro,async()=>{
+for(const [filtro,entrada] of [[true,'500'],[false,'500'],[true,'+66'],[false,'=124']])test('Series '+entrada+' con posición explícita: '+filtro,async()=>{
 const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 try{
 const p=await b.newPage({viewport:{width:360,height:640},isMobile:true,hasTouch:true});p.setDefaultTimeout(12000);
@@ -14,7 +14,7 @@ await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname,key=path.s
  return r.fulfill({json:{...body,ok:true,version:row.version}});
 }
 const params=new URL(r.request().url()).searchParams;
-if(params.get('lectura')==='AB123'&&params.has('posicion')===filtro)return r.fulfill({json:{datos:[{...row,serie:'S1'}],siguiente:id,acumulado:{...row,aviso:'Sin separar por atributos: lote',etapa:1,firmaGrupo:'a'.repeat(64)}}});
+if(params.get('lectura')==='AB123'&&params.has('posicion')===filtro)return r.fulfill({json:{datos:[{...row,serie:'S1'}],siguiente:id,acumulado:{...row,...(entrada==='500'?{}:{previas:'58',pendientes:66}),aviso:'Sin separar por atributos: lote',etapa:1,firmaGrupo:'a'.repeat(64)}}});
 if(params.has('rutaConteo'))return r.fulfill({json:{total:1,contadas:1,tareas:[{estado:'Recontar',posicion:row.posicion,cliente:row.cliente,sku:row.sku}]}});
 if(params.has('sugerir'))return r.fulfill({json:{sugerencias:[row]}});
 if(path==='/api/centro/evidencias'){
@@ -37,12 +37,13 @@ await p.goto('http://localhost/ims?inventario='+id);
 
  if(!filtro)await el('#limpiar-lineas').evaluate(b=>b.click());
  const dialogos=[];
- p.on('dialog',async d=>{dialogos.push(d.message());await d.accept(d.type()==='prompt'?'500':undefined);});
+ p.on('dialog',async d=>{dialogos.push(d.message());await d.accept(d.type()==='prompt'?entrada:undefined);});
  const enviado=p.waitForRequest('**/api/conteos/grupo');
  await codigo.fill('AB123');await codigo.press('Enter');
  const body=(await enviado).postDataJSON();
- assert.equal(body.sinSeries,true);assert.equal(Number(body.cantidad),500);
- assert.equal(body.serieEscaneada,undefined);assert.match(dialogos[1],/500 unidades/);assert.match(dialogos[1],/Sin separar por atributos: lote/);
+ assert.equal(body.sinSeries,true);assert.equal(Number(body.cantidad),entrada==='500'?500:124);
+ if(entrada!=='500'){assert.equal(body.entradaParcial,entrada);assert.match(dialogos[1],/58 previas .*66 adicionales = 124/);}
+ assert.equal(body.serieEscaneada,undefined);assert.match(dialogos[1],entrada==='500'?/500 unidades/:/124 unidades/);assert.match(dialogos[1],/Sin separar por atributos: lote/);
  assert.deepEqual(errores,[]);
 }finally{await b.close();}
 });
