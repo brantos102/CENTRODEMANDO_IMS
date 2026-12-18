@@ -1,3 +1,4 @@
+import {iniciarAltaERP} from './erp-alta.mjs';
 import {formatearCantidad as decimal} from './cantidades.mjs';
 const $=id=>document.getElementById(id),state={sesion:null,conexiones:[],consulta:null,resultado:null,siguiente:null,ocupado:false,epoch:0,pendiente:null,almacen:false,creadoConsulta:null,codigoSugerido:''};
 function aviso(t,error=false){$('erp-aviso').textContent=t;$('erp-aviso').className=error?'error':'nota';}
@@ -11,6 +12,8 @@ function modo(){const posiciones=$('erp-modo').value==='POSICIONES';$('erp-panel
 function cuentas(){
  $('erp-cuentas').replaceChildren();const lista=state.conexiones.filter(c=>c.sede===$('erp-sede').value),grupos=new Map();
  for(const c of lista){if(!grupos.has(c.clienteNombre))grupos.set(c.clienteNombre,[]);grupos.get(c.clienteNombre).push(c);}
+ // Preferencia historica de Ecuador; en otra instalacion simplemente no hay
+ // coincidencia y se toma la primera cuenta de la lista.
  const preferida=lista.find(c=>c.etiqueta===(c.sede==='UIO'?'BELIA':'ALU'))?.referencia??lista[0]?.referencia;
  for(const [grupo,cs] of grupos){
   const bloque=document.createElement('div'),titulo=document.createElement('strong');titulo.textContent=grupo;bloque.append(titulo);
@@ -41,7 +44,7 @@ function ocupado(v){state.ocupado=v;$('erp-controles').disabled=v||!!state.pendi
 async function consultar(id,epoch){
  const r=await api('/api/erp/consultas/'+id);if(epoch!==state.epoch||state.consulta!==id)return;
  if(r.consultaId!==id)throw Error('La respuesta corresponde a otra consulta.');
- $('erp-progreso').textContent='Cuentas consultadas: '+r.progreso.completadas+' de '+r.progreso.total+(r.progreso.cuentaActual?' · '+r.progreso.cuentaActual:'');
+ $('erp-progreso').textContent='Cuentas consultadas: '+r.progreso.completadas+' de '+r.progreso.total+(r.progreso.cuentaActual?' · '+r.progreso.cuentaActual:'')+(r.estado==='CONSULTANDO'?' · En proceso: esperando respuesta y validación del ERP. La lectura puede tardar hasta 90 segundos por cuenta.':'');
  if(r.estado==='CONSULTANDO'){setTimeout(()=>{consultar(id,epoch).catch(fallo);},1500);return;}
  ocupado(false);$('erp-recuperar').hidden=true;
  if(r.estado==='ERROR'){state.consulta=null;throw Error(r.error?.mensaje||'No se completó la extracción.');}
@@ -75,7 +78,8 @@ window.addEventListener('pageshow',()=>{void revisarSesion();});
 async function iniciar(){
  state.sesion=await api('/api/sesion');if(!state.sesion.erpDisponible)throw Error('La consulta ERP todavía no está habilitada.');
  const r=await api('/api/erp/conexiones');if(!Array.isArray(r.sedes)||!Array.isArray(r.conexiones))throw Error('Contexto ERP incompleto.');
- state.conexiones=r.conexiones;$('erp-sede').replaceChildren(...r.sedes.map(s=>new Option(s,s)));if(r.sedes.includes('UIO'))$('erp-sede').value='UIO';
+ void iniciarAltaERP(state.sesion,async()=>{const actualizado=await api('/api/erp/conexiones');state.conexiones=actualizado.conexiones;cuentas();});
+ state.conexiones=r.conexiones;$('erp-sede').replaceChildren(...r.sedes.map(s=>new Option(s,s)));$('erp-sede').value=r.sedes.includes('UIO')?'UIO':r.sedes[0]||'';
  $('erp-usuario').textContent=state.sesion.usuario.correo;$('erp-contenido').hidden=false;cuentas();modo();aviso('Selecciona las cuentas o posiciones que vas a revisar.');
  $('erp-inicio').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Guayaquil',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  $('erp-responsable').value=state.sesion.usuario.nombre||'';

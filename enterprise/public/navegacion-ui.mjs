@@ -1,5 +1,5 @@
 import {icono,iconoFuncion} from './iconos.mjs';
-const ROLES={ADMIN:'Administrador',COORDINADOR:'Coordinador',LIDER:'Líder de conteo',OPERARIO:'Operario',AUDITOR:'Auditor'};
+const ROLES={ADMIN:'Administrador',COORDINADOR:'Coordinador · auditoría',LIDER:'Líder de conteo',OPERARIO:'Operario',AUDITOR:'Auditor'};
 const crear=(tag,texto,clase)=>{const e=document.createElement(tag);if(texto)e.textContent=texto;if(clase)e.className=clase;return e;};
 export function opcionesNavegacion(perfil,{autenticado=false,crearInventario=false}={}){
  if(!autenticado)return [];
@@ -7,7 +7,7 @@ export function opcionesNavegacion(perfil,{autenticado=false,crearInventario=fal
  const items=[{grupo:'Mi cuenta',titulo:'Mi perfil',descripcion:pendiente?'Completar tu clave inicial para comenzar':'Datos de contacto y contraseña',ruta:'/centro#perfil',vista:'perfil'}];
  if(pendiente)return items;
  items.push({grupo:'Operación',titulo:'Centro de Mando',descripcion:'Agenda, equipo e inventarios actuales',ruta:'/centro',vista:'dashboard'},
-  {grupo:'Operación',titulo:perfil?.rol==='AUDITOR'||perfil?.modulos?.conteo===false?'Consulta de inventarios':'Conteo físico',descripcion:'Elegir posición, consultar cantidades autorizadas y evidencias',ruta:'/ims',modulo:perfil?.modulos?.conteo===false?'reportes':'conteo'},
+  {grupo:'Operación',titulo:perfil?.permisos?.soloConsulta||perfil?.rol==='AUDITOR'||perfil?.modulos?.conteo===false?'Consulta de inventarios':'Conteo físico',descripcion:'Elegir posición, consultar cantidades autorizadas y evidencias',ruta:'/ims',modulo:perfil?.modulos?.conteo===false?'reportes':'conteo'},
   {grupo:'Consulta',titulo:'Ubicaciones',descripcion:'Mapa del almacén, posiciones y ocupación',ruta:'/catalogos'});
  if(p.crear===true||crearInventario)items.push({grupo:'Operación',titulo:'Crear inventario',descripcion:'Preparar clientes, stock y programación',ruta:'/crear'},
   {grupo:'Operación',titulo:'Administrar inventarios',descripcion:'Revisar permisos, conteos y entregas',ruta:'/operacion'},

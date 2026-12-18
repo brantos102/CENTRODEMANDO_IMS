@@ -28,7 +28,7 @@ export function ciudadesSede(valor,porOmision=CIUDADES_ECUADOR){
 export function analizarCatalogo(text,tipo,{ciudades=CIUDADES_ECUADOR}={}){
  if(!['EAN','WTW'].includes(tipo))throw Error('Tipo de catálogo no válido.');
  const filas=leerTablaCsv(text),head=filas.shift().map(x=>x.trim().toLowerCase());
- const esperado=tipo==='EAN'?EAN_DEPOT:POS_DEPOT,depot=esperado.length===head.length&&esperado.every(h=>head.includes(h));
+ const esperado=tipo==='EAN'?EAN_DEPOT:head.length===25?POS_DEPOT.slice(0,-1):POS_DEPOT,depot=esperado.length===head.length&&esperado.every(h=>head.includes(h));
  if(depot){
   const formato=tipo==='EAN'?'DEPOT_EAN_V1':'DEPOT_POS_V1';
   const datos=filas.map((r,i)=>{

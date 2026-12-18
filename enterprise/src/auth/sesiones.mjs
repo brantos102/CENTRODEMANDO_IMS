@@ -1,4 +1,4 @@
-import {ErrorAuth,identificadorAcceso,crearHashPassword,verificarPassword,sha256,tokenOpaco,tokenValido} from './credenciales.mjs';
+import {ErrorAuth,identificadorIMS,crearHashPassword,verificarPassword,sha256,tokenOpaco,tokenValido} from './credenciales.mjs';
 
 let hashDesconocido;
 function dummyHash(){return hashDesconocido??=crearHashPassword('CUENTA_SINTETICA_SIN_ACCESO_'+tokenOpaco());}
@@ -13,7 +13,7 @@ async function limitarIntento(pool,correo){
   return clave;
 }
 export async function iniciarSesion(pool,{correo,contrasena}){
-  correo=identificadorAcceso(correo);
+  correo=identificadorIMS(correo);
   if(typeof contrasena!=='string'||Buffer.byteLength(contrasena,'utf8')>1024)
     throw new ErrorAuth('CREDENCIALES_INVALIDAS','Credenciales inválidas.');
   const clave=await limitarIntento(pool,correo);

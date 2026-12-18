@@ -52,3 +52,16 @@ export function validarResumen(data){
   return data;
 }
 export function mostrarEntero(value){return new Intl.NumberFormat('es-EC').format(BigInt(value));}
+
+// Un lector de teclado puede añadir el EAN al 1 que ya tenía el campo.
+export function pareceCodigoEnCantidad(valor){
+  const m=/^(\d{13,21})(?:[.,]0+)?$/.exec(String(valor??'').trim());
+  if(!m)return false;
+  const ean=m[1].slice(-13);
+  return [...ean].reduce((s,d,i)=>s+Number(d)*(i%2?3:1),0)%10===0;
+}
+export const avisoCodigoCantidad='Posible código de barras en cantidad. No se guardó. Escribe las unidades y escanea en Código / EAN / Serie.';
+export function cantidadCaptura(valor){
+  if(pareceCodigoEnCantidad(valor))throw Error(avisoCodigoCantidad);
+  return cantidadNormalizada(valor);
+}

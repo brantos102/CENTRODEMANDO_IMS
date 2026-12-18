@@ -1,3 +1,4 @@
+import {crearAltaAdminERP} from './conexiones/alta-admin.mjs';
 import {iniciarOcupacionAutomatica} from './centro/ocupacion.mjs';
 import {iniciarTrabajadorCentro} from './centro/trabajos.mjs';
 import {pathToFileURL} from 'node:url';
@@ -41,16 +42,27 @@ async function main(){
     await pool.query('SELECT id FROM ims_op_linea LIMIT 0');
     await pool.query('SELECT linea_id FROM ims_op_detalle_linea LIMIT 0');
     if(config.operacionNativa){await pool.query('SELECT inventario_id FROM ims_nat_inventario LIMIT 0');await pool.query('SELECT id FROM ims_nat_serie LIMIT 0');await pool.query('SELECT id FROM ims_nat_hallazgo LIMIT 0');}
+    // El registro base de cuentas ERP llega por el entorno privado del servicio
+    // o, si la instalacion declara IMS_ERP_CREDENCIALES=BASE, de la propia
+    // base cifrada. Sobre ese registro, el alta administrativa añade las
+    // cuentas que se dan de alta desde la interfaz y valida cada una contra
+    // Depot antes de guardarla.
     const registroBase=async()=>registroERPDesdeBase(pool,process.env.IMS_CENTRO_CLAVE);
-    const gestorERP=config.erpHabilitado?crearGestorVistasERP({conexiones:config.erpCredencialesEnBase?await registroBase():registroERPDesdeEntorno(process.env)}):null;
-    const recargarRegistroERP=gestorERP&&config.erpCredencialesEnBase?async()=>gestorERP.recargar(await registroBase()):null;
+    const baseERP=config.erpHabilitado?(config.erpCredencialesEnBase?await registroBase():registroERPDesdeEntorno(process.env)):[];
+    const gestorERP=config.erpHabilitado?crearGestorVistasERP({conexiones:baseERP}):null;
+    const altaERP=config.erpHabilitado&&config.centroHabilitado?crearAltaAdminERP({pool,clave:process.env.IMS_CENTRO_CLAVE,base:baseERP,gestor:gestorERP}):null;
+    if(altaERP)await altaERP.recargar();
+    const recargarRegistroERP=gestorERP&&config.erpCredencialesEnBase?async()=>{
+      const base=await registroBase();
+      if(altaERP)await altaERP.recargarDesde(base);else gestorERP.actualizarConexiones(base);
+    }:null;
     if(config.erpCreacion)await validarEsquemaCreacionERP(pool);
     if(config.centroHabilitado)await pool.query('SELECT actor_id FROM ims_cm_perfil LIMIT 0');
-    server=crearApi({pool,publicUrl:config.publicUrl,soloLectura:config.soloLectura,revision:config.revision,operacionNativa:config.operacionNativa,gestorERP,erpCreacion:config.erpCreacion,erpCredencialesEnBase:config.erpCredencialesEnBase,recargarRegistroERP,centroHabilitado:config.centroHabilitado,claveCentro:process.env.IMS_CENTRO_CLAVE});
+    server=crearApi({altaERP,pool,publicUrl:config.publicUrl,soloLectura:config.soloLectura,revision:config.revision,operacionNativa:config.operacionNativa,gestorERP,erpCreacion:config.erpCreacion,erpCredencialesEnBase:config.erpCredencialesEnBase,recargarRegistroERP,centroHabilitado:config.centroHabilitado,claveCentro:process.env.IMS_CENTRO_CLAVE});
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,config.host,resolve);});
     console.log(`Centro de Mando candidato disponible en ${config.host}:${config.port}; modo ${config.soloLectura?'solo lectura':'operativo de ensayo'}.`);
     if(config.centroHabilitado)cerrarOcupacion=iniciarOcupacionAutomatica({pool,clave:process.env.IMS_CENTRO_CLAVE,actorId:process.env.IMS_CENTRO_ADMIN_ID});
-    if(config.centroHabilitado)trabajador=iniciarTrabajadorCentro({pool,clave:process.env.IMS_CENTRO_CLAVE,actorAutomatico:process.env.IMS_CENTRO_ADMIN_ID});
+    if(config.centroHabilitado)trabajador=iniciarTrabajadorCentro({pool,publicUrl:config.publicUrl,separarPlanillas:true,clave:process.env.IMS_CENTRO_CLAVE,actorAutomatico:process.env.IMS_CENTRO_ADMIN_ID});
     let cerrando=false;
     const cerrar=()=>{if(cerrando)return;cerrando=true;cerrarOcupacion?.();server.close(async()=>{await trabajador?.cerrar();await pool.end();process.exitCode=0;});};
     process.once('SIGTERM',cerrar);process.once('SIGINT',cerrar);

@@ -43,7 +43,7 @@ await foto('tabla-operativa.png','#tabla-conteo');
 // 4. Barra de escaneo
 await foto('escaneo.png','#ims-scan-form');
 // 5. Vista planilla con el filtro abierto
-await p.locator('#vista-columnas').selectOption('PLANILLA');
+await p.locator('#ims-tabla-total').click();
 await p.waitForFunction(()=>[...document.querySelectorAll('#lineas-encabezado th')].some(t=>t.dataset.titulo==='LOTE'));
 await p.waitForTimeout(300);
 await foto('tabla-planilla.png','#tabla-conteo');
@@ -52,7 +52,7 @@ await p.waitForTimeout(350);
 await foto('filtro-columna.png','#lineas-encabezado th[data-col=estado_mercancia] .tabla-filtro-panel');
 await p.keyboard.press('Escape');await p.locator('body').click({position:{x:4,y:4}});
 // 6. Selector de existencias
-await p.locator('#vista-columnas').selectOption('OPERATIVA');
+await p.locator('#ims-tabs [data-vista="conteo"]').click();
 await p.waitForTimeout(200);
 await p.locator('#ims-scan-codigo').fill('100100');
 await p.locator('#ims-scan-form button.primario').click();

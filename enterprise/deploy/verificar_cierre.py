@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import time
 import json
 import os
 from pathlib import Path
@@ -63,7 +64,14 @@ def consultar_https(request, lector, revision):
 
     def consulta(metodo, ruta, body=None, auth=False):
         headers = {'Cookie': cookie, 'X-IMS-CSRF': csrf} if auth else {}
-        status, h, raw = request(metodo, ruta, body, headers)
+        print(json.dumps({'comprobacion_cierre': ruta, 'metodo': metodo, 'autenticada':auth}),flush=True)
+        inicio = time.monotonic()
+        status, h, raw = https.consulta_diagnostico(
+            request, metodo, ruta, body, headers, ruta,
+            lambda dato: print(json.dumps({'comprobacion_cierre': dato}), flush=True))
+        print(json.dumps({'http_cierre': status, 'bytes': len(raw), 'segundos': round(time.monotonic()-inicio, 2)}),flush=True)
+        if status >= 400:
+            return status, h, {}
         return status, h, json.loads(raw)
 
     status, _, salud = consulta('GET', '/salud')
@@ -142,7 +150,10 @@ def main():
     estado = json.loads(p.privado(carpeta / 'estado_despliegue.json').read_text())
     solicitud = json.loads(p.privado(carpeta / 'solicitud.json').read_text())
     p.exigir(estado.get('revision') == args.revision, 'La instalación de esta revisión no está confirmada.')
-    transporte = https.TransporteTLS(https.CERTIFICADO, tiempo_espera=30, limite_respuesta=8 * 1024 * 1024)
+    transporte = https.TransporteTLS(https.CERTIFICADO, tiempo_espera=60, limite_respuesta=8 * 1024 * 1024)
+    if os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
+        from comprobar_operacion import lector_interactivo
+        solicitud['lector'] = lector_interactivo(solicitud['lector'])
     informe = consultar_https(transporte, solicitud['lector'], args.revision)
     informe['baseDatos'] = {**medir_base(repo, datos),
                            'nota': 'Esquema completo, incluidas las copias importadas. No incluye binlogs, archivos externos ni memoria de MySQL.'}
@@ -173,8 +184,8 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except Exception:
-        print(json.dumps({'ok': False, 'codigo_error': 'CIERRE_OPERATIVO_NO_CONFIRMADO',
+    except Exception as error:
+        print(json.dumps({'ok': False, 'tipo_error':type(error).__name__, 'codigo_error': 'CIERRE_OPERATIVO_NO_CONFIRMADO',
                           'datosInventarioModificados': False, 'serviciosReiniciados': False,
                           'accion': 'Conservar la salida de instalación y revisar la comprobación; no repetir capturas ni envíos.'}))
         raise SystemExit(1)

@@ -17,6 +17,29 @@ import {consultarCierreOperativo} from '../../src/centro/cierre-operativo.mjs';
 import {readFile} from 'node:fs/promises';
 if(process.env.IMS_MYSQL_PRUEBAS!=='1'||!/^centromando_ims_pruebas(?:_[a-z0-9]+)?$/.test(process.env.MYSQL_DATABASE||''))throw Error('Solo datos sintéticos.');
 let pool,root,runtime;
+test('trabajador procesa una solicitud autorizada aunque fallen el actor automático y la continuación',async t=>{
+ const {solicitarTrabajo,iniciarTrabajadorCentro,consultarTrabajo}=await import('../../src/centro/trabajos.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),automatico=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),clave='c'.repeat(64);
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({cuenta:'cola@sintetico.invalid',lecturaProgramada:true,hojasLectura:true,reportesSheets:true},clave),f.actor]);
+ t.after(()=>pool.execute("DELETE FROM ims_cm_conector WHERE tipo='GOOGLE_CALENDAR'"));
+ const job=await solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'CALENDARIO',eventoId:r.eventoId});
+ await pool.execute('UPDATE ims_op_actor SET activo=0 WHERE id=?',[automatico.actor]);
+ const aislado={getConnection:()=>runtime.getConnection(),async execute(sql,args){
+  if(sql.startsWith('SELECT id,actor_id,tipo,parametros,resultado'))throw Object.assign(Error('respuesta privada sintética'),{code:'ER_LOCK_WAIT_TIMEOUT'});
+  if(sql.startsWith('SELECT * FROM ims_cm_trabajo'))return runtime.execute(sql.replace("WHERE estado='PENDIENTE'","WHERE id=? AND estado='PENDIENTE'"),[job.trabajoId]);
+  if(sql.startsWith("SELECT id FROM ims_cm_trabajo WHERE tipo='CONTEOS_GOOGLE'"))return [[]];
+  return runtime.execute(sql,args);
+ }};
+ const eventos=[],enviados=[],w=iniciarTrabajadorCentro({pool:aislado,clave,actorAutomatico:automatico.actor,intervalo:99999999,registrar:x=>eventos.push(x),cronograma:async()=>({sincronizado:true}),google:async(_,e)=>{enviados.push(e.id);return {sincronizado:true};}});
+ try{
+  await w.ejecutar();assert.equal((await consultarTrabajo(runtime,p,job.trabajoId)).estado,'COMPLETO');assert.deepEqual(enviados,[r.eventoId]);
+  assert.ok(eventos.some(e=>e.etapa==='PROGRAMAR_CONTEOS'&&e.codigo==='SIN_PERMISO'));
+  assert.ok(eventos.some(e=>e.etapa==='CONTINUAR_SINCRONIZACIONES'&&e.codigo==='ER_LOCK_WAIT_TIMEOUT'));
+  assert.ok(eventos.some(e=>e.evento==='TRABAJO_COMPLETO'&&e.trabajoId===job.trabajoId));
+  assert.ok(!JSON.stringify(eventos).includes('privada'));await w.ejecutar();assert.equal(enviados.length,1);
+ }finally{await w.cerrar();}
+});
 test('programación de plantilla encola una copia por inventario autorizado y deja errores para revisión',async t=>{
  const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs');
  const f=await fixtureCentro(pool,t,{apiPool:runtime}),otro=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
@@ -57,6 +80,7 @@ test('cierre comprueba clientes por separado y excluye Google de las capturas lo
   assert.equal(a.capturasLocales30Dias.c1,0);assert.equal(a.capturasLocales30Dias.c2,1);assert.equal(a.capturasLocales30Dias.c3,1);assert.equal(a.datosInventarioModificados,false);assert.ok(!JSON.stringify(a).includes('password_hash'));assert.ok(ejecutadas.length>3);await c.rollback();
  }finally{c.release();}
  await pool.execute('INSERT INTO ims_op_permiso VALUES (?,?,?,1)',[lider.actorId,r.inventarioId,segundo]);await pool.execute("INSERT INTO ims_nat_perfil VALUES (?,?,?,'OPERADOR')",[lider.actorId,r.inventarioId,segundo]);
+ await pool.execute('UPDATE ims_nat_inventario SET fecha_inicio=? WHERE inventario_id=?',[(await import('../../src/centro/dominio.mjs')).diaEcuador(),r.inventarioId]);
  const auth=await f.login(),api=await f.req('/api/centro/cierre',auth);assert.equal(api.response.status,200);let i=api.data.recientes.find(x=>x.inventarioId===r.inventarioId);assert.equal(i.clientesSinLider,0);
  await pool.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND actor_id=?",[r.eventoId,lider.actorId]);const excluido=await f.req('/api/centro/cierre',auth);assert.equal(excluido.data.recientes.find(x=>x.inventarioId===r.inventarioId).clientesSinLider,2);
  await pool.execute("UPDATE ims_cm_equipo SET estado='ACTIVO' WHERE evento_id=? AND actor_id=?",[r.eventoId,lider.actorId]);
@@ -88,7 +112,7 @@ test('creación transaccional guarda stock exacto, carpeta, cronograma y permiso
 test('un vínculo rechazado revierte también inventario y stock; no queda archivo a medias',async t=>{
  const f=await fixtureCentro(pool,t),s={...f.solicitud,evento:{...f.solicitud.evento,cliente:'OTRO CLIENTE'}};await assert.rejects(crearDesdeCentro({pool:runtime,principal:{actorId:f.actor},solicitud:s}));const [[r]]=await pool.execute('SELECT COUNT(*) n FROM ims_op_inventario WHERE codigo_operativo=?',[s.codigo]);assert.equal(Number(r.n),0);
 });
-test('coordinador crea solo roles inferiores, operador no crea tareas ni consulta credenciales o auditoría',async t=>{
+test('el operador no crea tareas ni consulta credenciales o auditoría',async t=>{
  const f=await fixtureCentro(pool,t),r=await mutarCentro({pool:runtime,principal:{actorId:f.actor},tipo:'usuario',solicitud:{operacionId:randomUUID(),correo:randomUUID()+'@sintetico.invalid',nombre:'Operario',rol:'OPERARIO',sedes:['UIO'],contrasena:'Clave_nueva_sintetica_2026!'}});const p={actorId:r.actorId};await assert.rejects(mutarCentro({pool:runtime,principal:p,tipo:'evento',solicitud:{operacionId:randomUUID(),...f.solicitud.evento}}),e=>e.codigo==='SIN_PERMISO');await assert.rejects(consultarCentro(runtime,p,'auditoria'),e=>e.codigo==='SIN_PERMISO');await assert.rejects(mutarCentro({pool:runtime,principal:p,tipo:'usuario',solicitud:{operacionId:randomUUID(),rol:'ADMIN'}}),e=>e.codigo==='SIN_PERMISO');
 });
 test('limitar sedes revoca consultas históricas sin modificar los permisos protegidos del resguardo',async t=>{
@@ -122,7 +146,8 @@ test('un recordatorio persistido pasa por la cola una sola vez; las claves no ap
  await guardarConector(runtime,p,{operacionId:randomUUID(),tipo:'SMTP',config:{host:'smtp.sintetico.invalid',puerto:587,usuario:'usuario',password:'SECRETO_SOLO_SINTETICO',remitente:'no-reply@sintetico.invalid'}},key);
  const correoLider=randomUUID()+'@sintetico.invalid',lider=await mutarCentro({pool:runtime,principal:p,tipo:'usuario',solicitud:{operacionId:randomUUID(),correo:correoLider,nombre:'Líder de la tarea',rol:'LIDER',sedes:['UIO'],contrasena:'Clave_sintetica_lider_2026!'}});await pool.execute('UPDATE ims_cm_evento SET responsable_id=? WHERE id=?',[lider.actorId,r.eventoId]);
  const publico=await consultarConectores(runtime,p,key);assert.ok(!JSON.stringify(publico).includes('SECRETO_SOLO_SINTETICO'));const solicitud={operacionId:randomUUID(),tipo:'RECORDATORIO',eventoId:r.eventoId,destinatarios:[correoLider]},job=await solicitarTrabajo(runtime,p,solicitud);assert.equal((await solicitarTrabajo(runtime,p,solicitud)).trabajoId,job.trabajoId);
- const enviados=[],w=iniciarTrabajadorCentro({pool:runtime,clave:key,intervalo:99999999,enviar:async(config,mensaje)=>{enviados.push(mensaje);assert.equal(config.password,'SECRETO_SOLO_SINTETICO');return {enviado:true};}});try{await w.ejecutar();await w.ejecutar();assert.equal((await consultarTrabajo(runtime,p,job.trabajoId)).estado,'COMPLETO');assert.equal(enviados.length,1);}finally{await w.cerrar();}
+ const aislado=new Proxy(runtime,{get(target,k){if(k==='execute')return (sql,args)=>sql.startsWith("SELECT * FROM ims_cm_trabajo WHERE estado='PENDIENTE'")?target.execute(sql.replace('WHERE estado','WHERE id=? AND estado'),[job.trabajoId]):target.execute(sql,args);const fn=target[k];return typeof fn==='function'?fn.bind(target):fn;}});
+ const enviados=[],w=iniciarTrabajadorCentro({pool:aislado,clave:key,intervalo:99999999,enviar:async(config,mensaje)=>{enviados.push(mensaje);assert.equal(config.password,'SECRETO_SOLO_SINTETICO');return {enviado:true};}});try{await w.ejecutar();await w.ejecutar();assert.equal((await consultarTrabajo(runtime,p,job.trabajoId)).estado,'COMPLETO');assert.equal(enviados.length,1);}finally{await w.cerrar();}
 });
 test('un ZIP ya generado exige conservar acceso a todos sus inventarios al descargarlo',async t=>{
  const {descargarTrabajo}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),id=randomUUID();await pool.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado,estado) VALUES (?,?,'ZIP',?,'{}','COMPLETO')",[id,f.actor,JSON.stringify({inventarios:[r.inventarioId]})]);await pool.execute('INSERT INTO ims_cm_archivo VALUES (?,0,?)',[id,Buffer.from('ZIP_SINTETICO')]);assert.equal((await descargarTrabajo(runtime,p,id)).toString(),'ZIP_SINTETICO');await pool.execute('DELETE FROM ims_nat_perfil WHERE actor_id=? AND inventario_id=?',[f.actor,r.inventarioId]);await pool.execute('DELETE FROM ims_op_permiso WHERE actor_id=? AND inventario_id=?',[f.actor,r.inventarioId]);await assert.rejects(descargarTrabajo(runtime,p,id),e=>e.codigo==='SIN_PERMISO');
@@ -182,7 +207,8 @@ test('Excel incluye stock de 30 columnas, análisis, series, alterna y capturas 
  const {ejecutarOperacion}=await import('../../src/mysql/operacion-nativa.mjs'),{guardarConteo}=await import('../../src/mysql/conteos.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),[[l]]=await pool.execute('SELECT id FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,lineaId:l.id,versionEsperada:'0',etapa:1,cantidad:'0'}});await ejecutarOperacion({pool:runtime,principal:p,tipo:'hallazgo',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,datos:{sku:'HALLAZGO_SINTETICO',descripcion:'Revisar',cantidad:'1',posicion:'ALTERNATIVA',justificacion:'Prueba'}}});const reporte=await reporteInventario(runtime,p,r.inventarioId,'excel'),b=reporte.contenido,xml=new Map();let pos=0;while(b.readUInt32LE(pos)===0x04034b50){const len=b.readUInt32LE(pos+18),n=b.readUInt16LE(pos+26),extra=b.readUInt16LE(pos+28),nombre=b.subarray(pos+30,pos+30+n).toString(),desde=pos+30+n+extra;xml.set(nombre,inflateRawSync(b.subarray(desde,desde+len)).toString());pos=desde+len;}const libro=xml.get('xl/workbook.xml');for(const nombre of ['ANALISIS','PLANILLA DE CONTEO FISICO','PLANILLA DE SERIES FISICAS','PLANILLA ALTERNA'])assert.ok(libro.includes(nombre));assert.ok(xml.get('xl/worksheets/sheet2.xml').includes('000123'));assert.ok(xml.get('xl/worksheets/sheet2.xml').includes('>0<'));assert.ok(xml.get('xl/worksheets/sheet4.xml').includes('HALLAZGO_SINTETICO'));assert.ok(!libro.includes('COBERTURA'));assert.ok(xml.get('xl/worksheets/sheet2.xml').includes('<f>'));assert.ok(xml.get('xl/worksheets/sheet2.xml').includes('<sheetProtection'));
 });
 test('sincronización de agenda utiliza solo sedes autorizadas y conserva progreso de eventos propios',async t=>{
- const {solicitarTrabajo,consultarTrabajo,iniciarTrabajadorCentro}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},sol={operacionId:randomUUID(),tipo:'CALENDARIO_LOTE',sede:'UIO',desde:'2026-11-01',hasta:'2026-11-30'},job=await solicitarTrabajo(runtime,p,sol),vistos=[],w=iniciarTrabajadorCentro({pool:runtime,clave:'c'.repeat(64),intervalo:99999999,google:async(_,e)=>{assert.equal(e.sede,'UIO');vistos.push(e.id);return {sincronizado:true};}});try{await w.ejecutar();const r=await consultarTrabajo(runtime,p,job.trabajoId);assert.equal(r.estado,'COMPLETO');assert.equal(Number(r.progreso),vistos.length);assert.equal(r.resultado.sincronizados,vistos.length);}finally{await w.cerrar();}
+ await pool.execute("UPDATE ims_cm_trabajo SET estado='CANCELADO' WHERE estado='PENDIENTE'");
+ const {solicitarTrabajo,consultarTrabajo,iniciarTrabajadorCentro}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},sol={operacionId:randomUUID(),tipo:'CALENDARIO_LOTE',sede:'UIO',desde:'2026-11-01',hasta:'2026-11-30'},job=await solicitarTrabajo(runtime,p,sol),vistos=[],w=iniciarTrabajadorCentro({pool:runtime,clave:'c'.repeat(64),intervalo:99999999,cronograma:async()=>({sincronizado:true}),google:async(_,e)=>{assert.equal(e.sede,'UIO');vistos.push(e.id);return {sincronizado:true};}});try{await w.ejecutar();const r=await consultarTrabajo(runtime,p,job.trabajoId);assert.equal(r.estado,'COMPLETO');assert.equal(Number(r.progreso),vistos.length);assert.equal(r.resultado.sincronizados,vistos.length);}finally{await w.cerrar();}
 });
 test('catálogos versionados conservan originales, EAN exacto y permisos por inventario, cliente y sede',async t=>{
  const {importarCatalogo,consultarCatalogos,resolverEAN}=await import('../../src/centro/catalogos.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),cliente='NO AUTORIZADO '+randomUUID(),otro=randomUUID();await pool.execute('INSERT INTO ims_op_cliente VALUES (?,?)',[otro,cliente]);
@@ -274,7 +300,7 @@ test('tabla total filtra sobre todo el inventario y permite análisis al líder 
   assert.equal((await f.req('/api/operacion/ajustar',{...auth,method:'POST',body:{operacionId:randomUUID(),inventarioId:id,versionEsperada:n.data.inventario.version,lineaId:l.id,versionLinea:captura.data.version,ajuste:'1',motivo:'Revisión',justificacion:'Prueba de permiso'}})).response.status,403);
  }
  for(const visible of [true,false]){const n=await f.req('/api/operacion/inventarios/'+id,admin),r=await f.req('/api/operacion/depot',{...admin,method:'POST',body:{operacionId:randomUUID(),inventarioId:id,versionEsperada:n.data.inventario.version,visible}});assert.equal(r.response.status,200);for(const auth of usuarios.slice(1)){const q=await f.req('/api/inventarios/'+id+'/lineas?captura=CONTADO',auth);assert.equal(q.data.conteoCiego,!visible);assert.equal(Object.hasOwn(q.data.datos[0],'depot'),visible);assert.equal(q.data.puedeAjustar,false);}}
- await pool.execute("UPDATE ims_cm_perfil SET rol='COORDINADOR' WHERE actor_id=?",[f.actor]);const coord=await f.req('/api/operacion/inventarios/'+id,admin);assert.equal(coord.data.inventario.puedeAjustar,true);assert.equal((await f.req('/api/operacion/ajustar',{...admin,method:'POST',body:{operacionId:randomUUID(),inventarioId:id,versionEsperada:coord.data.inventario.version,lineaId:l.id,versionLinea:captura.data.version,ajuste:'1',motivo:'OMISION DE INGRESO',justificacion:'PENDIENTE GESTION ADM'}})).response.status,409);
+ await pool.execute("UPDATE ims_cm_perfil SET rol='COORDINADOR' WHERE actor_id=?",[f.actor]);const coord=await f.req('/api/operacion/inventarios/'+id,admin);assert.equal(coord.response.status,403);assert.equal((await f.req('/api/operacion/ajustar',{...admin,method:'POST',body:{operacionId:randomUUID(),inventarioId:id,versionEsperada:0,lineaId:l.id,versionLinea:captura.data.version,ajuste:'1',motivo:'OMISION DE INGRESO',justificacion:'PENDIENTE GESTION ADM'}})).response.status,403);
  const ajena=await fixtureCentro(pool,t),no=await f.req('/api/inventarios/'+id+'/lineas',await ajena.login());assert.equal(no.response.status,403);
 });
 
@@ -313,6 +339,7 @@ test('API ocupación devuelve diagnóstico seguro de login y conserva el corte p
 });
 test('monitor diario distingue cero contado de pendiente y limita inventarios y actividad al acceso del usuario',async t=>{
  const f=await fixtureCentro(pool,t),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),[[l]]=await pool.execute('SELECT id FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);await pool.execute('UPDATE ims_op_linea SET conteo_1=0 WHERE id=?',[l.id]);await pool.execute("INSERT INTO ims_op_operacion(actor_id,operacion_id,inventario_id,linea_id,payload_sha256,resultado) VALUES (?,?,?,?,?,'{}')",[f.actor,randomUUID(),r.inventarioId,l.id,'a'.repeat(64)]);
+ await pool.execute('UPDATE ims_nat_inventario SET fecha_inicio=? WHERE inventario_id=?',[(await import('../../src/centro/dominio.mjs')).diaEcuador(),r.inventarioId]);
  const d=await consultarCentro(runtime,p,'dashboard');assert.equal(d.monitor.inventarios.length,1);assert.equal(d.monitor.inventarios[0].contadas,1);assert.equal(d.monitor.inventarios[0].porcentaje,100);assert.equal(d.monitor.referenciasHoy,1);assert.ok(!JSON.stringify(d.monitor).includes('2000.125'));const otro=await fixtureCentro(pool,t);assert.equal((await consultarCentro(runtime,{actorId:otro.actor},'dashboard')).monitor.inventarios.length,0);
 });
 test('consulta estable por cliente exporta solo entregados y conserva identificadores, ceros y decimales exactos',async t=>{
@@ -350,15 +377,17 @@ test('corte general reúne abiertos sin cambiarlos y revalida permisos al descar
  await pool.execute('DELETE FROM ims_nat_perfil WHERE actor_id=? AND inventario_id=?',[f.actor,abierto.inventarioId]);await pool.execute('DELETE FROM ims_op_permiso WHERE actor_id=? AND inventario_id=?',[f.actor,abierto.inventarioId]);await assert.rejects(descargarTrabajo(runtime,p,j.trabajoId),e=>e.codigo==='SIN_PERMISO');
 });
 test('agenda automática confirma tarea con el evento sin duplicar reintentos y el trabajador conserva su id',async t=>{
- const f=await fixtureCentro(pool,t),p={actorId:f.actor},key='c'.repeat(64),cfg={cuenta:'agenda@sintetico.invalid',calendario:'primary',sincronizarAgenda:true};await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar(cfg,key),f.actor]);const s={operacionId:randomUUID(),sede:'UIO',cliente:'BELIA',titulo:'Agenda automática',fechaInicio:'2026-11-18'},r=await mutarCentro({pool:runtime,principal:p,claveCentro:key,tipo:'evento',solicitud:s});await mutarCentro({pool:runtime,principal:p,claveCentro:key,tipo:'evento',solicitud:s});const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='CALENDARIO_CAMBIO' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.eventoId'))=?",[r.eventoId]);assert.equal(Number(n.n),1);const {iniciarTrabajadorCentro}=await import('../../src/centro/trabajos.mjs'),enviados=[],w=iniciarTrabajadorCentro({pool:runtime,clave:key,intervalo:99999999,google:async(cfg,e)=>{enviados.push(e.id);return {sincronizado:true};}});try{for(let i=0;i<10&&!enviados.includes(r.eventoId);i++)await w.ejecutar();assert.ok(enviados.includes(r.eventoId));}finally{await w.cerrar();}
+ const f=await fixtureCentro(pool,t),p={actorId:f.actor},key='c'.repeat(64),cfg={cuenta:'agenda@sintetico.invalid',calendario:'primary',sincronizarAgenda:true};await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar(cfg,key),f.actor]);const s={operacionId:randomUUID(),sede:'UIO',cliente:'BELIA',titulo:'Agenda automática',fechaInicio:'2026-11-18'},r=await mutarCentro({pool:runtime,principal:p,claveCentro:key,tipo:'evento',solicitud:s});await mutarCentro({pool:runtime,principal:p,claveCentro:key,tipo:'evento',solicitud:s});const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='CALENDARIO_CAMBIO' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.eventoId'))=?",[r.eventoId]);assert.equal(Number(n.n),1);const {iniciarTrabajadorCentro}=await import('../../src/centro/trabajos.mjs'),enviados=[],w=iniciarTrabajadorCentro({pool:runtime,clave:key,intervalo:99999999,cronograma:async()=>({sincronizado:true}),google:async(cfg,e)=>{enviados.push(e.id);return {sincronizado:true};}});try{for(let i=0;i<10&&!enviados.includes(r.eventoId);i++)await w.ejecutar();assert.ok(enviados.includes(r.eventoId));}finally{await w.cerrar();}
 });
-test('planificador respeta opciones y limita los recordatorios diarios a líderes activos asignados',async t=>{
+test('planificador respeta opciones y omite inicio cuando hay responsable o equipo',async t=>{
+ // Ventana aislada de los eventos masivos de 2026 para respetar el límite diario del planificador.
+ const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},key='c'.repeat(64),cfg={cuenta:'agenda@sintetico.invalid',correo:true,calendario:'primary',sincronizarAgenda:true,lecturaProgramada:true,hojasLectura:true,reportesSheets:true,automaticos:true};
  await pool.execute("DELETE FROM ims_cm_conector WHERE tipo='SMTP'");
- const {programarServiciosCentro}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t),p={actorId:f.actor},key='c'.repeat(64),cfg={cuenta:'agenda@sintetico.invalid',correo:true,calendario:'primary',sincronizarAgenda:true,lecturaProgramada:true,hojasLectura:true,reportesSheets:true,automaticos:true};await pool.execute("UPDATE ims_cm_conector SET cifrado=?,actor_id=? WHERE tipo='GOOGLE_CALENDAR'",[cifrar(cfg,key),f.actor]);
- const crearLider=()=>mutarCentro({pool:runtime,principal:p,tipo:'usuario',solicitud:{operacionId:randomUUID(),correo:randomUUID()+'@sintetico.invalid',nombre:'Líder nuevo',rol:'LIDER',sedes:['UIO'],contrasena:'Clave_sintetica_2026!'}}),lider=await crearLider(),evento=await mutarCentro({pool:runtime,principal:p,tipo:'evento',solicitud:{operacionId:randomUUID(),sede:'UIO',cliente:'BELIA',titulo:'Próximo',fechaInicio:'2026-11-20',responsableId:lider.actorId}});
- await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2026-11-18',hora:'09:00'});const contar=async()=>Number((await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='RECORDATORIO'",[f.actor]))[0][0].n),antes=await contar();assert.equal(antes,1);await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2026-11-18',hora:'09:01'});assert.equal(await contar(),antes);
- const nuevo=await crearLider();await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2026-11-18',hora:'09:02'});assert.equal(await contar(),antes);await pool.execute("INSERT INTO ims_cm_equipo VALUES (?,?,'APOYO','ACTIVO')",[evento.eventoId,nuevo.actorId]);await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2026-11-18',hora:'09:03'});assert.equal(await contar(),antes+1);
- const [[destino]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='RECORDATORIO' AND JSON_SEARCH(parametros,'one',?) IS NOT NULL",[f.actor,nuevo.correo]);assert.equal(Number(destino.n),1);await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2026-11-18',hora:'19:00'});for(const tipo of ['GOOGLE_ESTADOS','GOOGLE_DELTA','REPORTES_CLIENTES','CALENDARIO_LOTE']){const [[j]]=await pool.execute('SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo=?',[f.actor,tipo]);assert.equal(Number(j.n),1);}
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar(cfg,key),f.actor]);
+ const crearLider=()=>mutarCentro({pool:runtime,principal:p,tipo:'usuario',solicitud:{operacionId:randomUUID(),correo:randomUUID()+'@sintetico.invalid',nombre:'Líder nuevo',rol:'LIDER',sedes:['UIO'],contrasena:'Clave_sintetica_2026!'}}),lider=await crearLider(),evento=await mutarCentro({pool:runtime,principal:p,tipo:'evento',solicitud:{operacionId:randomUUID(),sede:'UIO',cliente:'BELIA',titulo:'Próximo',fechaInicio:'2033-11-20',responsableId:lider.actorId}});
+ await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2033-11-18',hora:'09:00'});const contar=async()=>Number((await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='RECORDATORIO' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.eventoId'))=?",[f.actor,evento.eventoId]))[0][0].n),antes=await contar();assert.equal(antes,0);await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2033-11-18',hora:'09:01'});assert.equal(await contar(),antes);
+ const nuevo=await crearLider();await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2033-11-18',hora:'09:02'});assert.equal(await contar(),antes);await pool.execute("INSERT INTO ims_cm_equipo VALUES (?,?,'APOYO','ACTIVO')",[evento.eventoId,nuevo.actorId]);await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2033-11-18',hora:'09:03'});assert.equal(await contar(),antes);
+ const [[destino]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='RECORDATORIO' AND JSON_SEARCH(parametros,'one',?) IS NOT NULL",[f.actor,nuevo.correo]);assert.equal(Number(destino.n),0);await programarServiciosCentro(runtime,{clave:key,actorId:f.actor,hoy:'2033-11-18',hora:'19:00'});for(const tipo of ['GOOGLE_ESTADOS','GOOGLE_DELTA','REPORTES_CLIENTES','CALENDARIO_LOTE']){const [[j]]=await pool.execute('SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo=?',[f.actor,tipo]);assert.equal(Number(j.n),1);}
 });
 
 test('reportes Sheets requieren consentimiento de escritura y conservan la conexión anterior ante permisos parciales',async t=>{
@@ -430,13 +459,13 @@ test('grupo HTTP mantiene ciego al operario, revoca reintentos sin permiso y rec
  await pool.execute('UPDATE ims_op_permiso SET puede_contar=0 WHERE actor_id=? AND inventario_id=?',[u.actorId,r.inventarioId]);assert.equal((await f.req('/api/conteos/grupo',{...auth,method:'POST',body:s})).response.status,403);
 });
 
-test('recordatorios excluyen operadores, administradores, líderes sin asignación, inactivos y permisos revocados al enviar',async t=>{
+test('recordatorios incluyen equipo operativo asignado y excluyen auditores, inactivos y accesos revocados',async t=>{
  const {solicitarTrabajo,iniciarTrabajadorCentro,consultarTrabajo}=await import('../../src/centro/trabajos.mjs'),{destinatariosRecordatorio}=await import('../../src/centro/recordatorios.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),us=[];
  for(const rol of ['LIDER','LIDER','LIDER','OPERARIO','COORDINADOR','AUDITOR'])us.push(await mutarCentro({pool:runtime,principal:p,tipo:'usuario',solicitud:{operacionId:randomUUID(),correo:randomUUID()+'@sintetico.invalid',nombre:rol+' sintético',rol,sedes:['UIO'],contrasena:'Clave_sintetica_2026!'}}));
  for(const [i,u]of us.entries())if(i!==2)await pool.execute("INSERT INTO ims_cm_equipo VALUES (?,?,'APOYO','ACTIVO')",[r.eventoId,u.actorId]);await pool.execute('UPDATE ims_op_actor SET activo=0 WHERE id=?',[us[1].actorId]);
- const elegibles=await destinatariosRecordatorio(runtime,p,r.eventoId);assert.deepEqual(elegibles.destinatarios.map(u=>u.correo),[us[0].correo]);const auth=await f.login();assert.equal((await f.req('/api/centro/recordatorio-destinatarios?evento='+r.eventoId,auth)).data.destinatarios.length,1);
- for(const correo of [f.correo,...us.slice(1).map(u=>u.correo),'externo@sintetico.invalid'])await assert.rejects(solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'RECORDATORIO',eventoId:r.eventoId,destinatarios:[correo]}),e=>e.codigo==='SIN_PERMISO');
- await pool.execute("UPDATE ims_cm_trabajo SET estado='CANCELADO' WHERE estado='PENDIENTE'");const j=await solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'RECORDATORIO',eventoId:r.eventoId,destinatarios:[us[0].correo]});await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO' WHERE actor_id=?",[us[0].actorId]);
+ const elegibles=await destinatariosRecordatorio(runtime,p,r.eventoId);assert.deepEqual(elegibles.destinatarios.map(u=>u.correo).sort(),[f.correo,us[0].correo,us[2].correo,us[3].correo].sort());const auth=await f.login();assert.equal((await f.req('/api/centro/recordatorio-destinatarios?evento='+r.eventoId,auth)).data.destinatarios.length,4);
+ for(const correo of [us[1].correo,us[5].correo,'externo@sintetico.invalid'])await assert.rejects(solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'RECORDATORIO',eventoId:r.eventoId,destinatarios:[correo]}),e=>e.codigo==='SIN_PERMISO');
+ await pool.execute("UPDATE ims_cm_trabajo SET estado='CANCELADO' WHERE estado='PENDIENTE'");const j=await solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo:'RECORDATORIO',eventoId:r.eventoId,destinatarios:[us[0].correo]});await pool.execute("DELETE FROM ims_cm_acceso WHERE actor_id=?",[us[0].actorId]);
  const enviados=[],w=iniciarTrabajadorCentro({pool:runtime,clave:'c'.repeat(64),intervalo:99999999,enviar:async(_,m)=>{enviados.push(m);return {enviado:true};}});try{await w.ejecutar();assert.equal((await consultarTrabajo(runtime,p,j.trabajoId)).resultado.omitido,true);assert.equal(enviados.length,0);}finally{await w.cerrar();}
 });
 
@@ -480,6 +509,14 @@ test('ajustes exigen tres conteos, catálogos canónicos y el reinicio del líde
  await assert.rejects(()=>ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:sol}),e=>e.codigo==='SIN_PERMISO');
  await pool.execute("UPDATE ims_cm_perfil SET rol='LIDER' WHERE actor_id=?",[f.actor]);
  await assert.rejects(()=>ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',solicitud:{operacionId:randomUUID(),inventarioId:id,versionEsperada:sol.versionEsperada,estado:'CANCELADO'}}),e=>e.codigo==='SOLICITUD_INVALIDA');
+ const parcial={...sol,operacionId:randomUUID(),desdeEtapa:2};
+ await assert.rejects(()=>runtime.execute('UPDATE ims_op_linea SET conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[linea.id]));
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:parcial});
+ const parcialEstado=(await estado()).lineas[0];
+ assert.deepEqual([parcialEstado.conteo_1,parcialEstado.conteo_2,parcialEstado.conteo_final,parcialEstado.ajuste],['1.000000000',null,null,'0.000000000']);
+ assert.equal((await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:parcial})).repetida,true);
+ for(const etapa of [2,3]){const d=await estado();await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:id,lineaId:linea.id,versionEsperada:d.lineas[0].version,etapa,cantidad:String(etapa)}});}
+ const actualizado=await estado();sol.versionEsperada=actualizado.inventario.version;sol.versionLinea=actualizado.lineas[0].version;
  const r=await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:sol});
  assert.equal((await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:sol})).repetida,true);
  const despues=await estado();assert.deepEqual([despues.lineas[0].conteo_1,despues.lineas[0].conteo_2,despues.lineas[0].conteo_final],[null,null,null]);
@@ -599,7 +636,7 @@ test('corte de cliente persiste antes de publicar, filtra todas las páginas y a
  for(const ext of ['csv','xlsx','pdf']){const d=await fetch(f.base+base+'.'+ext+'?anio=TODOS&posicion=FINAL',{headers:{Cookie:auth.cookie}});assert.equal(d.status,200);const bytes=Buffer.from(await d.arrayBuffer());assert.ok(bytes.length>100);if(ext==='pdf')assert.equal(bytes.subarray(0,4).toString(),'%PDF');if(ext==='xlsx')assert.equal(bytes.subarray(0,2).toString(),'PK');}
  const proxy={getConnection:async()=>{const c=await runtime.getConnection();return new Proxy(c,{get(o,k){if(k==='execute')return async(sql,args)=>{if(sql.startsWith('INSERT INTO ims_cm_reporte_bloque'))throw Error('Fallo simulado');return c.execute(sql,args);};const v=Reflect.get(o,k);return typeof v==='function'?v.bind(o):v;}});}};
  await assert.rejects(guardarCorteReporte(proxy,p,f.cli.id,'ENTREGADO',[rows[0]],{}));assert.equal((await leerCorteReporte(runtime,p,f.cli.id,'ENTREGADO')).filas.length,205);
- await pool.execute("UPDATE ims_cm_perfil SET rol='COORDINADOR' WHERE actor_id=?",[f.actor]);r=await f.req(base+'?anio=TODOS',auth);assert.equal(r.data.filas.length,0);
+ await pool.execute("UPDATE ims_cm_perfil SET rol='COORDINADOR' WHERE actor_id=?",[f.actor]);r=await f.req(base+'?anio=TODOS',auth);assert.equal(r.response.status,403);
  await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO' WHERE actor_id=?",[f.actor]);assert.equal((await f.req(base+'?anio=TODOS',auth)).response.status,403);
 });
 
@@ -654,10 +691,10 @@ test('creación asigna responsable al creador y editores solo a participantes ac
  const {editoresInventario}=await import('../../src/centro/equipo-google.mjs'),{mutarCentro}=await import('../../src/centro/servicio.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
  const helper=await mutarCentro({pool:runtime,principal:p,tipo:'usuario',solicitud:{operacionId:randomUUID(),nombre:'Apoyo',correo:randomUUID()+'@sintetico.invalid',contrasena:'Clave_sintetica_segura_2026!',rol:'OPERARIO',sedes:['UIO']}});
  const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,responsable:'',evento:{...f.solicitud.evento,apoyos:[helper.actorId]}}});const [[n]]=await pool.execute('SELECT n.responsable,u.nombre FROM ims_nat_inventario n JOIN ims_auth_usuario u ON u.actor_id=n.creador_id WHERE n.inventario_id=?',[r.inventarioId]);assert.equal(n.responsable,n.nombre);
- await pool.execute('UPDATE ims_cm_perfil SET cambiar_clave=0 WHERE actor_id=?',[helper.actorId]);assert.deepEqual(new Set((await editoresInventario(runtime,r.inventarioId)).map(u=>u.actor_id)),new Set([f.actor,helper.actorId]));await pool.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND actor_id=?",[r.eventoId,helper.actorId]);assert.deepEqual((await editoresInventario(runtime,r.inventarioId)).map(u=>u.actor_id),[f.actor]);
+ await pool.execute('UPDATE ims_cm_perfil SET cambiar_clave=0 WHERE actor_id=?',[helper.actorId]);assert.deepEqual(new Set((await editoresInventario(runtime,r.inventarioId)).map(u=>u.actor_id)),new Set([f.actor]));await pool.execute("UPDATE ims_cm_equipo SET estado='EXCLUIDO' WHERE evento_id=? AND actor_id=?",[r.eventoId,helper.actorId]);assert.deepEqual((await editoresInventario(runtime,r.inventarioId)).map(u=>u.actor_id),[f.actor]);
 });
 test('conteos Sheets sincroniza cero en entrada y C1 en salida, conserva fórmulas y detiene cantidades discordantes',async t=>{
- const {sincronizarConteosGoogle}=await import('../../src/centro/conteos-google.mjs'),{datosReporteAutorizado,hojasInventario}=await import('../../src/centro/reportes.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const {sincronizarConteosGoogle}=await import('../../src/centro/conteos-google.mjs'),{datosReporteAutorizado,hojasInventario}=await import('../../src/centro/reportes.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor,centroHabilitado:true};
  const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,filas:[f.solicitud.filas[0],{...f.solicitud.filas[0],numero:2,posicion:'B'}]}}),archivo='archivo_sintetico_conteos_1234567890';
  await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,asunto) VALUES (?,?,?,?)',[r.inventarioId,archivo,'En Proceso','']);
  await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado)",[cifrar({hojasLectura:true,reportesSheets:true,lecturaProgramada:true,cuenta:'sintetica@test.invalid'},'c'.repeat(64)),f.actor]);
@@ -672,6 +709,19 @@ test('conteos Sheets sincroniza cero en entrada y C1 en salida, conserva fórmul
  const perdido=async(url,o)=>{const res=await fetchImpl(url,o);if(url.endsWith(':batchUpdate'))throw Error('respuesta perdida sintética');return res;};
  const x=await sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl:perdido,controlLectura:{regular:async()=>{}},onProgress:async dato=>intentos.push(JSON.parse(JSON.stringify(dato)))});assert.ok(x.inventarios[0].publicacionPendiente.length);assert.ok(intentos.some(x=>x.inventarios[0].publicacionPendiente?.length));
  requests.length=0;const recuperado=await sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl,controlLectura:{regular:async()=>{}}});assert.equal(recuperado.inventarios[0].error,undefined);assert.equal(requests.length,0);assert.equal(recuperado.inventarios[0].totalIncidencias,0);
+ const {ejecutarOperacion,consultarOperacion}=await import('../../src/mysql/operacion-nativa.mjs');
+ const sync=async()=>{const x=await sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl,controlLectura:{regular:async()=>{}}});assert.equal(x.inventarios[0].error,undefined,JSON.stringify(x));};
+ const detalle=await consultarOperacion(runtime,p,r.inventarioId);
+ const base={inventarioId:r.inventarioId,lineaId:local.id};
+ const nota=await ejecutarOperacion({pool:runtime,principal:p,tipo:'nota',solicitud:{...base,clienteId:local.cliente_id,versionLinea:'2',operacionId:randomUUID(),observacion:'Pasillo cerrado',nuevaPosicion:'B-03'}});
+ await sync();
+ assert.equal(rows[riA].values[27].effectiveValue.stringValue,'Pasillo cerrado');
+ assert.equal(rows[riA].values[28].effectiveValue.stringValue,'B-03');
+ const reinicio=await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:{...base,versionEsperada:detalle.inventario.version,versionLinea:nota.versionLinea,operacionId:randomUUID(),motivo:'Escaneo en cantidad erróneo',desdeEtapa:2}});
+ await sync();assert.equal(rows[riA].values[21].effectiveValue.numberValue,2);assert.equal(rows[riA].values[22].effectiveValue,undefined);
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'reiniciar',solicitud:{...base,versionEsperada:reinicio.version,versionLinea:reinicio.versionLinea,operacionId:randomUUID(),motivo:'Repetir conteo original',desdeEtapa:1}});
+ await sync();assert.equal(rows[riA].values[21].effectiveValue,undefined);assert.equal(rows[riA].values[27].effectiveValue.stringValue,'Pasillo cerrado');
+ requests.length=0;await sync();assert.equal(requests.length,0);
 
 });
 
@@ -679,4 +729,222 @@ test('programador de conteos requiere integración autorizada y no duplica un ci
  const {programarConteosGoogle}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),clave='c'.repeat(64);await pool.execute("DELETE FROM ims_cm_trabajo WHERE tipo='CONTEOS_GOOGLE'");
  await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado)",[cifrar({hojasLectura:true,lecturaProgramada:true,reportesSheets:false},clave),f.actor]);assert.equal(await programarConteosGoogle(runtime,{clave,actorId:f.actor,ahora:15000}),undefined);
  await pool.execute("UPDATE ims_cm_conector SET cifrado=? WHERE tipo='GOOGLE_CALENDAR'",[cifrar({hojasLectura:true,lecturaProgramada:true,reportesSheets:true,cuenta:'sintetica'},clave)]);const primero=await programarConteosGoogle(runtime,{clave,actorId:f.actor,ahora:15000});assert.ok(primero.trabajoId);assert.equal(await programarConteosGoogle(runtime,{clave,actorId:f.actor,ahora:30000}),undefined);const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='CONTEOS_GOOGLE'");assert.equal(Number(n.n),1);
+});
+
+
+test('planillas permiten líder y bloquean operarios incluso con stock visible',async t=>{
+ const {solicitarTrabajo}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),otro=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud}),ajeno=await crearDesdeCentro({pool:runtime,principal:{actorId:otro.actor},solicitud:otro.solicitud});
+ const solicitar=(id,tipo='PLANILLA_GOOGLE')=>solicitarTrabajo(runtime,p,{operacionId:randomUUID(),tipo,inventarioId:id,inventarios:[id]});
+ await pool.execute("UPDATE ims_cm_perfil SET rol='LIDER' WHERE actor_id=?",[f.actor]);assert.ok((await solicitar(r.inventarioId)).trabajoId);await assert.rejects(()=>solicitar(ajeno.inventarioId));assert.ok((await solicitar(r.inventarioId,'ZIP')).trabajoId);
+ await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO' WHERE actor_id=?",[f.actor]);await pool.execute("UPDATE ims_nat_perfil SET rol='OPERADOR' WHERE actor_id=? AND inventario_id=?",[f.actor,r.inventarioId]);await pool.execute('UPDATE ims_nat_inventario SET mostrar_depot=0 WHERE inventario_id=?',[r.inventarioId]);await assert.rejects(()=>solicitar(r.inventarioId),e=>e.codigo==="SIN_PERMISO");
+ await pool.execute('UPDATE ims_nat_inventario SET mostrar_depot=1 WHERE inventario_id=?',[r.inventarioId]);await assert.rejects(()=>solicitar(r.inventarioId));await assert.rejects(()=>solicitar(ajeno.inventarioId));
+ await pool.execute("UPDATE ims_cm_perfil SET rol='AUDITOR' WHERE actor_id=?",[f.actor]);await assert.rejects(()=>solicitar(r.inventarioId));
+});
+
+test('planilla esperando no queda detrás de sincronizaciones recién encoladas',async t=>{
+ const {seleccionarTrabajoPendiente}=await import('../../src/centro/trabajos.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),ids=[randomUUID(),randomUUID()];
+ for(const [i,tipo]of ['PLANILLA_GOOGLE','CONTEOS_GOOGLE'].entries())await pool.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,?,'{}','{}')",[ids[i],f.actor,tipo]);
+ const aislado={execute:sql=>runtime.execute(sql.replace("WHERE estado='PENDIENTE'","WHERE actor_id=? AND estado='PENDIENTE'"),[f.actor])};assert.equal((await seleccionarTrabajoPendiente(aislado)).id,ids[0]);
+ await pool.execute('UPDATE ims_cm_trabajo SET creado_en=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 2 MINUTE) WHERE id=?',[ids[1]]);
+ assert.equal((await seleccionarTrabajoPendiente(aislado)).id,ids[1]);
+ await pool.execute('UPDATE ims_cm_trabajo SET creado_en=DATE_SUB(CURRENT_TIMESTAMP(6),INTERVAL 2 MINUTE) WHERE id=?',[ids[0]]);
+ assert.equal((await seleccionarTrabajoPendiente(aislado)).id,ids[0]);
+});
+
+test('series y adicionales auditados llegan a sus hojas y los entregados completan auxiliares sin cambiar conteos',async t=>{
+ const {ejecutarOperacion}=await import('../../src/mysql/operacion-nativa.mjs'),{sincronizarConteosGoogle}=await import('../../src/centro/conteos-google.mjs'),{datosReporteAutorizado}=await import('../../src/centro/reportes.mjs'),{googleAuxiliares,celdaAux}=await import('../fixtures/auxiliares-google.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,filas:[{...f.solicitud.filas[0],serie:'000009',depot:'1'}]}}),archivo='archivo_auxiliar_sintetico_123456789';
+ await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,asunto) VALUES (?,?,?,?)',[r.inventarioId,archivo,'En Proceso','']);
+ const [[linea]]=await pool.execute('SELECT id,version FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);
+ const {guardarConteo}=await import('../../src/mysql/conteos.mjs');
+ const escaneo={operacionId:randomUUID(),inventarioId:r.inventarioId,lineaId:linea.id,versionEsperada:String(linea.version),etapa:1,cantidad:'1',serieEscaneada:'000009'};
+ const guardado=await guardarConteo({pool:runtime,principal:p,solicitud:escaneo,soloNativos:true});assert.equal((await guardarConteo({pool:runtime,principal:p,solicitud:escaneo,soloNativos:true})).repetida,true);
+ await assert.rejects(guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{...escaneo,operacionId:randomUUID(),etapa:2,versionEsperada:guardado.version,serieEscaneada:'NO-ES-LA-SERIE'}}),e=>e.codigo==='SERIE_DISCORDANTE');
+ const [[capturasSerie]]=await pool.execute('SELECT COUNT(*) n FROM ims_nat_serie WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(capturasSerie.n),1);
+ const datos={sku:'000AD',descripcion:'Adicional sintético',posicion:'OTRA',lote:'L1',cantidad:'1',observacion:'Encontrado',justificacion:'Revisión'};
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'serie',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,serie:'EXTRA0001',hallazgo:datos,confirmarSimilar:false}});
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'hallazgo',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,datos:{...datos,cantidad:'3',sku:'OTROAD'}}});
+ await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado)",[cifrar({hojasLectura:true,reportesSheets:true,lecturaProgramada:true,cuenta:'sintetica'},'c'.repeat(64)),f.actor]);
+ const c=await runtime.getConnection();let d;try{d=await datosReporteAutorizado(c,p,r.inventarioId);}finally{c.release();}
+ const g=googleAuxiliares(),principal={properties:{sheetId:7,title:'PLANILLA DE CONTEO FISICO',gridProperties:{rowCount:d.tabla.length,columnCount:30}},rows:d.tabla.map(row=>row.map(v=>celdaAux(v&&typeof v==='object'?v.numero??'':v)))};g.hojas.push(principal);principal.rows[1][21]=celdaAux('');
+ const ejecutar=()=>sincronizarConteosGoogle(runtime,p,'c'.repeat(64),{inventarioId:r.inventarioId,fetchImpl:g.fetchImpl,controlLectura:{regular:async()=>{}}});
+ let a=await ejecutar();assert.equal(a.inventarios[0].error,undefined,JSON.stringify(a));assert.equal(a.inventarios[0].auxiliares.seriesConfirmadas,2);assert.equal(a.inventarios[0].auxiliares.adicionalesConfirmados,2);assert.equal(a.inventarios[0].auxiliares.pendientes,0);
+ assert.deepEqual(g.series.rows.slice(1).map(row=>row[1]?.effectiveValue.stringValue).sort(),['000009','EXTRA0001']);assert.equal(g.alterna.rows.length,3);assert.equal(principal.rows[1][21].effectiveValue.numberValue,1);
+ const lotes=g.lotes.length;a=await ejecutar();assert.equal(a.inventarios[0].auxiliares.pendientes,0);assert.equal(g.lotes.length,lotes);
+ // Captura todavía no publicada al producirse la entrega: solo auxiliar, nunca importar W=99.
+ await ejecutarOperacion({pool:runtime,principal:p,tipo:'hallazgo',solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,clienteId:f.cli.id,datos:{...datos,cantidad:'2',sku:'ULTIMO'}}});
+ await pool.execute("UPDATE ims_op_inventario SET estado='ENTREGADO' WHERE id=?",[r.inventarioId]);principal.rows[1][22]=celdaAux('99');
+ a=await ejecutar();assert.equal(a.inventarios[0].error,undefined,JSON.stringify(a));assert.equal(a.inventarios[0].auxiliares.adicionalesConfirmados,3);assert.equal(a.inventarios[0].importadas,0);assert.equal(a.inventarios[0].publicadas,0);
+ const [[fin]]=await pool.execute('SELECT l.conteo_1,l.conteo_2,i.estado FROM ims_op_linea l JOIN ims_op_inventario i ON i.id=l.inventario_id WHERE l.id=?',[linea.id]);assert.equal(fin.conteo_1,'1.000000000');assert.equal(fin.conteo_2,null);assert.equal(fin.estado,'ENTREGADO');
+ assert.equal((await ejecutar()).inventarios.length,0);
+});
+
+test('planilla busca posición y autor fuera de la primera página y conserva las filas de origen',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,filas:Array.from({length:155},(_,i)=>({...f.solicitud.filas[0],numero:i+1,sku:'SKU-'+i,posicion:'BM-E-'+i+'-5'}))}}),auth=await f.login();
+ const [ls]=await pool.execute('SELECT id FROM ims_op_linea WHERE inventario_id=? ORDER BY id',[r.inventarioId]);await pool.execute("UPDATE ims_op_detalle_linea SET posicion='BM-E-42-5' WHERE linea_id=?",[ls[154].id]);await pool.execute("UPDATE ims_op_detalle_linea SET posicion='BM-E-42-4' WHERE linea_id<>? AND posicion='BM-E-42-5'",[ls[154].id]);
+ let a=await f.req('/api/inventarios/'+r.inventarioId+'/lineas?planilla=1',auth);assert.equal(a.data.datos.length,50);assert.equal(a.data.totales.lineas,155);assert.ok(!a.data.datos.some(x=>x.id===ls[154].id));
+ a=await f.req('/api/inventarios/'+r.inventarioId+'/lineas?planilla=1&buscar=bm-e-42-5',auth);assert.equal(a.data.filtradas,1);assert.equal(a.data.datos[0].id,ls[154].id);
+ const {guardarConteo}=await import('../../src/mysql/conteos.mjs');await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,lineaId:ls[154].id,versionEsperada:'0',etapa:1,cantidad:'1'}});
+ const q=new URLSearchParams({planilla:'1',columnas:JSON.stringify({posicion:'bm-e-42-5',usuarios:'Revisor ERP'})});a=await f.req('/api/inventarios/'+r.inventarioId+'/lineas?'+q,auth);assert.equal(a.data.filtradas,1);assert.match(a.data.datos[0].usuarios,/Revisor ERP/);assert.equal(a.data.datos[0].conteo_1,'1.000000000');
+});
+test('avance del inventario inicia evento y la entrega encola Calendar y cronograma sin duplicar',async t=>{
+ const {actualizarAvanceAgenda}=await import('../../src/centro/avance-agenda.mjs'),{guardarConteo}=await import('../../src/mysql/conteos.mjs'),{ejecutarOperacion}=await import('../../src/mysql/operacion-nativa.mjs'),f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor},key='c'.repeat(64),r=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});
+ await pool.execute("UPDATE ims_cm_evento SET estado='Pendiente',avance=0 WHERE id=?",[r.eventoId]);await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({sincronizarAgenda:true},key),f.actor]);
+ const [[l]]=await pool.execute('SELECT id FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:r.inventarioId,lineaId:l.id,versionEsperada:'0',etapa:1,cantidad:'1'}});await actualizarAvanceAgenda(runtime,p,key);await actualizarAvanceAgenda(runtime,p,key);
+ const [[e]]=await pool.execute('SELECT estado,avance FROM ims_cm_evento WHERE id=?',[r.eventoId]);assert.equal(e.estado,'En curso');assert.equal(Number(e.avance),100);
+ await pool.execute("INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,conflictos) VALUES (?,?,'En Proceso',0)",[r.inventarioId,'archivo_sintetico_panel_entrega_12345']);
+ const s={operacionId:randomUUID(),inventarioId:r.inventarioId,versionEsperada:'1',estado:'ENTREGADO',asuntoEntrega:'Entrega sintética autorizada',fechaEntrega:'2026-11-13',confirmarIncompleto:false};await ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',solicitud:s,legadoCentro:true,claveCentro:key});await ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',solicitud:s,legadoCentro:true,claveCentro:key});
+ const [[fin]]=await pool.execute('SELECT estado FROM ims_cm_evento WHERE id=?',[r.eventoId]);assert.equal(fin.estado,'Entregado');const [[n]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='CALENDARIO_CAMBIO' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.eventoId'))=?",[r.eventoId]);assert.equal(Number(n.n),2);const [[panel]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE tipo='PLANILLA_GOOGLE' AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.inventarioId'))=?",[r.inventarioId]);assert.equal(Number(panel.n),1);const {metadatosPanel}=await import('../../src/centro/plantilla-operativa.mjs');const meta=await metadatosPanel(runtime,r.inventarioId,{estado:'ENTREGADO',fecha_entrega:'2026-11-13'});assert.equal(meta.panelPropio,true);assert.match(meta.inicioPanel,/Z$/);assert.equal(meta.finPanel,'2026-11-13');
+});
+
+test('perfiles de sede protegen conteos y enrutan solicitudes sin otorgar administración',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),auth=await f.login(),p={actorId:f.actor};
+ const inv=await crearDesdeCentro({pool:runtime,principal:p,solicitud:f.solicitud});
+ const rol=r=>pool.execute('UPDATE ims_cm_perfil SET rol=? WHERE actor_id=?',[r,f.actor]);
+ const post=(ruta,body)=>f.req('/api/'+ruta,{...auth,method:'POST',body:{operacionId:randomUUID(),...body}});
+ await rol('COORDINADOR');
+ for(const ruta of ['conteos','conteos/grupo','operacion/nota','centro/inventarios','centro/usuario','centro/trabajos','centro/evento'])assert.equal((await post(ruta,{})).response.status,403,ruta);
+ await rol('OPERARIO');
+ await pool.execute("UPDATE ims_cm_perfil SET rol_wms='OPERADOR' WHERE actor_id=?",[f.actor]);
+ assert.equal((await post('centro/solicitud',{sede:'UIO',clase:'EVENTO',detalle:'Revisar existencias'})).response.status,200);
+ assert.equal((await post('centro/tomar',{inventarioId:randomUUID()})).response.status,403);
+ assert.equal((await post('centro/tomar',{inventarioId:inv.inventarioId})).response.status,200);
+ assert.equal(Number((await f.req('/api/centro/avisos',auth)).data.disponibles.find(x=>x.id===inv.inventarioId)?.tomado),1);
+ assert.equal((await post('operacion/crear',{})).response.status,403);
+ await rol('LIDER');
+ const avisos=await f.req('/api/centro/avisos',auth);assert.equal(avisos.response.status,200,JSON.stringify(avisos.data));
+ const s=avisos.data.solicitudes.find(a=>a.autor===f.actor);assert.ok(s);
+ assert.equal((await post('centro/atender',{autor:f.actor,solicitudId:s.id})).response.status,200);
+ assert.equal((await post('centro/usuario',{rol:'ADMIN'})).response.status,403);
+ assert.equal((await post('centro/trabajos',{tipo:'PUBLICACION'})).response.status,403);
+ assert.equal((await post('centro/trabajos',{tipo:'AUDITORIA'})).response.status,202);
+});
+
+test('dashboard conserva la lectura UIO aunque existan más de 64 lecturas posteriores de otra sede y evita repetir agendas',async t=>{
+ const f=await fixtureCentro(pool,t),p={actorId:f.actor};
+ const filas=Array.from({length:67},(_,i)=>[randomUUID(),f.actor,'GOOGLE_ESTADOS','COMPLETO','{}',
+  JSON.stringify({sedesConsultadas:[i?'GYE':'UIO'],agenda:[{sede:i?'GYE':'UIO',titulo:'Prueba'}],mensaje:'Lectura'}),
+  new Date(Date.UTC(2035,0,1,0,0,i)),new Date(Date.UTC(2035,0,1,0,0,i))]);
+ await pool.query('INSERT INTO ims_cm_trabajo(id,actor_id,tipo,estado,parametros,resultado,creado_en,actualizado_en) VALUES ?',[filas]);
+ const r=await consultarCentro(runtime,p,'dashboard');
+ assert.match(String(r.ultimaLecturaAgenda),/2035-01-01[ T]00:00:00/);
+ assert.equal(r.trabajos.length,10);
+ assert.ok(r.trabajos.every(x=>x.resultado.mensaje==='Lectura'&&!('agenda' in x.resultado)));
+});
+
+test('GYE crea inventario, consulta mapa y ocupación propios sin cambiar el corte UIO',async t=>{
+ const f=await fixtureCentro(pool,t),p={actorId:f.actor},carpeta=randomUUID();
+ const {guardarCorteOcupacion,consultarOcupacion,actualizarOcupacion,consultarOcupacionInventario}=await import('../../src/centro/ocupacion.mjs');
+ const {consultarMapaInventario}=await import('../../src/centro/mapa-inventario.mjs');
+ const {importarCatalogo,previsualizarCatalogo}=await import('../../src/centro/catalogos.mjs');
+ await pool.execute("INSERT INTO ims_cm_carpeta VALUES (?,NULL,'GYE','Prueba GYE')",[carpeta]);
+ const solicitud={...f.solicitud,sede:'GYE',carpetaId:carpeta,evento:{...f.solicitud.evento,sede:'GYE'},filas:[{...f.solicitud.filas[0],posicion:'B2G6-A-29-1'}]};
+ const r=await crearDesdeCentro({pool:runtime,principal:p,solicitud});
+ const campos='POSICION_ID POSICION_COD BODEGA CALLE COLUMNA NIVEL PROFUNDIDAD COD_CLIENTE STATUS_OCUPACION TIPO_POS ALMACEN CIUDAD POS_LOCKEADA ORDEN_PICKING ORDEN_LOCATOR LARGO ANCHO ALTO VOLUMEN PESO PICKING ABASTECIBLE BESTFIT BESTFIT_PERMITE_ABAST PCJ_OCUPACION'.split(' ');
+ const fila={...Object.fromEntries(campos.map(k=>[k,'0'])),POSICION_COD:'B2G6-A-29-1',BODEGA:'B2G6',CALLE:'A',COLUMNA:'29',NIVEL:'1',TIPO_POS:'RACK',ALMACEN:'CD_GUAYAQUIL2',CIUDAD:'GUAYAQUIL',STATUS_OCUPACION:'OCUPADA',LARGO:'120',ANCHO:'100',ALTO:'135'};
+ const csv=[campos.join(';'),campos.map(k=>fila[k]).join(';')].join('\n');
+ const s={operacionId:randomUUID(),tipo:'WTW',sede:'GYE',nombre:'gye.csv',archivo:{base64:Buffer.from(csv).toString('base64')}};
+ assert.equal((await previsualizarCatalogo(runtime,p,s)).posicionesWTW,1);
+ const catalogo=await importarCatalogo(runtime,p,s);
+ const mapa=await consultarMapaInventario(runtime,p,{inventario:r.inventarioId});
+ assert.equal(mapa.catalogo.id,catalogo.catalogoId);
+ assert.equal(mapa.posiciones[0].posicion,fila.POSICION_COD);
+ const previo=await consultarOcupacion(runtime,p,'UIO');
+ const clave='c'.repeat(64);
+ await guardarConector(runtime,p,{operacionId:randomUUID(),tipo:'OCUPACION_SQL_GYE',config:{host:'192.0.2.1',usuario:'lectora',password:'SINTETICA'}},clave);
+ await actualizarOcupacion(runtime,p,clave,{sede:'GYE',leer:async cfg=>{assert.equal(cfg.base,'GGTWV400');return [fila,{...fila,COD_CLIENTE:'otro'}];}});
+ const corte=await consultarOcupacionInventario(runtime,p,r.inventarioId);
+ assert.equal(corte.posiciones.length,1);assert.equal(corte.posiciones[0].ocupada,true);
+ assert.deepEqual((await consultarOcupacion(runtime,p,'UIO')).corte,previo.corte);
+ await assert.rejects(guardarCorteOcupacion(runtime,p,[fila],'UIO'));
+ await pool.execute("DELETE FROM ims_cm_acceso WHERE actor_id=? AND sede='GYE'",[f.actor]);
+ await assert.rejects(consultarOcupacion(runtime,p,'GYE'));
+ await assert.rejects(actualizarOcupacion(runtime,p,clave,{sede:'GYE',leer:async()=>[fila]}),e=>e.codigo==='SIN_PERMISO');
+});
+
+test('FINI anula el intento, bloquea reenvíos tardíos y permite crear con el mismo código',async t=>{
+ const {resolverCreacion}=await import('../../src/centro/crear.mjs');
+ const {resolverCuenta}=await import('../../src/centro/servicio.mjs');
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const carpetaId=randomUUID();
+ await pool.execute("INSERT INTO ims_cm_carpeta VALUES (?,NULL,'GYE','Prueba de recuperación')",[carpetaId]);
+ const v={consultaId:randomUUID(),sede:'GYE',filas:[{...f.solicitud.filas[0],clienteNombre:'BELIA',referencia:'a'.repeat(24),cuenta:'BELIA',codigoClienteERP:'BELIA'}],cuentas:[{clienteNombre:'BELIA'}],totales:{lineas:1,unidades:'2000.125000000'},creadaEn:new Date().toISOString(),seleccion:{referencias:['a'.repeat(24)]}};
+ const solicitud={...f.solicitud,codigo:'261216_FINI_'+randomUUID(),carpetaId,sede:'GYE',evento:{...f.solicitud.evento,sede:'GYE'},fuente:'API',consultaId:v.consultaId,filasEsperadas:1,unidadesEsperadas:v.totales.unidades};
+ const retiro={operacionId:solicitud.operacionId,sede:solicitud.sede,accion:'RETIRAR'};
+ assert.equal((await resolverCreacion(runtime,p,retiro)).estado,'RETIRADA');
+ await assert.rejects(crearDesdeCentro({pool:runtime,principal:p,solicitud,obtenerVista:()=>v}),e=>e.codigo==='OPERACION_REUTILIZADA');
+ solicitud.operacionId=randomUUID();
+ const creado=await crearDesdeCentro({pool:runtime,principal:p,solicitud,obtenerVista:()=>v});
+ const confirmado=await resolverCreacion(runtime,p,{...retiro,operacionId:solicitud.operacionId});
+ assert.equal(confirmado.estado,'CONFIRMADA');
+ assert.equal(confirmado.inventarioId,creado.inventarioId);
+ assert.equal((await resolverCuenta(runtime,p,{tipo:'usuario',operacionId:randomUUID(),accion:'RETIRAR'})).estado,'RETIRADA');
+});
+
+test('solo UIO revoca GYE y evita recuperar permisos por el equipo anterior',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),p={actorId:f.actor};
+ const cambio=(tipo,datos)=>mutarCentro({pool:runtime,principal:p,tipo,solicitud:{operacionId:randomUUID(),...datos}});
+ const {actorId}=await cambio('usuario',{correo:randomUUID()+'@sintetico.invalid',nombre:'Operario dos sedes',rol:'OPERARIO',sedes:['UIO','GYE'],contrasena:'Prueba_sedes_2026!'});
+ const carpetaId=randomUUID();
+ await pool.execute("INSERT INTO ims_cm_carpeta VALUES (?,NULL,'GYE','Control permisos')",[carpetaId]);
+ const gye=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,carpetaId,sede:'GYE',evento:{...f.solicitud.evento,sede:'GYE',apoyos:[actorId]}}});
+ const uio=await crearDesdeCentro({pool:runtime,principal:p,solicitud:{...f.solicitud,operacionId:randomUUID()}});
+ const permisos=async()=> (await pool.execute('SELECT inventario_id FROM ims_op_permiso WHERE actor_id=?',[actorId]))[0].map(x=>x.inventario_id);
+ assert.ok((await permisos()).includes(gye.inventarioId));
+ await cambio('usuario-rol',{actorId,rol:'OPERARIO',rolWms:'OPERADOR',sedes:['UIO']});
+ assert.deepEqual(await permisos(),[uio.inventarioId]);
+ await cambio('accion',{eventoId:gye.eventoId,accion:'iniciar',version:String((await pool.execute('SELECT version FROM ims_cm_evento WHERE id=?',[gye.eventoId]))[0][0].version)});
+ assert.deepEqual(await permisos(),[uio.inventarioId]);
+});
+
+test('sin evento solo los asignados reciben aviso y repetir la creación no duplica el correo',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),principal={actorId:f.actor};
+ const alta=correo=>mutarCentro({pool:runtime,principal,tipo:'usuario',solicitud:{
+  operacionId:randomUUID(),correo,nombre:'Operario de prueba',rol:'OPERARIO',rolWms:'OPERADOR',
+  sedes:['UIO'],contrasena:'Clave_nueva_sintetica_2026!'}});
+ const a=await alta(randomUUID()+'@sintetico.invalid'),b=await alta('op'+randomUUID().slice(0,8)),otro=await alta(randomUUID()+'@sintetico.invalid');
+ const solicitud={...f.solicitud,vinculacion:'NINGUNO',operarios:[a.actorId,b.actorId]};
+ delete solicitud.evento;
+ const crear=()=>crearDesdeCentro({pool:runtime,principal,solicitud});
+ const r=await crear();
+ assert.equal(r.eventoId,null);
+ assert.equal((await crear()).repetida,true);
+ const {misAsignaciones}=await import('../../src/centro/asignaciones.mjs');
+ for(const u of [a,b,otro])assert.equal((await misAsignaciones(runtime,u.actorId)).some(x=>x.id===r.inventarioId),u!==otro);
+ const [jobs]=await pool.execute("SELECT parametros FROM ims_cm_trabajo WHERE tipo='ASIGNACION_DIRECTA' AND actor_id=?",[f.actor]);
+ assert.deepEqual(jobs.map(x=>JSON.parse(x.parametros).destinatario),[a.actorId]);
+});
+
+test('prorrogar y cancelar el plazo de inventario conserva el evento y sus fechas',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),principal={actorId:f.actor};
+ const limite='2099-01-01T12:00:00',solicitud={...f.solicitud,limite,evento:{...f.solicitud.evento,limite}};
+ const r=await crearDesdeCentro({pool:runtime,principal,solicitud});
+ const leer=async()=> (await consultarCentro(runtime,principal,'avisos')).plazos.filter(x=>[r.inventarioId,r.eventoId].includes(x.id));
+ const plazos=await leer(),i=plazos.find(x=>x.clase==='INVENTARIO'),e=plazos.find(x=>x.clase==='EVENTO');
+ assert.equal(i.limite,limite);assert.equal(e.limite,limite);
+ const cambiar=(plazo,accion)=>mutarCentro({pool:runtime,principal,tipo:'cambiar-plazo',solicitud:{
+  operacionId:randomUUID(),clase:'INVENTARIO',id:i.id,plazo,accion,motivo:'Reconteo',limite:'2099-01-02T08:15:30'}});
+ await cambiar(i.plazo,'EXTENDER');
+ await assert.rejects(cambiar(i.plazo,'CANCELAR'));
+ const nuevo=(await leer()).find(x=>x.id===i.id);
+ assert.equal(nuevo.limite,'2099-01-02T08:15:30');
+ await cambiar(nuevo.plazo,'CANCELAR');
+ assert.deepEqual(await leer(),[e]);
+});
+
+test('añadir finalización y primer plazo después de crear conserva estado y evita duplicar la alerta',async t=>{
+ const f=await fixtureCentro(pool,t,{apiPool:runtime}),principal={actorId:f.actor};
+ const guardar=datos=>mutarCentro({pool:runtime,principal,tipo:'evento',solicitud:{...f.solicitud.evento,operacionId:randomUUID(),...datos}});
+ const {eventoId,version}=await guardar({});
+ const leer=async()=> (await consultarCentro(runtime,principal,'eventos')).eventos.find(e=>e.id===eventoId);
+ const inicial=await leer(),fechaFin='2026-11-15',limite=fechaFin+'T18:00:30';
+ const cambio=await guardar({eventoId,version,fechaFin,limite});
+ const actualizado=await leer();
+ assert.equal(actualizado.estado,inicial.estado);
+ assert.equal(actualizado.fecha_fin,fechaFin);
+ assert.equal(Number(actualizado.duracion),3);
+ assert.equal(actualizado.limiteEvento,limite);
+ await assert.rejects(guardar({eventoId,version:cambio.version,fechaFin,limite}),/ya tuvo un plazo/);
+ assert.equal((await leer()).version,cambio.version);
 });

@@ -212,6 +212,9 @@ test('un codigo en muchas ubicaciones se elige por ubicacion, sin repetir lo que
 test('«Mostrar info extra» quita y devuelve serie, lote y atributos del ERP',async t=>{
  const f=await fixture(t),p=f.page,id=await crear(f,'171226_EXT_'+f.actor.slice(0,8));
  await abrirTabla(p,id,f.correo);
+ // La tabla de captura es la de una posicion; «Todas las ubicaciones» muestra
+ // la planilla, que es otra vista y no lleva estos detalles.
+ await elegirPosicion(p,id,'AV-D-16-5');
  const detalles=()=>p.locator('#lineas .detalle-extra:visible').count();
  // Sin marcar la opcion, los detalles no estiran la fila.
  assert.equal(await p.locator('#ims-info-extra').isChecked(),false);
@@ -236,6 +239,7 @@ test('con los tres conteos completos el lider ajusta desde la tabla',async t=>{
  const [[linea]]=await pool.execute("SELECT l.id FROM ims_op_linea l JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE l.inventario_id=? AND d.posicion='AV-D-16-5'",[id]);
  await pool.execute('UPDATE ims_op_linea SET conteo_1=5,conteo_2=6,conteo_final=5,version=version+1 WHERE id=?',[linea.id]);
  await abrirTabla(p,id,f.correo);
+ await elegirPosicion(p,id,'AV-D-16-5');
  const ajustar=p.locator('#lineas tr[data-linea="'+linea.id+'"] .ajustar-conteo');
  await ajustar.waitFor({state:'visible'});
  await ajustar.click();
@@ -248,4 +252,8 @@ test('con los tres conteos completos el lider ajusta desde la tabla',async t=>{
  assert.ok(justificaciones.includes('PENDIENTE GESTION ADM'),justificaciones.join(','));
  // Una linea sin los tres conteos no ofrece ajuste.
  assert.equal(await p.locator('#lineas .ajustar-conteo').count(),1);
+ await p.locator('#op-ajuste-contexto').evaluate(e=>e.closest('dialog')?.close());
+ await elegirPosicion(p,id,'AV-A-01-1');
+ await p.waitForFunction(()=>document.querySelectorAll('#lineas tr[data-linea]').length>0);
+ assert.equal(await p.locator('#lineas .ajustar-conteo').count(),0,'otra posicion, sin los tres conteos, no ofrece ajuste');
 });

@@ -2,13 +2,13 @@
 export const GUIAS_IMS={
  administracion:{titulo:'Módulos y notificaciones',para:'Administración de UIO y GYE configura la política global sin modificar código.',pasos:['Elige Por perfil, Por usuario o Por grupo. Heredar conserva la regla existente; los grupos restringen y una regla individual tiene prioridad.','Los módulos habilitados siguen requiriendo las autorizaciones de sede, inventario y cliente. Administración conserva su acceso.','Configura anticipación y mensaje de los avisos. Guarda la política; para activar los envíos utiliza Cuenta y agenda. Solo reciben correos los líderes activos asignados.']},
  perfil:{titulo:'Mi perfil',para:'Mantén tus datos de contacto y la contraseña de tu cuenta.',pasos:['Actualiza nombre y teléfono cuando sea necesario.','Para cambiar tu clave introduce la actual, una nueva y su confirmación.','El cambio de contraseña cierra las otras sesiones; la cuenta sigue siendo la misma para Centro y conteo.']},
- analitica:{titulo:'Analítica del equipo',para:'Permite al líder o coordinador revisar asignaciones y avance del equipo.',pasos:['Consulta responsables, apoyos, tareas asignadas y entregadas.','Revisa las exclusiones o pendientes para redistribuir el trabajo desde el cronograma.','Estos indicadores no modifican el conteo; las diferencias de un inventario se revisan en su sección Análisis.']},
- centro:{titulo:'Centro de Mando',para:'Operarios, líderes y coordinadores consultan aquí su trabajo autorizado.',pasos:['Consulta el calendario semanal y el monitor. La vista se actualiza periódicamente cuando no estás trabajando en un formulario o modal. Para administración, Actualizar métricas también consulta Google, incorpora novedades compatibles y consolida las entregas.','En el cronograma revisa fechas, responsables, estado y archivo vinculado. Gantt muestra la duración de cada tarea.','Usuarios, Conexiones y publicación de reportes aparecen según los permisos de tu cuenta.']},
+ analitica:{titulo:'Analítica del equipo',para:'Permite al líder revisar asignaciones y avance del equipo.',pasos:['Consulta responsables, apoyos, tareas asignadas y entregadas.','Revisa las exclusiones o pendientes para redistribuir el trabajo desde el cronograma.','Estos indicadores no modifican el conteo; las diferencias de un inventario se revisan en su sección Análisis.']},
+ centro:{titulo:'Centro de Mando',para:'Operarios y líderes consultan aquí su trabajo autorizado.',pasos:['Consulta el calendario semanal y el monitor. La vista se actualiza periódicamente cuando no estás trabajando en un formulario o modal. Para administración, Actualizar métricas también consulta Google, incorpora novedades compatibles y consolida las entregas.','En el cronograma revisa fechas, responsables, estado y archivo vinculado. Gantt muestra la duración de cada tarea.','Usuarios, Conexiones y publicación de reportes aparecen según los permisos de tu cuenta.']},
  inicio:{titulo:'Inicio y mapa del inventario',para:'Permite elegir la ubicación que vas a contar dentro del inventario abierto.',pasos:['Busca una posición en Registros generales o selecciónala en el mapa. El avatar se coloca inmediatamente frente a ella.','Haz doble clic en la posición o pulsa Iniciar conteo físico para abrir sus productos.','Los colores de avance corresponden al conteo. Ocupación muestra el corte SQL de las posiciones de este documento.']},
  conteo:{titulo:'Conteo físico',para:'El operario registra cantidades encontradas, por ubicación y etapa.',pasos:['Selecciona la ubicación y escanea EAN, SKU o serie; comprueba la fila elegida.','Registra la cantidad real y la etapa C1, C2 o C3. Para confirmar ausencia escribe cero; dejar vacío significa pendiente.','Guarda los conteos pendientes. Usa evidencia para adjuntar fotos y observaciones. El stock se muestra cuando la coordinación lo habilita.']},
  tabla:{titulo:'Tabla del inventario',para:'Sirve para consultar todas las líneas y contar fila por fila.',pasos:['Abre los filtros para elegir cliente, SKU, posición, captura o resultado. La búsqueda abarca todo el inventario, no solo la página visible.','Usa Capturar o la edición disponible en cada fila y guarda los cambios pendientes.','Los valores de esta tabla y los archivos exportados mantienen su precisión. K/M se utiliza en los indicadores.']},
  series:{titulo:'Series físicas',para:'Se utiliza cuando la mercancía tiene números de serie individuales.',pasos:['Series abre una ventana sobre el inventario sin salir del conteo. Indica cliente, SKU, serie y posición física encontrada; una serie identifica una unidad.','Procesa y guarda el registro. Si aparece una serie repetida o similar, revisa el aviso antes de continuar.','Consulta el historial para comprobar qué series se registraron y dónde. Esto complementa el conteo de productos.']},
- analisis:{titulo:'Análisis del inventario',para:'Ayuda al líder o coordinador a revisar avance, diferencias y recuentos pendientes.',pasos:['Actualiza los resultados después de guardar las capturas.','Con stock visible, revisa faltantes, sobrantes y referencias correctas; entra a la posición para comprobar la diferencia.','En conteo a ciegas se muestra el avance permitido. El análisis no cambia una captura ni entrega el inventario por sí solo.']},
+ analisis:{titulo:'Análisis del inventario',para:'Ayuda al líder a revisar avance, diferencias y recuentos pendientes.',pasos:['Actualiza los resultados después de guardar las capturas.','Con stock visible, revisa faltantes, sobrantes y referencias correctas; entra a la posición para comprobar la diferencia.','En conteo a ciegas se muestra el avance permitido. El análisis no cambia una captura ni entrega el inventario por sí solo.']},
  adicionales:{titulo:'Adicionales y planilla alterna',para:'Registra mercancía o novedades físicas que necesitan documentarse fuera de la línea prevista.',pasos:['Indica posición, SKU, cantidad física y descripción. Añade lote o serie si corresponde.','Describe la novedad y selecciona su justificación; adjunta evidencia cuando sea útil.','Guarda el hallazgo para revisión. Una novedad no reemplaza automáticamente el stock ni la captura de otra línea.']},
  supervision:{titulo:'Administrar inventarios',para:'El supervisor organiza accesos, comprueba avances y gestiona el cierre del inventario.',pasos:['Selecciona el inventario autorizado y revisa su estado y sus clientes.','Asigna operadores por cliente y configura la visibilidad de cantidades cuando corresponda.','Revisa el análisis y las líneas pendientes antes de enviar a validación o entregar. Los ajustes conservan su justificación y auditoría.']},
  crear:{titulo:'Crear inventario',para:'Prepara un documento de conteo desde ERP, CSV o una base vacía.',pasos:['Crear inventario abre una ventana dentro del Centro. Elige UIO o GYE, cliente principal y adicionales; utiliza En blanco, API ITSANET o CSV.','Elige la carpeta de destino y si vincularás un evento nuevo o existente del cronograma.','Revisa el resumen y crea el inventario. Después asigna equipo y abre la ventana de conteo.']},
@@ -40,6 +40,8 @@ export const USOS_CONTROLES={
  'codigo-previsualizar':'Muestra las asignaciones que cambiarán para el cliente y alcance elegidos.','codigo-guardar':'Aplica exactamente la programación que acabas de revisar.','nuevo-usuario':'Crea una cuenta con rol y sedes; comprueba antes que su correo no exista.','monitor-mios':'Filtra los inventarios vinculados a tareas en las que eres responsable o apoyo.','reportes-google-publicar':'Publica los Entregados de UIO en sus archivos Sheets registrados; requiere permiso de escritura.',
  'ocupacion-probar':'Consulta la última configuración SQL guardada y conserva el corte anterior si falla.','google-delta-preparar':'Lee novedades de Google y prepara una revisión; todavía no incorpora las capturas.','google-delta-aplicar':'Incorpora los grupos revisados conservando las capturas locales y mostrando sus conflictos.'
 };
+let perfilGuia;
+export function fijarPerfilGuia(rol){perfilGuia=rol;}
 export function instalarAyudaIMS(){
  const crear=(tag,txt)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;return e;},dialog=crear('dialog');dialog.id='dialog-ayuda-ims';dialog.setAttribute('aria-label','Ayuda de uso de ITSANET IMS');const titulo=crear('h2'),para=crear('p'),lista=crear('ol'),nota=crear('p','Las acciones disponibles dependen de tu rol, sede y acceso al inventario.'),cerrar=crear('button','Cerrar ayuda');cerrar.type='button';cerrar.onclick=()=>dialog.close();const manual=crear('a','Abrir manual de usuario'),descarga=crear('a','Descargar manual HTML'),guias=crear('p');manual.href='/manual-usuario.html';manual.target='_blank';manual.rel='noopener noreferrer';descarga.href='/manual-usuario.html';descarga.download='manual-usuario.html';guias.append(manual,document.createTextNode(' · '),descarga);dialog.append(titulo,para,lista,nota,guias,cerrar);document.body.append(dialog);
  const contexto=()=>{if(document.querySelector('#ims-administracion[open]'))return 'administracion';if(document.querySelector('#dialog-codigos[open]'))return 'codigos';if(document.querySelector('#dialog-conexiones[open]'))return 'conexiones';if(['/ims','/inventarios','/wms'].includes(location.pathname))return document.body.dataset.imsVista==='mapa'?'inicio':document.body.dataset.imsVista||'conteo';if(location.pathname==='/operacion')return 'supervision';if(location.pathname==='/crear')return 'crear';if(location.pathname==='/catalogos')return 'catalogos';if(location.pathname==='/erp')return 'erp';return document.querySelector('#navegacion button.activo')?.dataset.vista||'centro';};
@@ -49,9 +51,92 @@ export function instalarAyudaIMS(){
  for(const [href,texto] of [['/manual.html','Manual de tu rango ↗'],['/manual-usuario.html','Manual completo ↗']]){
   const a=crear('a',texto);a.href=href;a.target='_blank';a.rel='noopener noreferrer';manuales.append(a);}
  dialog.append(manuales);
- const abrir=()=>{const g=GUIAS_IMS[contexto()]||GUIAS_IMS.centro;titulo.textContent='Cómo usar · '+g.titulo;para.textContent=g.para;lista.replaceChildren(...g.pasos.map(p=>crear('li',p)));if(!dialog.open)dialog.showModal();};
+ const abrir=()=>{const tema=['COORDINADOR','AUDITOR'].includes(perfilGuia)?'lectura':contexto();dialog.querySelector('.ims-recorrido')?.remove();instalarRecorrido(dialog,crear,perfilGuia,tema);dialog.scrollTop=0;const g=GUIAS_IMS[tema]||GUIAS_IMS.centro;titulo.textContent='Cómo usar · '+g.titulo;para.textContent=g.para;lista.replaceChildren(...g.pasos.map(p=>crear('li',p)));if(!dialog.open)dialog.showModal();};
  function boton(lugar){if(!lugar||lugar.querySelector('.ayuda-ims-boton'))return;const b=crear('button','? Ayuda');b.type='button';b.className='ayuda-ims-boton';b.setAttribute('aria-label','Ayuda de esta pantalla');b.onclick=abrir;lugar.append(b);}
  boton(document.querySelector('.suite-header'));boton(document.querySelector('body.centro-mando>header'));boton(document.querySelector('.ims-header-acciones'));for(const id of ['dialog-codigos','dialog-conexiones','ims-administracion'])boton(document.querySelector('#'+id+' .barra')||document.querySelector('#'+id));
  let pendiente=false;function anotar(){pendiente=false;for(const [id,uso]of Object.entries(USOS_CONTROLES)){const e=document.getElementById(id);if(e&&!e.title){e.title=uso;e.setAttribute('aria-description',uso);}}for(const e of document.querySelectorAll('[data-vista]')){const g=GUIAS_IMS[e.dataset.vista];if(g&&!e.title){e.title=g.para;e.setAttribute('aria-description',g.para);}}}anotar();new MutationObserver(()=>{if(!pendiente){pendiente=true;requestAnimationFrame(anotar);}}).observe(document.body,{childList:true,subtree:true});
  const revision=crear('small');revision.id='ims-revision-visible';revision.className='ims-revision-visible';document.querySelector('body.centro-mando footer')?.append(' · ',revision);fetch('/salud',{cache:'no-store',credentials:'same-origin',redirect:'error'}).then(r=>r.json()).then(d=>{if(/^[a-f0-9]{40}$/.test(d.revision||''))revision.textContent='Revisión '+d.revision.slice(0,7);}).catch(()=>{});
+}
+
+// Material de capacitación público. La selección de perfil solo cambia los ejemplos.
+export const RUTAS_IMS={
+ ADMIN:['Administrador','usuarios','perfiles','administracion','conexiones','erp','crear','agenda','supervision','reportes'],
+ LIDER:['Líder','agenda','crear','stock','supervision','usuarios','analitica','analisis','entrega','reportes','codigos'],
+ OPERARIO:['Operario','centro','inicio','conteo','captura','tabla','series','adicionales','incidencia'],
+ AUDITOR:['Coordinador / Auditor','lectura']
+};
+Object.assign(GUIAS_IMS,{
+ acceso:{titulo:'Entrar con correo o usuario IMS',para:'Flexnet, Outlook y Hotmail pueden usar el acceso local.',pasos:[
+ 'Solicita tu cuenta individual. Escribe tu dirección completa, por ejemplo usuario@flexnetecuador.com. Si eres operario sin correo, usa el identificador que te entregaron.',
+ 'Escribe la contraseña de IMS. Mantén privada tu clave de Microsoft. El botón Google corresponde al acceso con Google.',
+ 'Si IMS solicita cambiar la clave, elige una nueva de al menos 12 caracteres. Comprueba tu nombre y sede antes de trabajar.',
+ '¿Acceso rechazado? Pide al administrador verificar el identificador, la activación y el rol antes de restablecer la clave. Al terminar en un equipo compartido, cierra sesión.']},
+ perfiles:{titulo:'Dar acceso sin exceder la autorización',para:'Centro de Mando → Usuarios → Editar perfil.',pasos:[
+ 'Comprueba el alcance aprobado. Administrador gestiona la aplicación. Líder dirige conteos. Operario captura. Para ver únicamente clientes concretos elige Coordinador o Auditor.',
+ 'Selecciona las sedes. Para consulta, marca también los clientes permitidos. La misma lista se aplica a las sedes seleccionadas.',
+ 'Guarda los permisos. Pide a la persona volver a entrar y comprobar sus clientes. Sin clientes marcados, un auditor no verá inventarios.']},
+ lectura:{titulo:'Revisar avance por cliente',para:'La vista es de solo lectura. Se actualiza cada minuto mientras está visible.',pasos:[
+ 'Elige un cliente en Inventarios por cliente. Si la lista está vacía, pide que revisen tus sedes y clientes asignados.',
+ 'Comprueba sede, inicio y estado. Avance C1 indica qué proporción de líneas tiene primer conteo, incluso si se contó cero.',
+ 'Abre Ver líneas. Busca por SKU, posición o serie y pulsa Buscar. Usa Siguiente para revisar más filas.',
+ 'En un inventario mixto solo verás las líneas del cliente seleccionado. Comunica las diferencias al líder indicando sede, inventario, SKU y posición.']},
+ stock:{titulo:'Filtrar el stock antes de crear',para:'Evita dejar mercancía fuera por un filtro anterior.',pasos:[
+ 'Extrae el stock de la sede y cliente correctos. Abre Lote, Partida, Despacho, Categoría o Estado. Sin marcas se conservan todos los valores.',
+ 'Para contar BTB y BTC elige Incluir y marca ambos en Lote. Si además excluyes BLOQUEADO en Estado, ambas condiciones se aplican juntas.',
+ 'Aplica los filtros y comprueba líneas y unidades. Si falta un lote, revisa también los valores vacíos y restablece los filtros antes de crear.']},
+ agenda:{titulo:'Asignar una tarea y comprobar avisos',para:'Evita duplicar eventos al crear el inventario.',pasos:[
+ 'Busca primero el evento en el cronograma. Si ya existe, vincúlalo al inventario. Para uno nuevo indica sede, cliente, fecha, responsable y apoyo.',
+ 'Si hay un plazo acordado, revisa fecha y hora límite. Guarda y comprueba el responsable y el estado.',
+ 'Abre la tarea y selecciona Comprobar Calendar y correos. Comprueba cada invitado. Una invitación no confirma aceptación ni recepción. Los operarios sin correo revisan IMS.']},
+ captura:{titulo:'Practicar una cantidad manual',para:'Ejemplo de capacitación. No registres cantidades ficticias en producción.',pasos:[
+ 'Imagina que encontraste 44 unidades. Confirma SKU, posición y etapa. El código de barras va en el buscador o lector.',
+ 'En la cantidad escribe los dos dígitos de 44 y pulsa Enter una sola vez. Comprueba la confirmación y el valor guardado.',
+ 'Si aparece Borrador sin confirmar o El grupo cambió, conserva la lectura y revisa las capturas existentes antes de reintentar.']},
+ incidencia:{titulo:'Resolver una diferencia o un guardado pendiente',para:'Evita duplicar capturas.',pasos:[
+ 'Comprueba la posición, el lote, la serie y la etapa de conteo. Si aparece una cantidad parecida al código de barras, detente.',
+ 'Revisa la lectura guardada y comunica al líder el inventario, SKU, ubicación, hora y mensaje. Evita compensar el error con otra cantidad.',
+ 'Si corresponde, registra observación y nueva posición. Verifica el guardado antes de salir.']},
+ entrega:{titulo:'Entregar y comprobar la planilla',para:'Distingue el avance del conteo del estado de Google Sheets.',pasos:[
+ 'Revisa pendientes, reconteos y diferencias. Documenta los ajustes y confirma el inventario y la sede antes de entregar.',
+ 'Registra la referencia del correo o justificación cuando corresponda. Verifica el estado Entregado.',
+ 'Si Sheets figura pendiente, usa Consultar creación pendiente sobre el mismo trabajo. El porcentaje de líneas con C1 mide el conteo. Evita solicitar otra copia.',
+ 'Comprueba el enlace y la sede en el panel de control. Revisa el consolidado de la sede después del corte.']}
+});
+
+function instalarRecorrido(dialog,crear,rol,tema){
+ const caja=crear('section'),perfil=crear('select'),busca=crear('input'),tareas=crear('select'),paso=crear('div'),atras=crear('button','Anterior'),sigue=crear('button','Siguiente'),barra=crear('progress'),pie=crear('div');
+ caja.className='ims-recorrido';
+ for(const [k,[nombre]] of Object.entries(RUTAS_IMS))perfil.add(new Option(nombre,k));
+ perfil.value=rol==='COORDINADOR'?'AUDITOR':Object.hasOwn(RUTAS_IMS,rol)?rol:'OPERARIO';
+ busca.type='search';busca.placeholder='Buscar por tarea, palabra o error';
+ for(const [nombre,control] of [['Guía por perfil',perfil],['Buscar en esta guía',busca],['Tarea',tareas]]){
+  const label=crear('label',nombre);label.append(control);caja.append(label);
+ }
+ paso.setAttribute('aria-live','polite');barra.setAttribute('aria-label','Progreso de la tarea');
+ atras.type=sigue.type='button';pie.append(atras,sigue);
+ caja.append(barra,paso,pie,crear('small','Cambiar la guía no cambia tus permisos ni guarda datos en IMS.'));
+ dialog.prepend(caja);
+ let indice=0;
+ function pintar(){
+  const g=GUIAS_IMS[tareas.value];
+  barra.hidden=pie.hidden=!g;
+  if(!g){paso.textContent='Sin coincidencias. Prueba otra palabra o borra la búsqueda.';return;}
+  barra.max=g.pasos.length;barra.value=indice+1;
+  paso.replaceChildren(crear('strong','Paso '+(indice+1)+' de '+barra.max+' · '+g.titulo),crear('p',g.pasos[indice]));
+  atras.disabled=!indice;sigue.textContent=indice+1<barra.max?'Siguiente':tareas.selectedIndex+1<tareas.length?'Siguiente tarea':'Volver al inicio';
+ }
+ const normal=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ function filtrar(){
+  dialog.querySelector('a[target="_blank"]').href='/manual-usuario.html#guia-'+perfil.value.toLowerCase();
+  tareas.replaceChildren();
+  for(const k of ['acceso',...RUTAS_IMS[perfil.value].slice(1)]){
+   const g=GUIAS_IMS[k];
+   if(normal([g.titulo,g.para,...g.pasos].join(' ')).includes(normal(busca.value.trim())))tareas.add(new Option(g.titulo,k));
+  }
+  indice=0;pintar();
+ }
+ perfil.onchange=()=>{busca.value='';filtrar();};busca.oninput=filtrar;tareas.onchange=()=>{indice=0;pintar();};
+ atras.onclick=()=>{if(indice)indice--;pintar();};
+ sigue.onclick=()=>{if(++indice>=barra.max){indice=0;tareas.selectedIndex=(tareas.selectedIndex+1)%tareas.length;}pintar();};
+ filtrar();if(rol&&Array.from(tareas.options).some(o=>o.value===tema)){tareas.value=tema;pintar();}
 }

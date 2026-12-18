@@ -1,3 +1,6 @@
+import {permisoSeries} from './series-acumuladas.mjs';
+import {encolarAsignaciones} from '../centro/asignaciones.mjs';
+import {insertarFilas} from './lineas-legado.mjs';
 import {evidenciaEntrega} from '../centro/dominio.mjs';
 import {MOTIVOS,JUSTIFICACIONES,categoriaAjuste} from '../../public/catalogo-ajustes.mjs';
 import {encolarCambioCalendario} from '../centro/agenda-automatica.mjs';
@@ -5,7 +8,7 @@ import {politicaConteo} from './politica-conteo.mjs';
 import {serieYaCapturada,entregarCronograma} from '../centro/legado.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {ErrorConteo} from '../dominio/conteo.mjs';
-import {correoCanonico,identificadorAcceso,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
+import {identificadorIMS,crearHashPassword,verificarPassword} from '../auth/credenciales.mjs';
 import {exigirOperacion as exigir,uuid,texto,fecha,version,campos,filaStock,ajusteExacto} from '../dominio/operacion.mjs';
 import {acumuladorWms,resultadoWms,decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {prepararCaptura,consultarSerieInterna,exigirClienteCaptura} from './series.mjs';
@@ -77,11 +80,14 @@ async function transaccion(pool,p,fn){
 export {transaccion as transaccionOperativa};
 const CAMPOS={
  retirar:['inventarioId','versionEsperada','codigo','motivo'],
- reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo'],
+ nota:['inventarioId','clienteId','lineaId','versionLinea','observacion','nuevaPosicion'],
+ reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo','desdeEtapa'],
  crear:['sede','codigo','clientes','fechaInicio','fechaProgramada','responsable'],
+ ampliar:['inventarioId','versionEsperada','motivo','consultaId','indices','filas','unidades'],
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
  estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
+ modo_series:['inventarioId','versionEsperada','activo'],
  depot:['inventarioId','versionEsperada','visible'],
  ajustar:['inventarioId','versionEsperada','lineaId','versionLinea','ajuste','motivo','justificacion'],
  usuario:['sede','correo','nombre','contrasena'],
@@ -91,12 +97,12 @@ const CAMPOS={
 /** Todas las mutaciones se limitan a inventarios creados aquí, nunca al histórico migrado.
  * operacionId se conserva al reintentar, incluso si se pierde la respuesta de COMMIT.
  */
-export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conexion,legadoCentro=false,claveCentro}){
+export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obtenerVista,conexion,legadoCentro=false,claveCentro}){
  exigir(Object.hasOwn(CAMPOS,tipo));campos(s,['operacionId',...CAMPOS[tipo]]);uuid(s.operacionId);
  const digest=hash({tipo,...s,...(tipo==='usuario'?{contrasena:undefined}:{})});
 
  if(tipo==='usuario'){
-  identificadorAcceso(s.correo);texto(s.nombre,255,false);
+  identificadorIMS(s.correo,legadoCentro?'OPERARIO':'CORREO');texto(s.nombre,255,false);
   exigir(typeof s.contrasena==='string'&&s.contrasena.length>=12&&Buffer.byteLength(s.contrasena)<=1024);
 
  }
@@ -104,12 +110,22 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
  return ejecutar(pool,p,async c=>{
   let n;
   if(['crear','usuario'].includes(tipo))await ambito(c,p,s.sede,tipo==='usuario');
-  else n=await acceso(c,p,s.inventarioId,['serie','hallazgo'].includes(tipo)?null:SUPER,!['serie','hallazgo'].includes(tipo),true);
-  if(['serie','hallazgo'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
+  else n=await acceso(c,p,s.inventarioId,['serie','hallazgo','nota'].includes(tipo)?null:SUPER,!['serie','hallazgo','nota'].includes(tipo),true);
+  if(['serie','hallazgo','nota'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
+  if(tipo==='ampliar'){
+   exigir(legadoCentro&&p.centroHabilitado&&(await politicaConteo(c,p,n)).puedeAjustar,'SIN_PERMISO','Requiere líder o administrador asignado.');
+   const [[accesoSede]]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,n.sede]);
+   exigir(accesoSede,'SIN_PERMISO','No tienes acceso a esta sede.');
+  }
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
-  if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO','Solo los coordinadores de inventarios autorizados pueden habilitar cantidades o registrar ajustes.');}
+  if(tipo==='modo_series'){
+   exigir((await politicaConteo(c,p,n)).puedeAutorizarSeries,'SIN_PERMISO','Solo el líder asignado puede autorizar esta excepción.');
+   const [[sede]]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,n.sede]);
+   exigir(sede,'SIN_PERMISO','Sede no autorizada.');
+  }
+  if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO',tipo==='depot'?'Solo administradores y líderes con supervisión del inventario pueden cambiar el conteo ciego.':'Se requiere autorización para ajustar.');}
   const [[prev]]=await c.execute('SELECT tipo,payload_sha256,resultado FROM ims_nat_evento WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   if(prev){
    exigir(prev.tipo===tipo&&prev.payload_sha256===digest,'OPERACION_REUTILIZADA','El identificador ya pertenece a otra solicitud.');
@@ -122,7 +138,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
   }
   const [[otro]]=await c.execute('SELECT operacion_id FROM ims_op_operacion WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   exigir(!otro,'OPERACION_REUTILIZADA','El identificador ya pertenece a otra captura.');
-  if(n&&!['serie','hallazgo'].includes(tipo))mismaVersion(n,s);
+  if(n&&!['serie','hallazgo','nota'].includes(tipo))mismaVersion(n,s);
   let antes=n?{estado:n.estado,version:n.version,borrador:!!n.borrador}:null;
   let result,persistir;
   if(tipo==='crear'){
@@ -141,12 +157,12 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    }
    result={inventarioId:id,version:'0',borrador:true};
   }else if(tipo==='usuario'){
-   const correo=identificadorAcceso(s.correo);
+   const correo=identificadorIMS(s.correo,legadoCentro?'OPERARIO':'CORREO');
    const [[prevUser]]=await c.execute('SELECT actor_id FROM ims_auth_usuario WHERE correo=? FOR SHARE',[correo]);
-   exigir(!prevUser,'SOLICITUD_INVALIDA','El correo ya tiene una cuenta propia. No se cambia su identidad ni su contraseña.');
+   exigir(!prevUser,'SOLICITUD_INVALIDA','El usuario o correo ya tiene una cuenta propia. No se cambia su identidad ni su contraseña.');
    const actor=randomUUID();await c.execute('INSERT INTO ims_op_actor VALUES (?,1)',[actor]);
    await c.execute('INSERT INTO ims_auth_usuario(actor_id,correo,nombre,password_hash) VALUES (?,?,?,?)',[actor,correo,texto(s.nombre,255,false),await crearHashPassword(s.contrasena)]);
-   if(legadoCentro){await c.execute("INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms) VALUES (?,'OPERARIO','AUDITOR')",[actor]);await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[actor,s.sede]);}
+   if(legadoCentro){await c.execute("INSERT INTO ims_cm_perfil(actor_id,rol,rol_wms,cambiar_clave) VALUES (?,'OPERARIO',?,?)",[actor,correo.includes('@')?'AUDITOR':'OPERADOR',correo.includes('@')?0:1]);await c.execute('INSERT INTO ims_cm_acceso VALUES (?,?)',[actor,s.sede]);}
    result={actorId:actor,correo,sinPermisos:true};
   }else if(tipo==='lineas'){
    exigir(n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','La carga de stock ya está cerrada.');
@@ -169,6 +185,25 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
      [id,n.id,f.numero,f.depot,'',f.abc,f.despacho,f.partida,f.categoria,f.estadoMercancia]);
    }
    result={inventarioId:n.id,lineas:ids,version:await nuevaVersion(c,n)};
+  }else if(tipo==='ampliar'){
+   exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','Reabre el inventario en proceso antes de ampliar.');
+   exigir(texto(s.motivo,500,true).trim().length>=10,'SOLICITUD_INVALIDA','Justifica la ampliación con al menos 10 caracteres.');
+   let vista;
+   if(s.consultaId){
+    try{vista=obtenerVista(p.actorId,uuid(s.consultaId));}
+    catch{exigir(false,'SOLICITUD_INVALIDA','La extracción ya no está disponible. Consulta el stock otra vez.');}
+   }
+   const [actuales]=await c.execute(`SELECT l.cliente_id clienteId,l.sku,x.numero,x.despacho,x.partida,x.categoria,x.estado_mercancia estadoMercancia,d.posicion,d.serie,d.lote,d.unidad
+    FROM ims_nat_linea x JOIN ims_op_linea l ON l.id=x.linea_id JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE x.inventario_id=? FOR SHARE`,[n.id]);
+   const filas=prepararAmpliacion(n,s,vista,actuales);
+   const ids=filas.map(()=>randomUUID());
+   result={inventarioId:n.id,lineas:ids,motivo:s.motivo.trim(),consultaId:s.consultaId??null,unidades:s.unidades,version:await nuevaVersion(c,n)};
+   // El evento y sus UUID se insertan antes de las filas en la misma transacción.
+   persistir=async()=>{
+    await insertarFilas(c,'ims_op_linea',['id','inventario_id','cliente_id','sku','observacion'],filas.map((f,i)=>[ids[i],n.id,f.clienteId,f.sku,'']));
+    await insertarFilas(c,'ims_op_detalle_linea',['linea_id','posicion','descripcion','serie','lote','unidad'],filas.map((f,i)=>[ids[i],f.posicion,f.descripcion,f.serie,f.lote,f.unidad]));
+    await insertarFilas(c,'ims_nat_linea',['linea_id','inventario_id','numero','depot','justificacion','abc','despacho','partida','categoria','estado_mercancia'],filas.map((f,i)=>[ids[i],n.id,f.numero,f.depot,'',f.abc,f.despacho,f.partida,f.categoria,f.estadoMercancia]));
+   };
   }else if(tipo==='activar'){
    exigir(n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','El stock ya fue activado.');
    const [[pendientes]]=await c.execute('SELECT COUNT(*) n FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=? AND NOT EXISTS(SELECT 1 FROM ims_op_linea l WHERE l.inventario_id=ic.inventario_id AND l.cliente_id=ic.cliente_id)',[n.id]);
@@ -177,13 +212,19 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    exigir(Number.isInteger(s.filasEsperadas)&&s.filasEsperadas>0&&Number(v.n)===s.filasEsperadas&&Number(v.maximo)===s.filasEsperadas&&decimal(v.total)===decimal(s.depotEsperado),
     'SOLICITUD_INVALIDA','La cantidad de filas o suma de stock no coincide. El borrador se conserva.');
    await c.execute('UPDATE ims_nat_inventario SET borrador=0 WHERE inventario_id=?',[n.id]);
+   if(legadoCentro)await encolarAsignaciones(c,n.id);
    result={inventarioId:n.id,borrador:false,filas:Number(v.n),version:await nuevaVersion(c,n)};
   }else if(tipo==='asignar'){
    uuid(s.actorId);uuid(s.clienteId);exigir([...ROLES,'REVOCADO'].includes(s.rol));
    exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId),'SIN_PERMISO','Cliente no autorizado.');
    exigir(s.actorId!==p.actorId,'SOLICITUD_INVALIDA','Conserva tu permiso de supervisión; otra persona debe revisar su cambio.');
-   const [[u]]=await c.execute('SELECT a.id FROM ims_op_actor a JOIN ims_auth_usuario u ON u.actor_id=a.id WHERE a.id=? AND a.activo=1 FOR SHARE',[s.actorId]);
+   const [[u]]=await c.execute('SELECT a.id,u.correo FROM ims_op_actor a JOIN ims_auth_usuario u ON u.actor_id=a.id WHERE a.id=? AND a.activo=1 FOR SHARE',[s.actorId]);
    exigir(u,'SOLICITUD_INVALIDA','La cuenta no existe o está inactiva.');
+   if(!u.correo.includes('@')&&s.rol!=='REVOCADO'){
+    exigir(s.rol==='OPERADOR','SIN_PERMISO','Las cuentas sin correo solo pueden asignarse como operarios.');
+    const [[sede]]=await c.execute('SELECT 1 FROM ims_cm_acceso WHERE actor_id=? AND sede=?',[s.actorId,n.sede]);
+    exigir(sede,'SIN_PERMISO','El operario no pertenece a esta sede.');
+   }
    const [[anterior]]=await c.execute('SELECT rol FROM ims_nat_perfil WHERE actor_id=? AND inventario_id=? AND cliente_id=? FOR UPDATE',[s.actorId,n.id,s.clienteId]);
    antes={...antes,actorId:s.actorId,clienteId:s.clienteId,rol:anterior?.rol??null};
    if(s.rol==='REVOCADO'){
@@ -195,6 +236,9 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    await c.execute('INSERT INTO ims_nat_perfil VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE rol=?',[s.actorId,n.id,s.clienteId,s.rol,s.rol]);
    }
    result={inventarioId:n.id,actorId:s.actorId,clienteId:s.clienteId,rol:s.rol,version:await nuevaVersion(c,n)};
+  }else if(tipo==='modo_series'){
+   exigir(typeof s.activo==='boolean'&&n.estado==='EN_PROCESO'&&!Number(n.borrador),'SOLICITUD_INVALIDA','Selecciona un inventario en proceso.');
+   result={inventarioId:n.id,activo:s.activo,version:await nuevaVersion(c,n)};
   }else if(tipo==='depot'){
    exigir(typeof s.visible==='boolean');
    await c.execute('UPDATE ims_nat_inventario SET mostrar_depot=? WHERE inventario_id=?',[s.visible?1:0,n.id]);
@@ -205,6 +249,14 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    exigir(s.codigo===n.codigo_operativo&&motivo.trim().length>=10,'SOLICITUD_INVALIDA','Confirma el código exacto y un motivo de al menos diez caracteres.');
    await c.execute("UPDATE ims_op_inventario SET estado='CANCELADO' WHERE id=?",[n.id]);
    result={inventarioId:n.id,estado:'CANCELADO',motivo:motivo.trim(),version:await nuevaVersion(c,n)};
+  }else if(tipo==='nota'){
+   exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','Inventario cerrado para edición.');
+   const [[l]]=await c.execute('SELECT id,version,observacion,nueva_posicion FROM ims_op_linea WHERE id=? AND inventario_id=? AND cliente_id=? FOR UPDATE',[uuid(s.lineaId),n.id,uuid(s.clienteId)]);
+   exigir(l&&String(l.version)===version(s.versionLinea),'VERSION_DESACTUALIZADA','La línea cambió. Revisa los datos antes de guardar.');
+   const observacion=texto(s.observacion,2000,true).trim(),nueva_posicion=texto(s.nuevaPosicion,255,true).trim();
+   antes={...antes,lineaId:l.id,observacion:l.observacion,nueva_posicion:l.nueva_posicion};
+   result={inventarioId:n.id,lineaId:l.id,versionLinea:String(BigInt(l.version)+1n),observacion,nueva_posicion};
+   await c.execute('UPDATE ims_op_linea SET observacion=?,nueva_posicion=?,version=version+1 WHERE id=?',[observacion,nueva_posicion,l.id]);
   }else if(tipo==='reiniciar'){
    exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','El reinicio requiere un inventario en proceso.');
    uuid(s.lineaId);version(s.versionLinea);const motivo=texto(s.motivo,2000,true);
@@ -213,11 +265,15 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    exigir(l&&n.perfiles.some(r=>r.cliente_id===l.cliente_id),'SIN_PERMISO','Línea no autorizada.');
    exigir(String(l.version)===s.versionLinea,'VERSION_DESACTUALIZADA','La línea cambió. Actualiza antes de reiniciar.');
    exigir([l.conteo_1,l.conteo_2,l.conteo_final].some(v=>v!==null),'SOLICITUD_INVALIDA','La línea ya está pendiente de contar.');
+   const desdeEtapa=s.desdeEtapa===undefined?1:s.desdeEtapa;
+   exigir(desdeEtapa===1||desdeEtapa===2,'SOLICITUD_INVALIDA','Etapa de anulación inválida.');
+   exigir(desdeEtapa!==2||(l.conteo_1!=null&&l.conteo_2!=null),'SOLICITUD_INVALIDA','No hay segundo conteo confirmado para anular.');
    antes={...antes,lineaId:l.id,versionLinea:String(l.version),conteo_1:l.conteo_1,conteo_2:l.conteo_2,conteo_final:l.conteo_final,ajuste:l.ajuste,motivo:l.motivo,justificacion:l.justificacion};
-   result={inventarioId:n.id,lineaId:l.id,motivo:motivo.trim(),versionLinea:String(BigInt(l.version)+1n),version:await nuevaVersion(c,n)};
+   result={inventarioId:n.id,lineaId:l.id,desdeEtapa,motivo:motivo.trim(),versionLinea:String(BigInt(l.version)+1n),version:await nuevaVersion(c,n)};
    persistir=async()=>{
     await c.execute("UPDATE ims_nat_linea SET ajuste=0,motivo='',justificacion='' WHERE linea_id=?",[l.id]);
-    await c.execute('UPDATE ims_op_linea SET conteo_1=NULL,conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[l.id]);
+    if(desdeEtapa===2)await c.execute('UPDATE ims_op_linea SET conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[l.id]);
+    else await c.execute('UPDATE ims_op_linea SET conteo_1=NULL,conteo_2=NULL,conteo_final=NULL,version=version+1 WHERE id=?',[l.id]);
    };
   }else if(tipo==='ajustar'){
    exigir(!n.borrador&&['EN_PROCESO','EN_VALIDACION'].includes(n.estado),'INVENTARIO_NO_EDITABLE','El inventario no admite ajustes.');
@@ -252,7 +308,9 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,conex
    if(s.estado==='ENTREGADO')await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=? WHERE inventario_id=?',[s.fechaEntrega,n.id]);
    if(reapertura){await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=NULL WHERE inventario_id=?',[n.id]);if(legadoCentro){await c.execute("UPDATE ims_cm_evento e JOIN ims_cm_vinculo v ON v.evento_id=e.id SET e.estado='En curso',e.fecha_fin=NULL,e.version=e.version+1 WHERE v.inventario_id=?",[n.id]);await c.execute("UPDATE ims_cm_equipo q JOIN ims_cm_vinculo v ON v.evento_id=q.evento_id SET q.estado='ACTIVO' WHERE v.inventario_id=? AND q.estado='FINALIZADO'",[n.id]);}}
    if(legadoCentro&&cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
+   if(legadoCentro&&s.estado==='ENTREGADO'&&claveCentro){const [[propio]]=await c.execute("SELECT o.archivo FROM ims_cm_origen_google o WHERE o.inventario_id=? AND EXISTS(SELECT 1 FROM ims_cm_auditoria a WHERE a.tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.inventarioId'))=o.inventario_id)",[n.id]);if(propio)await c.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,'PLANILLA_GOOGLE',?,'{}')",[randomUUID(),p.actorId,JSON.stringify({inventarioId:n.id,actualizarPanelEntrega:true})]);}
    if(legadoCentro&&s.estado==='ENTREGADO')await entregarCronograma(c,{inventarioId:n.id,actorId:p.actorId,operacionId:s.operacionId});
+   if(legadoCentro&&!cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
    result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?evidenciaEntrega(s):{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
   }
   const salida={ok:true,operacionId:s.operacionId,...result};
@@ -274,7 +332,7 @@ export async function contextoOperacion(pool,p){
  return {ambitos,inventarios,clientes};
 }
 export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='',resultado=''}={}){
- if(cursor)uuid(cursor);q=texto(q,120);exigir(['','FALTANTE','SOBRANTE','CORRECTO','PENDIENTE'].includes(resultado));
+ if(cursor)uuid(cursor);q=texto(q,120);exigir(['','NOVEDADES','FALTANTE','SOBRANTE','CORRECTO','PENDIENTE'].includes(resultado));
  return transaccion(pool,p,async c=>{
   const n=await acceso(c,p,id);
   const politica=await politicaConteo(c,p,n),ciego=politica.conteoCiego;
@@ -287,7 +345,7 @@ export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='
    const a=acumuladorWms(),resultados=[],discrepancias=[],categorias={motivos:new Map(),justificaciones:new Map()},criticos=new Map(),referenciasError=new Set();let coincidencias=0,restantes=0,discrepanciasTotal=0,faltantes=0,sobrantes=0,ultimo='';
    do{
     const [rows]=await c.execute(`SELECT l.id,l.version,l.cliente_id,l.sku,l.conteo_1,l.conteo_2,l.conteo_final,l.observacion,l.nueva_posicion,d.posicion,d.descripcion,x.depot,x.ajuste,x.categoria,x.motivo,x.justificacion,cli.nombre cliente ${base} AND l.id>? ORDER BY l.id LIMIT 500`,[...parametros,ultimo]);
-    for(const r of rows){a.agregar(r);for(const [campo,tipo,catalogo]of [['motivo','motivos',MOTIVOS],['justificacion','justificaciones',JUSTIFICACIONES]])if(r[campo]?.trim()){const nombre=categoriaAjuste(r[campo],catalogo)||'POR REVISAR';categorias[tipo].set(nombre,(categorias[tipo].get(nombre)||0)+1);}const out=resultadoWms(r);if((!resultado||out.resultado===resultado)&&(!q||[r.sku,r.posicion,r.descripcion].some(v=>String(v||'').toLocaleUpperCase('es').includes(q.toLocaleUpperCase('es'))))){coincidencias++;if(r.id>cursor){restantes++;if(resultados.length<1000)resultados.push({...r,version:String(r.version),...out});}}if(String(r.categoria||'').toUpperCase()==='DIF_INV'||!['FALTANTE','SOBRANTE'].includes(out.resultado))continue;discrepanciasTotal++;referenciasError.add(r.sku);out.resultado==='FALTANTE'?faltantes++:sobrantes++;const d=decimal(out.desfase);criticos.set(r.sku,(criticos.get(r.sku)||0n)+(d<0n?-d:d));if(discrepancias.length<1000)discrepancias.push({...r,version:String(r.version),...out});}ultimo=rows.length===500?rows.at(-1).id:'';
+    for(const r of rows){a.agregar(r);for(const [campo,tipo,catalogo]of [['motivo','motivos',MOTIVOS],['justificacion','justificaciones',JUSTIFICACIONES]])if(r[campo]?.trim()){const nombre=categoriaAjuste(r[campo],catalogo)||'POR REVISAR';categorias[tipo].set(nombre,(categorias[tipo].get(nombre)||0)+1);}const out=resultadoWms(r);if((!resultado||(resultado==='NOVEDADES'?out.resultado!=='CORRECTO':out.resultado===resultado))&&(!q||[r.sku,r.posicion,r.descripcion].some(v=>String(v||'').toLocaleUpperCase('es').includes(q.toLocaleUpperCase('es'))))){coincidencias++;if(r.id>cursor){restantes++;if(resultados.length<1000)resultados.push({...r,version:String(r.version),...out});}}if(String(r.categoria||'').toUpperCase()==='DIF_INV'||!['FALTANTE','SOBRANTE'].includes(out.resultado))continue;discrepanciasTotal++;referenciasError.add(r.sku);out.resultado==='FALTANTE'?faltantes++:sobrantes++;const d=decimal(out.desfase);criticos.set(r.sku,(criticos.get(r.sku)||0n)+(d<0n?-d:d));if(discrepancias.length<1000)discrepancias.push({...r,version:String(r.version),...out});}ultimo=rows.length===500?rows.at(-1).id:'';
    }while(ultimo);
    return {...a.terminar(),inventarioId:id,estado:n.estado,publicacionKpi:false,categorias:Object.fromEntries(Object.entries(categorias).map(([tipo,map])=>{const total=[...map.values()].reduce((a,b)=>a+b,0);return [tipo,[...map].map(([nombre,lineas])=>({nombre,lineas,porcentaje:total?Math.round(lineas*10000/total)/100:0}))];})),coincidencias,siguienteResultados:restantes>1000?resultados.at(-1).id:null,resultados,discrepancias,discrepanciasTotal,referenciasConDiferencia:referenciasError.size,faltantes,sobrantes,topCriticos:[...criticos].sort((a,b)=>a[1]===b[1]?a[0].localeCompare(b[0]):a[1]>b[1]?-1:1).slice(0,5).map(([sku,cantidad])=>({sku,unidades:textoDecimal(cantidad)}))};
   }
@@ -298,6 +356,7 @@ export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='
   const [[adm]]=await c.execute('SELECT rol FROM ims_nat_ambito WHERE actor_id=? AND sede=?',[p.actorId,n.sede]);
   return {inventario:{puedeCerrarSinConsolidar:adm?.rol==='ADMIN',id,estado:n.estado,sede:n.sede,codigo:n.codigo_operativo,version:n.version,borrador:!!n.borrador,
    fechaInicio:n.fecha_inicio,fechaEntrega:n.fecha_entrega,fechaProgramada:n.fecha_programada,responsable:n.responsable,
+   acumulado:politica.puedeAutorizarSeries?!!(await permisoSeries(c,id)):false,
    mostrarDepot:!!n.mostrar_depot,perfiles:n.perfiles,...politica},
    lineas:lineas.slice(0,50).map(r=>({...r,version:String(r.version),...(!ciego?resultadoWms(r):{})})),siguiente};
  });
@@ -325,4 +384,31 @@ export async function historialCapturas(pool,p,id,{clienteId,cursor='',tipo='ser
  });
 }
 
-export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
+export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,stockVisibleOperarios:[true,1,'1'].includes(n.mostrar_depot),puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
+
+export function prepararAmpliacion(n,s,vista,actuales){
+ let datos=s.filas;
+ if(s.consultaId){
+  exigir(!datos&&vista?.sede===n.sede&&vista.seleccion.modo==='SKU'&&vista.seleccion.skus.length>0,'SIN_PERMISO','Revisa la sede y los SKU consultados.');
+  exigir(Array.isArray(s.indices)&&s.indices.length<=500);
+  datos=s.indices.map(i=>{
+   exigir(Number.isInteger(i)&&i>=0&&i<vista.filas.length);
+   const r=vista.filas[i],clientes=n.perfiles.filter(p=>r.clienteId?p.cliente_id===r.clienteId:p.nombre.trim().toUpperCase()===r.clienteNombre.trim().toUpperCase());
+   exigir(clientes.length===1,'SIN_PERMISO','El cliente no pertenece al inventario.');
+   return {clienteId:clientes[0].cliente_id,...Object.fromEntries(['sku','descripcion','posicion','serie','lote','unidad','depot','abc','despacho','partida','categoria','estadoMercancia'].map(k=>[k,r[k]??'']))};
+  });
+ }
+ exigir(Array.isArray(datos)&&datos.length>0&&datos.length<=500);
+ const clave=f=>JSON.stringify((f.serie?.trim()?['clienteId','serie']:['clienteId','sku','posicion','lote','unidad','partida','despacho','categoria','estadoMercancia']).map(k=>String(f[k]??'').trim().toUpperCase()));
+ const vistos=new Set(actuales.map(clave));
+ let numero=actuales.reduce((m,r)=>Math.max(m,Number(r.numero)),0),total=0n;
+ const filas=datos.map(d=>{
+  const f=filaStock({...d,numero:++numero});
+  exigir(n.perfiles.some(p=>p.cliente_id===f.clienteId),'SIN_PERMISO','Cliente fuera del inventario.');
+  exigir(f.sku.trim()&&decimal(f.depot)>0n,'SOLICITUD_INVALIDA','Revisa el SKU y la cantidad positiva.');
+  exigir(!vistos.has(clave(f)),'SOLICITUD_INVALIDA','Existencia ya incluida o repetida en la selección: '+f.sku+' · '+f.posicion+'. No se agregó ninguna línea.');
+  vistos.add(clave(f));total+=decimal(f.depot);return f;
+ });
+ exigir(textoDecimal(total)===s.unidades,'SOLICITUD_INVALIDA','El total cambió. Revisa el stock.');
+ return filas;
+}

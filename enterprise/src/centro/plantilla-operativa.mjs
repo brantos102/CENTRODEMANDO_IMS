@@ -1,4 +1,5 @@
 import {comprobarCarpetaDrive} from './drive-carpetas.mjs';
+import {ZONA} from '../dominio/zona.mjs';
 import {CARPETAS_INVENTARIOS} from './origen-drive.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {normalizar} from '../migracion/modelo.mjs';
@@ -6,12 +7,12 @@ import {randomUUID} from 'node:crypto';
 import {exigir} from './dominio.mjs';
 import {MAESTRO_UIO} from './google-hojas.mjs';
 import {nombreCliente} from './clientes-identidad.mjs';
-import {idGoogle,sedesPlantilla,PLANTILLA_ECUADOR} from './identificadores-google.mjs';
+import {idGoogle,sedesPlantilla,PLANTILLA_ECUADOR,SEDES_ECUADOR} from './identificadores-google.mjs';
 export const PLANTILLA_UIO=idGoogle('IMS_PLANTILLA_INVENTARIO',process.env.IMS_PLANTILLA_INVENTARIO,PLANTILLA_ECUADOR);
 export const SEDES_PLANTILLA=sedesPlantilla(process.env.IMS_PLANTILLA_SEDES);
 /* Abrir la copia a otras sedes sin declarar su plantilla clonaria la de
    Ecuador dentro de otra operacion. Se exige declarar las dos juntas. */
-if(PLANTILLA_UIO===PLANTILLA_ECUADOR&&!(SEDES_PLANTILLA.length===1&&SEDES_PLANTILLA[0]==='UIO'))
+if(PLANTILLA_UIO===PLANTILLA_ECUADOR&&!SEDES_PLANTILLA.every(s=>SEDES_ECUADOR.includes(s)))
  throw Error('IMS_PLANTILLA_SEDES requiere declarar tambien IMS_PLANTILLA_INVENTARIO: no se copia la plantilla de Ecuador en otra operacion.');
 export const SCOPE_PLANTILLAS='https://www.googleapis.com/auth/drive';
 const ID=/^[A-Za-z0-9_-]{20,120}$/;
@@ -42,22 +43,37 @@ export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token
   await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests})});
   await pool.execute("UPDATE ims_cm_drive_objeto SET estado='SUBIDO' WHERE cuenta=? AND clave=? AND drive_id=?",[config.cuenta,clave,archivo]);
  }
- await registrarPanelOperativo(json,headers,{id,archivo,n,hojas});
+ const panel=await registrarPanelOperativo(json,headers,{id,archivo,n,hojas});
  await pool.execute('INSERT INTO ims_cm_origen_google(inventario_id,archivo,estado,fecha_fin,asunto,conflictos) VALUES (?,?,?,?,?,0) ON DUPLICATE KEY UPDATE archivo=VALUES(archivo)',[id,archivo,n.estado==='ENTREGADO'?'Entregado':'En Proceso',n.fecha_entrega||null,'']);
- return {inventarioId:id,url:url(archivo),plantilla:PLANTILLA_UIO,carpeta,registradoEnPanel:true,scriptVinculado:'COPIA_DEL_ARCHIVO_COMPLETO',nota:'Los activadores instalables y autorizaciones individuales de Apps Script requieren revisión en la copia; Google no los activa al copiar.'};
+ return {inventarioId:id,url:url(archivo),plantilla:PLANTILLA_UIO,carpeta,registradoEnPanel:true,panel,scriptVinculado:'COPIA_DEL_ARCHIVO_COMPLETO',nota:'Los activadores instalables y autorizaciones individuales de Apps Script requieren revisión en la copia; Google no los activa al copiar.'};
 }
 // Escribe un chip nativo: no depende del separador de fórmulas de cada locale.
 export function celdaEnlaceInventario(archivo){return {userEnteredValue:{stringValue:'@'},chipRuns:[{startIndex:0,chip:{richLinkProperties:{uri:'https://docs.google.com/spreadsheets/d/'+archivo+'/edit'}}}]};}
-function fechaPanel(v){if(!v)return {};const iso=String(v).slice(0,10);exigir(/^\d{4}-\d{2}-\d{2}$/.test(iso),'GOOGLE_FECHA_INVALIDA','Fecha de inventario inválida.');return {userEnteredValue:{numberValue:Date.parse(iso+'T00:00:00Z')/86400000+25569},userEnteredFormat:{numberFormat:{type:'DATE_TIME',pattern:'d/M/yyyy H:mm:ss'}}};}
+export function fechaPanel(v){
+ if(!v)return {};const raw=v instanceof Date?v.toISOString():String(v),solo=/^\d{4}-\d{2}-\d{2}$/.test(raw);let local=raw;
+ if(!solo){const d=new Date(raw);exigir(Number.isFinite(d.getTime()),'GOOGLE_FECHA_INVALIDA','Fecha de inventario inválida.');const partes=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:ZONA,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));local=partes.year+'-'+partes.month+'-'+partes.day+'T'+partes.hour+':'+partes.minute+':'+partes.second;}
+ exigir(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2})?$/.test(local),'GOOGLE_FECHA_INVALIDA','Fecha de inventario inválida.');return {userEnteredValue:{numberValue:Date.parse(local+(solo?'T00:00:00Z':'Z'))/86400000+25569},userEnteredFormat:{numberFormat:{type:solo?'DATE':'DATE_TIME',pattern:solo?'d/M/yyyy':'d/M/yyyy H:mm:ss'}}};
+}
+export async function metadatosPanel(pool,id,n){
+ const [[r]]=await pool.execute(`SELECT UNIX_TIMESTAMP(n.creado_en)*1000 creadoMs,o.asunto,
+ (SELECT UNIX_TIMESTAMP(e.creado_en)*1000 FROM ims_nat_evento e WHERE e.inventario_id=n.inventario_id AND e.tipo='estado' AND JSON_UNQUOTE(JSON_EXTRACT(e.resultado,'$.estado'))='ENTREGADO' ORDER BY e.creado_en DESC LIMIT 1) entregaMs
+ FROM ims_nat_inventario n LEFT JOIN ims_cm_orden o ON o.inventario_id=n.inventario_id WHERE n.inventario_id=? AND EXISTS(SELECT 1 FROM ims_cm_auditoria a WHERE a.tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.inventarioId'))=n.inventario_id)`,[id]);
+ if(!r?.creadoMs)return n;
+ const inicio=new Date(Number(r.creadoMs)).toISOString(),fin=r.entregaMs?new Date(Number(r.entregaMs)).toISOString():null;
+ const fechaEntrega=n.fecha_entrega instanceof Date?n.fecha_entrega.toISOString().slice(0,10):String(n.fecha_entrega||'').slice(0,10);
+ const dia=fin?new Intl.DateTimeFormat('en-CA',{timeZone:ZONA,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(fin)):null;
+ return {...n,panelPropio:true,inicioPanel:inicio,finPanel:n.estado==='ENTREGADO'?(dia===fechaEntrega?fin:fechaEntrega):null,asuntoPanel:r.asunto||''};
+}
 export async function registrarPanelOperativo(json,headers,{archivo,n,hojas}){
  const base='https://sheets.googleapis.com/v4/spreadsheets/'+MAESTRO_UIO;
  // Lee hasta el tamaño actual del panel, sin solicitar filas inexistentes.
  const meta=await json(base+'?fields=sheets(properties,tables)',{method:'GET',headers});
  const prop=meta.sheets?.find(h=>h.properties.title==='PANEL DE CONTROL');
  exigir(prop,'GOOGLE_PANEL_INVALIDO','No se reconoce el panel operativo.');
- const read=()=>json(base+'?'+new URLSearchParams({ranges:"'PANEL DE CONTROL'!A1:P"+Math.min(prop.properties.gridProperties?.rowCount||10000,10000),includeGridData:'true',fields:'sheets(properties,tables,data(rowData(values)))'}),{method:'GET',headers});
+ const read=(rango)=>json(base+'?'+new URLSearchParams({ranges:rango||"'PANEL DE CONTROL'!A1:P"+Math.min(prop.properties.gridProperties?.rowCount||10000,10000),includeGridData:'true',fields:'sheets(properties,tables,data(startRow,rowData(values)))'}),{method:'GET',headers});
  const d=await read(),sheet=d.sheets?.[0],rows=sheet?.data?.[0]?.rowData||[],text=c=>String(c?.formattedValue??c?.userEnteredValue?.stringValue??'');
  exigir(sheet?.properties?.title==='PANEL DE CONTROL'&&text(rows[0]?.values?.[0]).toUpperCase()==='CLIENTE','GOOGLE_PANEL_INVALIDO','No se reconoce el panel operativo. La copia se conserva y el registro queda pendiente.');
+ if(n.panelPropio)for(const [col,patron]of [[2,/^ID$/],[3,/FECHA.*INICIO/],[4,/FECHA.*FIN/],[6,/AVANCE|ESTADO/],[7,/ORDEN|ASUNTO/]])exigir(patron.test(normalizar(text(rows[0]?.values?.[col]))),'GOOGLE_CABECERA_DISTINTA','Cambió el orden de las columnas del panel; no se modificaron fechas ni asunto.');
  const matches=rows.map((r,i)=>({r,i})).filter(({r,i})=>i&&(r.values||[]).some(c=>text(c)===archivo||String(c.hyperlink||c.userEnteredValue?.formulaValue||'').includes('/d/'+archivo+'/')||(c.chipRuns||[]).some(x=>x.chip?.richLinkProperties?.uri?.includes('/d/'+archivo+'/'))));
  exigir(matches.length<=1,'GOOGLE_REFERENCIA_DISCORDANTE','El archivo aparece repetido en el panel.');
  const table=(sheet.tables||prop.tables||[]).find(t=>t.name==='INVENTARIOS');
@@ -75,14 +91,21 @@ export async function registrarPanelOperativo(json,headers,{archivo,n,hojas}){
   const fs=hojas[1].filas.slice(1),clientes=[...new Set(fs.map(r=>nombreCliente(r[4])))].join(' · '),estado=n.estado==='ENTREGADO'?'Entregado':n.borrador?'Recibido':'En Proceso',total=textoDecimal(fs.reduce((sum,r)=>sum+(decimal(r[16]?.numero??r[16])??0n),0n));
   const responsable=n.responsable||'',col=table.columnProperties?.find(c=>c.columnIndex===8),allowed=col?.dataValidationRule?.condition?.values?.map(v=>v.userEnteredValue)||[];
   const nombre=allowed.find(v=>normalizar(v)===normalizar(responsable))||allowed.find(v=>String(v).trim().toUpperCase().split(/\s+/).sort().join(' ' )===responsable.trim().toUpperCase().split(/\s+/).sort().join(' '))||responsable;
-  const values=[clientes,'',archivo,'','',n.sede,estado,'',nombre].map(v=>({userEnteredValue:{stringValue:String(v)}}));
-  values[1]=celdaEnlaceInventario(archivo);values[3]=fechaPanel(n.fecha_inicio);values[4]=fechaPanel(n.fecha_entrega);
+  const values=[clientes,'',archivo,'','',n.sede,estado,n.asuntoPanel||'',nombre].map(v=>({userEnteredValue:{stringValue:String(v)}}));
+  values[1]=celdaEnlaceInventario(archivo);values[3]=fechaPanel(n.inicioPanel||n.fecha_inicio);values[4]=fechaPanel(n.finPanel||n.fecha_entrega);
   values.push(...[Number(total),new Set(fs.map(r=>r[6])).size,new Set(fs.map(r=>r[14])).size].map(v=>({userEnteredValue:{numberValue:v}})));
   requests.push({updateCells:{start:{sheetId:sid,rowIndex:ri,columnIndex:0},rows:[{values}],fields:'userEnteredValue,chipRuns,userEnteredFormat.numberFormat'}});
  }
+ const incidencias=[];
+ if(matches.length&&n.panelPropio){const vs=matches[0].r.values||[];for(const [col,v] of [[3,n.inicioPanel],[4,n.finPanel],[7,n.asuntoPanel]]){if(!v)continue;const actual=vs[col],vac = !actual?.userEnteredValue&&!text(actual);let reemplazar=vac;
+  if(col!==7&&actual?.userEnteredValue?.numberValue!==undefined){const old=actual.userEnteredValue.numberValue,nuevo=fechaPanel(v).userEnteredValue.numberValue;reemplazar=Number.isInteger(old)&&Math.floor(old)===Math.floor(nuevo)&&nuevo!==old;}
+  if(reemplazar)requests.push({updateCells:{start:{sheetId:sid,rowIndex:ri,columnIndex:col},rows:[{values:[col===7?{userEnteredValue:{stringValue:v}}:fechaPanel(v)]}],fields:'userEnteredValue,userEnteredFormat.numberFormat'}});
+  else if(col!==7&&actual?.userEnteredValue?.stringValue&&!/^\d{1,4}[/-]\d{1,2}[/-]\d{1,4}/.test(actual.userEnteredValue.stringValue))incidencias.push({fila:ri+1,columna:col===3?'INICIO':'FIN',motivo:'FECHA_NO_RECONOCIDA_CONSERVADA'});
+ }}
+ if(matches.length&&n.panelPropio&&n.estado==='ENTREGADO'&&n.finPanel){const previo=text(matches[0].r.values?.[6]);if(['En Proceso','En proceso','En curso','Recibido','En Validación','En validación'].includes(previo))requests.push({updateCells:{start:{sheetId:sid,rowIndex:ri,columnIndex:6},rows:[{values:[{userEnteredValue:{stringValue:'Entregado'}}]}],fields:'userEnteredValue'}});}
  if(requests.length)await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests})});
- const check=await read(),verified=check.sheets?.[0],row=verified?.data?.[0]?.rowData?.[ri];
- exigir(text(row?.values?.[2])===archivo&&!row?.values?.[1]?.effectiveValue?.errorValue,'GOOGLE_PANEL_SIN_CONFIRMAR','No se confirmó el vínculo en el panel; revisa antes de repetir.');
+ const check=await read("'PANEL DE CONTROL'!A"+(ri+1)+':P'+(ri+1)),verified=check.sheets?.[0],grid=verified?.data?.[0],row=grid?.rowData?.[grid.startRow===ri?0:ri];
+ exigir(text(row?.values?.[2])===archivo&&!row?.values?.[1]?.effectiveValue?.errorValue,'GOOGLE_PANEL_SIN_CONFIRMAR','No se confirmó el vínculo en el panel; revisa antes de repetir.');return {fila:ri+1,incidencias};
 }
 
 // Actualiza solo indicadores del panel, sin sustituir estados, fórmulas ni notas de producción.
@@ -92,7 +115,7 @@ export async function actualizarMetricasPanel(pool,config,{fetchImpl=fetch}={}){
  const t=await json('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:config.clienteId,client_secret:config.clienteSecreto,refresh_token:config.refreshToken})});
  exigir(typeof t.access_token==='string','GOOGLE_PANEL_SIN_CONFIRMAR','Google no confirmó el acceso.');const base='https://sheets.googleapis.com/v4/spreadsheets/'+MAESTRO_UIO,headers={Authorization:'Bearer '+t.access_token,'Content-Type':'application/json'},q=new URLSearchParams({ranges:"'PANEL DE CONTROL'!A1:P10001",includeGridData:'true',fields:'sheets(properties,data(rowData(values)))'}),d=await json(base+'?'+q,{method:'GET',headers}),h=d.sheets?.[0],rows=h?.data?.[0]?.rowData||[];
  exigir(h?.properties?.title==='PANEL DE CONTROL','GOOGLE_PANEL_INVALIDO','No se identifica el panel madre.');
- const [invs]=await pool.execute("SELECT o.archivo,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.sede='UIO' AND i.estado='ENTREGADO'");
+ const [invs]=await pool.execute("SELECT o.archivo,k.resultado FROM ims_cm_publicacion k JOIN ims_op_inventario i ON i.id=k.inventario_id JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.sede IN ('UIO','GYE') AND i.estado='ENTREGADO'");
  const publicados=new Map();for(const i of invs){if(publicados.has(i.archivo))publicados.set(i.archivo,null);else publicados.set(i.archivo,typeof i.resultado==='string'?JSON.parse(i.resultado):i.resultado);}
  const requests=[];let conservadas=0;for(const [ri,row]of rows.entries()){if(!ri)continue;const vs=row.values||[],raw=String(vs[2]?.formattedValue??vs[2]?.userEnteredValue?.stringValue??''),link=String(vs[1]?.hyperlink??vs[1]?.userEnteredValue?.formulaValue??''),archivo=ID.test(raw)?raw:/\/d\/([A-Za-z0-9_-]{20,120})/.exec(link)?.[1],pub=publicados.get(archivo);if(!pub?.kpis)continue;
  for(const [offset,key]of ['efectividadUnidades','efectividadRef','efectividadPos'].entries()){const col=12+offset,v=pub.kpis[key];if(v==null||vs[col]?.userEnteredValue?.formulaValue){conservadas++;continue;}const value=Number(v)/100;if(!Number.isFinite(value))continue;requests.push({updateCells:{range:{sheetId:h.properties.sheetId,startRowIndex:ri,endRowIndex:ri+1,startColumnIndex:col,endColumnIndex:col+1},rows:[{values:[{userEnteredValue:{numberValue:value},userEnteredFormat:{numberFormat:{type:'PERCENT',pattern:'0.##%'}}}]}],fields:'userEnteredValue,userEnteredFormat.numberFormat'}});}}

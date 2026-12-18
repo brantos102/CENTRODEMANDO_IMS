@@ -82,7 +82,8 @@ test('el gestor recarga el registro y lo rechaza con una extracción en curso',a
 test('administrar credenciales ERP es del administrador salvo que la operación lo declare',()=>{
  assert.deepEqual(permisosDesde(undefined).conexionesErp,['ADMIN']);
  assert.deepEqual(permisosDesde('conexionesErp=LIDER').conexionesErp,['ADMIN','LIDER']);
- assert.equal(permisosDesde('conexionesErp=LIDER').crear.includes('COORDINADOR'),true);
+ // declarar un permiso no mueve los demas: crear sigue siendo de ADMIN y LIDER
+ assert.deepEqual(permisosDesde('conexionesErp=LIDER').crear,['ADMIN','LIDER']);
  assert.throws(()=>permisosDesde('conexionesErp=OPERARIO,JEFE'));
 });
 
@@ -96,10 +97,9 @@ test('los errores del alta ERP salen con un codigo que la API sabe traducir',asy
  const mapeados=new Set([...mapa[1].matchAll(/([A-Z_]+):\s*\d+/g)].map(x=>x[1]));
  assert.ok(mapeados.has('SOLICITUD_INVALIDA')&&mapeados.has('SIN_PERMISO'));
  const modulo=await readFile(new URL('../src/centro/conectores.mjs',import.meta.url),'utf8');
- const inicio=modulo.indexOf("const ERP_TIPO=");
- assert.ok(inicio>0,'no se encontro el bloque de credenciales ERP');
- const usados=new Set([...modulo.slice(inicio).matchAll(/exigir\([^;]*?,'([A-Z_]+)'/g)].map(x=>x[1]));
- assert.ok(usados.size>=3,'el bloque ERP deberia declarar codigos de error');
+ assert.ok(modulo.includes("const ERP_TIPO="),'no se encontro el bloque de credenciales ERP');
+ const usados=new Set([...modulo.matchAll(/exigir\([^;]*?,'([A-Z_]+)'/g)].map(x=>x[1]));
+ assert.ok(usados.size>=3,'conectores deberia declarar codigos de error');
  assert.deepEqual([...usados].filter(c=>!mapeados.has(c)),[],'estos codigos saldrian como 500');
 });
 
@@ -121,5 +121,5 @@ test('el reparto se lee igual con comillas que sin ellas',()=>{
  assert.throws(()=>permisosDesde('crear=LIDER"'));
  // y el reparto vacio sigue siendo el del codigo
  for(const vacio of ['',"''",'""','   ',undefined,null])
-  assert.deepEqual(permisosDesde(vacio).crear,['ADMIN','COORDINADOR','LIDER']);
+  assert.deepEqual(permisosDesde(vacio).crear,['ADMIN','LIDER']);
 });

@@ -6,7 +6,7 @@ export function exigir(v,c='SOLICITUD_INVALIDA',m='Revisa los datos enviados.'){
 export const hash=x=>createHash('sha256').update(JSON.stringify(ordenar(x))).digest('hex');
 function ordenar(x){return Array.isArray(x)?x.map(ordenar):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,ordenar(x[k])])):x;}
 export const normal=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
-export const RANGO={ADMIN:4,COORDINADOR:3,LIDER:2,OPERARIO:1,AUDITOR:1};
+export const RANGO={ADMIN:4,LIDER:3,COORDINADOR:2,OPERARIO:1,AUDITOR:1};
 /* Que puede hacer cada rol. Lo que trae el codigo es la operacion de Ecuador;
    otra operacion puede repartirlo distinto y lo declara con IMS_PERMISOS_ROL,
    en la forma permiso=ROL,ROL;permiso=ROL. ADMIN conserva siempre todo: un
@@ -14,11 +14,15 @@ export const RANGO={ADMIN:4,COORDINADOR:3,LIDER:2,OPERARIO:1,AUDITOR:1};
    La politica de interfaz sigue pudiendo RESTRINGIR sobre esto, nunca ampliar. */
 const PERMISOS_BASE=Object.freeze({
  administrar:['ADMIN'],
- crear:['ADMIN','COORDINADOR','LIDER'],
- exportar:['ADMIN','COORDINADOR'],
- usuarios:['ADMIN','COORDINADOR','LIDER'],
- analitica:['ADMIN','COORDINADOR','LIDER'],
- recordatorios:['ADMIN','COORDINADOR'],
+ crear:['ADMIN','LIDER'],
+ usuarios:['ADMIN','LIDER'],
+ carpetas:['ADMIN','LIDER'],
+ planillas:['ADMIN','LIDER'],
+ exportar:['ADMIN','LIDER','COORDINADOR'],
+ analitica:['ADMIN','LIDER','COORDINADOR'],
+ recordatorios:['ADMIN','LIDER'],
+ consolidar:['ADMIN','LIDER'],
+ contar:['ADMIN','LIDER','OPERARIO'],
  conexionesErp:['ADMIN']
 });
 /* El valor llega del EnvironmentFile de la unidad. systemd admite comillas
@@ -95,8 +99,27 @@ export function rolesWmsDesde(valor,base=WMS_BASE){
 export const ROL_WMS=rolesWmsDesde(process.env.IMS_ROL_WMS);
 export function rolWmsDe(rol){return ROL_WMS[rol]??'OPERADOR';}
 export const PERMISOS_ROL=permisosDesde(process.env.IMS_PERMISOS_ROL);
-export function permisos(rol){return Object.fromEntries(Object.entries(PERMISOS_ROL).map(([k,rs])=>[k,rs.includes(rol)]));}
-export function puedeCrearRol(rol,nuevo){return !!RANGO[nuevo]&&(rol==='ADMIN'||RANGO[rol]>RANGO[nuevo]);}
+/* Dos rasgos no se declaran porque no son delegables: pedir una tarea es lo
+   propio del operario y mirar sin escribir es lo propio de quien audita. Darle
+   cualquiera de los dos a ADMIN por la regla de que nunca pierde un permiso lo
+   dejaria marcado como consulta. */
+export function permisos(rol){
+ return {...Object.fromEntries(Object.entries(PERMISOS_ROL).map(([k,rs])=>[k,rs.includes(rol)])),
+  solicitar:rol==='OPERARIO',soloConsulta:['COORDINADOR','AUDITOR'].includes(rol)};
+}
+/* Un lider da de alta a quien cuenta y a quien audita; el resto del escalafon
+   lo mueve el administrador. */
+export function puedeCrearRol(rol,nuevo){
+ return Object.hasOwn(RANGO,nuevo)&&(rol==='ADMIN'||rol==='LIDER'&&['OPERARIO','AUDITOR'].includes(nuevo));
+}
+export function permiteEscritura(rol,ruta){
+ if(rol==='ADMIN')return true;
+ if(['/api/centro/perfil','/api/centro/clave','/api/centro/resolver-cuenta','/api/centro/presencia','/api/operacion/serie/consultar'].includes(ruta))return true;
+ if(rol==='LIDER')return !['/api/operacion/usuario','/api/centro/usuario-rol','/api/centro/usuario-estado','/api/centro/usuario-clave'].includes(ruta);
+ if(rol==='OPERARIO'&&/^\/api\/centro\/evidencias\/[a-f0-9-]{36}\/drive$/.test(ruta))return true;
+ return rol==='OPERARIO'&&['/api/conteos','/api/conteos/grupo','/api/operacion/nota','/api/operacion/serie','/api/operacion/hallazgo',
+  '/api/centro/accion','/api/centro/evidencias','/api/centro/solicitud','/api/centro/tomar','/api/centro/avisar-equipo'].includes(ruta);
+}
 export function texto(x,max=255,requerido=false){exigir(typeof x==='string'&&[...x].length<=max&&(!requerido||!!x.trim()));return x.trim();}
 export function uuid(x){exigir(typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x));return x;}
 export function fecha(x){exigir(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&x>='1900-01-01'&&x<='2199-12-31'&&!isNaN(Date.parse(x+'T12:00:00Z'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x);return x;}
@@ -104,14 +127,19 @@ export const sumarDias=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).to
 export function finalEvento(e){const fin=sumarDias(e.fecha_inicio,Math.max(1,Number(e.duracion)||1)-1);return e.fecha_fin&&e.fecha_fin>=e.fecha_inicio?e.fecha_fin:fin;}
 export function evento(s){
  const r={sede:s.sede,cliente:texto(s.cliente,255,true),titulo:texto(s.titulo,500,true),categoria:texto(s.categoria??'Inventario Cíclico'),frecuencia:texto(s.frecuencia??'MENSUAL',100),prioridad:texto(s.prioridad??'Media',30),observacion:texto(s.observacion??'',8000),fecha_inicio:fecha(s.fechaInicio),fecha_fin:s.fechaFin?fecha(s.fechaFin):null,duracion:Number(s.duracion??1),responsable_id:s.responsableId?uuid(s.responsableId):null,responsable_nombre:texto(s.responsableNombre??'')};
+ if(r.fecha_fin){
+  exigir(r.fecha_fin>=r.fecha_inicio,'SOLICITUD_INVALIDA','La finalización no puede ser anterior al inicio.');
+  r.duracion=(Date.parse(r.fecha_fin)-Date.parse(r.fecha_inicio))/86400000+1;
+ }
  exigir(SEDES.includes(r.sede)&&Number.isInteger(r.duracion)&&r.duracion>=1&&r.duracion<=3660&&['Baja','Media','Alta','Urgente'].includes(r.prioridad));exigir(!r.fecha_fin||r.fecha_fin>=r.fecha_inicio);return r;
 }
 export function transicion(e,accion,p,actorId){
- const propio=e.responsable_id===actorId,perm=permisos(p.rol);
+ const perm=permisos(p.rol);
  exigir(p.sedes.includes(e.sede),'SIN_PERMISO','Sede no autorizada.');
- if(accion==='eliminar'){exigir(p.rol==='ADMIN'||propio||(!e.responsable_id&&perm.crear),'SIN_PERMISO','Solo el responsable o administrador puede eliminar este evento.');return {eliminado:1};}
+ exigir(perm.crear||p.rol==='OPERARIO'&&accion==='apoyar','SIN_PERMISO','Tu perfil no puede cambiar la tarea.');
+ if(accion==='eliminar'){exigir(perm.crear,'SIN_PERMISO','Solo líderes y administración pueden eliminar eventos.');return {eliminado:1};}
  if(accion==='apoyar'){exigir(e.estado!=='Entregado','INVENTARIO_NO_EDITABLE','El evento ya se entregó.');return {};}
- exigir(p.rol==='ADMIN'||propio||(!e.responsable_id&&perm.crear),'SIN_PERMISO','Esta acción corresponde al responsable de la tarea.');
+ exigir(perm.crear,'SIN_PERMISO','Esta acción corresponde al responsable de la tarea.');
  exigir(e.estado!=='Entregado','INVENTARIO_NO_EDITABLE','El evento ya se entregó.');
  if(accion==='iniciar'||accion==='reanudar')return {estado:'En curso',responsable_id:e.responsable_id||actorId};
  if(accion==='pausar'){exigir(e.estado==='En curso','INVENTARIO_NO_EDITABLE','Solo puedes pausar una tarea en curso.');return {estado:'Pausado'};}
@@ -146,4 +174,14 @@ export function evidenciaEntrega(s){
  const asunto=texto(s.asuntoEntrega??'',500),justificacion=texto(s.justificacionEntrega??'',2000);
  exigir(asunto.length>=3||justificacion.length>=10,'SOLICITUD_INVALIDA','Indica el asunto del correo de entrega o una justificación de al menos diez caracteres si no existe correo.');
  return {asuntoEntrega:asunto,justificacionEntrega:justificacion};
+}
+
+/* Administracion global: tener acceso a todas las sedes declaradas. En
+   Ecuador son UIO y GYE; en una instalacion de sede unica basta con esa. */
+export const ambasSedes=sedes=>SEDES.every(s=>sedes.includes(s));
+export function administraCuenta(perfil,sedes){
+ return perfil.rol==='ADMIN'&&sedes.length>0&&sedes.every(s=>perfil.sedes.includes(s));
+}
+export function recursoGlobal(ruta){
+ return ['sincronizacion','cierre','revision-google','calidad','legado','auditoria','conexiones','politica-ui'].includes(ruta)||ruta.startsWith('google/');
 }

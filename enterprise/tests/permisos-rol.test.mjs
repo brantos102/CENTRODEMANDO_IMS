@@ -6,33 +6,43 @@ import assert from 'node:assert/strict';
 import {permisos, permisosDesde, ambitosDesde, ambitoDe, AMBITO_ROL,
         rolesWmsDesde, rolWmsDe, ROL_WMS} from '../src/centro/dominio.mjs';
 
-const ARG = 'crear=LIDER;exportar=COORDINADOR,LIDER;usuarios=LIDER;analitica=COORDINADOR,LIDER;recordatorios=LIDER;conexionesErp=LIDER';
+const ARG = 'conexionesErp=LIDER';
 
-test('sin declarar nada queda el reparto de Ecuador', () => {
-  assert.deepEqual(permisos('COORDINADOR'),
-    {administrar:false,crear:true,exportar:true,usuarios:true,analitica:true,recordatorios:true,conexionesErp:false});
-  assert.deepEqual(permisos('LIDER'),
-    {administrar:false,crear:true,exportar:false,usuarios:true,analitica:true,recordatorios:false,conexionesErp:false});
-  assert.deepEqual(permisos('OPERARIO'),
-    {administrar:false,crear:false,exportar:false,usuarios:false,analitica:false,recordatorios:false,conexionesErp:false});
+/* Con la convergencia, el reparto que trae el codigo ya es el que Argentina
+   pedia: el coordinador solo mira y exporta, el lider lleva el conteo y el
+   operario unicamente cuenta y pide tareas. Lo unico que Argentina declara es
+   que el lider tambien da de alta credenciales ERP desde la interfaz. */
+const GESTION = ['crear','usuarios','carpetas','planillas','exportar','analitica','recordatorios','consolidar','contar'];
+
+test('sin declarar nada, el coordinador solo mira y exporta', () => {
+  const c = permisos('COORDINADOR');
+  assert.equal(c.administrar, false);
+  assert.equal(c.soloConsulta, true, 'el coordinador es un perfil de consulta');
+  for (const k of ['crear','usuarios','carpetas','planillas','recordatorios','consolidar','contar','conexionesErp','solicitar'])
+    assert.equal(c[k], false, 'el coordinador no deberia poder ' + k);
+  for (const k of ['exportar','analitica']) assert.equal(c[k], true, 'el coordinador si ' + k);
 });
 
-test('declarado, COORDINADOR queda como auditor y LIDER como jefe de conteo', () => {
+test('sin declarar nada, el lider lleva el conteo y el operario solo cuenta', () => {
+  const l = permisos('LIDER');
+  assert.equal(l.administrar, false, 'la administracion no se delega');
+  assert.equal(l.soloConsulta, false);
+  for (const k of GESTION) assert.equal(l[k], true, 'el lider si ' + k);
+  const o = permisos('OPERARIO');
+  assert.equal(o.contar, true);
+  assert.equal(o.solicitar, true, 'el operario puede pedir que lo asignen');
+  for (const k of GESTION.filter(k => k !== 'contar'))
+    assert.equal(o[k], false, 'el operario no deberia poder ' + k);
+  assert.equal(o.conexionesErp, false);
+});
+
+test('declarado, el lider tambien da de alta credenciales ERP', () => {
   const m = permisosDesde(ARG), tiene = (rol,k) => m[k].includes(rol);
-  // el coordinador solo mira: revisa datos y los exporta, no crea nada
-  assert.equal(tiene('COORDINADOR','crear'), false);
-  assert.equal(tiene('COORDINADOR','usuarios'), false);
-  assert.equal(tiene('COORDINADOR','recordatorios'), false);
-  assert.equal(tiene('COORDINADOR','exportar'), true);
-  assert.equal(tiene('COORDINADOR','analitica'), true);
-  // el lider crea inventarios y eventos, da de alta usuarios y envia recordatorios
-  // y da de alta las credenciales API de clientes nuevos desde la interfaz
+  assert.equal(tiene('LIDER','conexionesErp'), true);
   assert.equal(tiene('COORDINADOR','conexionesErp'), false);
-  for (const k of ['crear','usuarios','exportar','analitica','recordatorios','conexionesErp']) {
-    assert.equal(tiene('LIDER',k), true, 'LIDER debe tener ' + k);
-  }
-  // el operario no gana nada por esto
-  for (const k of Object.keys(m)) assert.equal(tiene('OPERARIO',k), false);
+  assert.equal(tiene('OPERARIO','conexionesErp'), false);
+  // declarar un permiso no mueve ninguno de los demas
+  for (const k of GESTION) assert.deepEqual(m[k], permisosDesde('')[k], k);
 });
 
 test('ADMIN conserva todo aunque la declaracion lo omita', () => {

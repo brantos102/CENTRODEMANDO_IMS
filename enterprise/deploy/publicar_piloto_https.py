@@ -57,6 +57,21 @@ def ejecutar(args, entrada=None, binario=False):
     return r.stdout
 
 
+def consulta_diagnostico(request, metodo, ruta, body, headers, etapa, progreso):
+    """Un único reintento ante un 502 HTML rápido del proxy, solo en lecturas."""
+    inicio = time.monotonic()
+    respuesta = request(metodo, ruta, body, headers)
+    status, h, _ = respuesta
+    if (metodo == 'GET' and body is None and status == 502
+            and h.get('content-type', '').split(';')[0].strip().lower() == 'text/html'
+            and time.monotonic() - inicio < 5):
+        if progreso:
+            progreso({'etapa': etapa, 'estado': 'REINTENTO_GET', 'http': status})
+        time.sleep(1)
+        return request(metodo, ruta, body, headers)
+    return respuesta
+
+
 class TransporteTLS:
     def __init__(self, certificado, puerto=8445, tiempo_espera=10, limite_respuesta=262144):
         exigir(isinstance(tiempo_espera, (int, float)) and 0 < tiempo_espera <= 60,

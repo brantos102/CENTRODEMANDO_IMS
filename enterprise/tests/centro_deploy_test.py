@@ -33,6 +33,32 @@ class CentroDeployTest(unittest.TestCase):
   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
   a,_,cols=self.datos(True);cols.append(['ims_op_linea','sku','UPDATE'])
   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
+ def test_consolidado_existente_se_conserva_sin_otorgar_permisos(self):
+  for completo in (False,True):
+   a,tablas,_=self.datos(completo)
+   tablas.extend([['ims_consolidado_inventarios',g] for g in ('SELECT','INSERT','DELETE')])
+   consultas=[]
+   def lectura(sql):
+    consultas.append(sql)
+    self.assertTrue(sql.startswith(('SELECT','SHOW GRANTS')))
+    return a(sql)
+   cm.validar_privilegios(lectura,completo=completo)
+   self.assertTrue(consultas)
+  self.assertNotIn('ims_consolidado_inventarios',cm.CM_TABLES)
+ def test_consolidado_no_permite_update_ddl_ni_oculta_permisos_faltantes(self):
+  for privilegio in ('UPDATE','ALTER','DROP','TRIGGER','INDEX'):
+   a,tablas,_=self.datos(True);tablas.append(['ims_consolidado_inventarios',privilegio])
+   with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
+  a,tablas,_=self.datos(True);tablas.remove(['ims_op_linea','SELECT']);tablas.append(['ims_consolidado_inventarios','SELECT'])
+  with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(a)
+ def test_indicadores_admite_solo_select_en_tabla_concreta(self):
+  a,_,_=self.datos(True)
+  for grant,permitido in [("GRANT SELECT ON `ims_indicadores`.`inventarios_consolidado` TO `ims_cm_operacion`@`127.0.0.1`",True),("GRANT SELECT, INSERT ON `ims_indicadores`.`inventarios_consolidado` TO `ims_cm_operacion`@`127.0.0.1`",False),("GRANT SELECT ON `ims_indicadores`.* TO `ims_cm_operacion`@`127.0.0.1`",False)]:
+   def admin(sql):
+    return a(sql)+[[grant]] if sql.startswith('SHOW GRANTS') else a(sql)
+   if permitido:cm.validar_privilegios(admin,completo=True)
+   else:
+    with self.assertRaises(op.p.PilotoError):cm.validar_privilegios(admin,completo=True)
  def test_entorno_del_centro_solo_se_agrega_a_unidad_propia_y_conserva_limites(self):
   base=Path('/home/enicolalde/bryan/centro_mando_ims_datos');rev='a'*40
   u=up.unidad_release(base/'releases'/rev,base/'piloto',rev,operacion=True,erp=True,centro=True)
@@ -90,7 +116,7 @@ class ActualizacionConteoTest(unittest.TestCase):
  def test_origen_cambiado_o_centro_incompleto_detiene_el_despliegue(self):
   nueva='a'*40
   estado={'revision':cm.BASE_CONTEO,'modo':'operacion_nativa_ensayo','erp_consulta':True,'erp_creacion':True,'centro':True}
-  for revision in ('13da9a3242fe96f4c8ebc23599a279397595425b','b13798757858e1a26d42734603b6c1a9789f0f26','6826908b4d226ff100cf0769e79f7cf7c57ce721','93cae5862ad5d1e1f26951f5c58aad74ffadcaad','dc09cd77a5d4ffa22194beca7b5f8b91af45fa29','5ccfa11ad3ad7bc483780c7cf5cb614f306c304d',cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba','3411d6bed6171598b83a0f7a2e0746a23b2e4a81','ebf871a87b45c4eaac86ba9ba1fa9426508d05be',nueva):
+  for revision in ('c8e7a2e82e1e631ba4f239ac71c2aaa3c8a44371','6e4bbbbb7e78b6f8b33d13618f86b84986ff505f','2277ed06e88d98da92c5ecb5ea5d14ce42e3e8d2','bcff51aabb9283bd3100d2b9b9941e7fca1519fb','8a4b5ca5081d9863e0a824445cde7bc9dfb5aa4b','ed0e25227bd4aa3891b61fca76a9ce505c4d6f3d','13da9a3242fe96f4c8ebc23599a279397595425b','b13798757858e1a26d42734603b6c1a9789f0f26','6826908b4d226ff100cf0769e79f7cf7c57ce721','93cae5862ad5d1e1f26951f5c58aad74ffadcaad','dc09cd77a5d4ffa22194beca7b5f8b91af45fa29','5ccfa11ad3ad7bc483780c7cf5cb614f306c304d',cm.BASE_CONTEO,cm.INTERFAZ_CONTEO,'f6f0a2d163869485baad5c3960970aae9c07ade1','ec7f57795da860e30603d906d4134963a3dbb9ba','3411d6bed6171598b83a0f7a2e0746a23b2e4a81','ebf871a87b45c4eaac86ba9ba1fa9426508d05be',nueva):
    cm.validar_origen_conteo({**estado,'revision':revision},nueva)
   for invalido in (None, {**estado,'revision':'b'*40}, {**estado,'erp_creacion':False}):
    with self.assertRaises(cm.p.PilotoError):cm.validar_origen_conteo(invalido,nueva)

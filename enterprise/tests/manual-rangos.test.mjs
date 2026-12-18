@@ -48,19 +48,24 @@ test('cada aviso trae que significa y que hacer', () => {
   }
 });
 
+const RASGOS = ['solicitar', 'soloConsulta'];
+
 test('la tabla de permisos nombra todos los permisos del servidor y ninguno mas', async () => {
   const {permisos} = await import('../src/centro/dominio.mjs');
-  const delServidor = Object.keys(permisos('ADMIN')).sort();
+  const delServidor = Object.keys(permisos('ADMIN')).filter(k => !RASGOS.includes(k)).sort();
   const tabla = /<table id="tabla-permisos">([\s\S]*?)<\/table>/.exec(MANUAL);
   assert.ok(tabla, 'falta la tabla de permisos');
   assert.deepEqual(atributo(tabla[1], 'permiso').sort(), delServidor);
+  // Los dos rasgos que el servidor calcula del rol se explican en el glosario.
+  const glosario = new Set(atributo(MANUAL, 'glosario'));
+  for (const r of RASGOS) assert.ok(glosario.has(r), 'el glosario no explica ' + r);
 });
 
 test('la tabla de permisos coincide con el reparto que aplica el servidor', async () => {
   // Se recalcula con la declaracion de esta operacion, que es la que el
   // servicio recibe por su EnvironmentFile.
   const previo = process.env.IMS_PERMISOS_ROL;
-  process.env.IMS_PERMISOS_ROL = 'crear=LIDER;exportar=COORDINADOR,LIDER;usuarios=LIDER;analitica=COORDINADOR,LIDER;recordatorios=LIDER;conexionesErp=LIDER';
+  process.env.IMS_PERMISOS_ROL = 'conexionesErp=LIDER';
   try {
     const {permisosDesde} = await import('../src/centro/dominio.mjs');
     const mapa = permisosDesde(process.env.IMS_PERMISOS_ROL);

@@ -10,13 +10,6 @@ export class ErrorAuth extends Error {
    usuario a secas ademas del correo. Solo vale para IDENTIFICAR: para ENVIAR
    correo se sigue exigiendo correoCanonico, porque un usuario no tiene buzon. */
 const USUARIO=/^[a-z0-9][a-z0-9._-]{2,39}$/;
-export function identificadorAcceso(value){
-  if(typeof value!=='string')throw new ErrorAuth('SOLICITUD_INVALIDA','Identificador inválido.',400);
-  const limpio=value.trim().toLowerCase();
-  if(limpio.includes('@'))return correoCanonico(limpio);
-  if(!USUARIO.test(limpio))throw new ErrorAuth('SOLICITUD_INVALIDA','Usuario inválido: de 3 a 40 caracteres, empieza por letra o número y admite punto, guion y guion bajo.',400);
-  return limpio;
-}
 export const esCorreo=v=>typeof v==='string'&&/^\S+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export function correoCanonico(value){
@@ -44,3 +37,13 @@ export function sha256(value){return createHash('sha256').update(value).digest('
 export function tokenOpaco(){return randomBytes(32).toString('base64url');}
 export function tokenValido(value){return typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);}
 export function tokensIguales(a,b){return tokenValido(a)&&tokenValido(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));}
+
+// La clave única de acceso histórica admite también nombres locales sin @.
+// Google y los envíos siguen usando exclusivamente correoCanonico.
+export function identificadorIMS(value,rol='OPERARIO'){
+ if(rol!=='OPERARIO'||typeof value!=='string'||value.includes('@'))return correoCanonico(value);
+ const usuario=value.trim().toLowerCase();
+ if(!/^[a-z0-9][a-z0-9._-]{2,39}$/.test(usuario))
+  throw new ErrorAuth('SOLICITUD_INVALIDA','Usa un correo o un usuario de 3 a 40 caracteres. Empieza con letra o número y usa solo letras sin tilde, números, punto, guion o guion bajo.',400);
+ return usuario;
+}

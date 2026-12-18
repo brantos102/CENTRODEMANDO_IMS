@@ -76,6 +76,8 @@ def aplicar_sedes_ddl(ddl, lista=None):
     literal = ','.join("'" + x + "'" for x in lista)
     return re.sub(r"sede IN \('UIO','GYE'\)", 'sede IN (' + literal + ')', ddl)
 
+# Extensión SQL existente del consolidado. Se tolera, pero no se crea ni se otorga.
+PRIVILEGIOS_CONSOLIDADO_EXISTENTE={('ims_consolidado_inventarios',g) for g in ('SELECT','INSERT','DELETE')}
 
 def validar_privilegios(admin=p.admin_mysql,completo=False):
     grantee="CONCAT(CHAR(39),'ims_cm_operacion',CHAR(39),'@',CHAR(39),'127.0.0.1',CHAR(39))"
@@ -84,6 +86,7 @@ def validar_privilegios(admin=p.admin_mysql,completo=False):
     ampliado={**original,**CM_BASE_OVERRIDES,**CM_TABLES}
     maximo={(t,g) for t,gs in ampliado.items() for g in gs.split(', ')}
     actual=set(map(tuple,admin(f"SELECT TABLE_NAME,PRIVILEGE_TYPE FROM information_schema.TABLE_PRIVILEGES WHERE GRANTEE={grantee} AND TABLE_SCHEMA='{op.DB}';")))
+    actual-=PRIVILEGIOS_CONSOLIDADO_EXISTENTE
     p.exigir(minimo<=actual<=maximo and (not completo or actual==maximo),'El perfil SQL contiene otros privilegios; no se modifica.')
     cols=set(map(tuple,admin(f"SELECT TABLE_NAME,COLUMN_NAME,PRIVILEGE_TYPE FROM information_schema.COLUMN_PRIVILEGES WHERE GRANTEE={grantee} AND TABLE_SCHEMA='{op.DB}';")))
     mincols={(t,c,'UPDATE') for t,cs in op.COLUMNS.items() for c in cs};maxcols=mincols|{(t,c,'UPDATE') for t,cs in CM_COLUMNS.items() for c in cs}
@@ -91,7 +94,7 @@ def validar_privilegios(admin=p.admin_mysql,completo=False):
     globales=admin(f"SELECT PRIVILEGE_TYPE FROM information_schema.USER_PRIVILEGES WHERE GRANTEE={grantee};")
     esquemas=admin(f"SELECT TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE={grantee};")
     todos=admin(f'SHOW GRANTS FOR {op.ACCOUNT};')
-    p.exigir(globales==[['USAGE']] and not esquemas and all(('`'+op.DB+'`.') in r[0] or r[0].startswith('GRANT USAGE ON *.*') for r in todos),'Privilegios fuera de la base propia.')
+    p.exigir(globales==[['USAGE']] and not esquemas and all(('`'+op.DB+'`.') in r[0] or r[0].startswith('GRANT USAGE ON *.*') or re.fullmatch(r"GRANT SELECT ON `ims_indicadores`\.`inventarios_consolidado` TO [`']ims_cm_operacion[`']@[`']127\.0\.0\.1[`']",r[0]) for r in todos),'Privilegios fuera de la base propia.')
 
 def estados_restriccion(clausula):
     # CHECK_CLAUSE puede escapar las dos comillas de cada literal y añadir
@@ -277,6 +280,75 @@ INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
 ORIGENES_CONTEO = (
+    'e11a53341a47288f47574df31ed10d2714b7d6d1',
+    '8eef610b1a23410552b6d1cd27b38b4cc7bca053',
+    '1929a143eb51c4deedc6c3fe61c32396d92f8bc7',
+    "f226cbbfabbbf9e776068beab7f047017c788f02",
+    "7d75cd370f1597dbc04b8814c8c37b09444b16cf",
+    "c639a3c331c7578975c78008f088d8231d848c1b",
+    "6b1502451caf12cfb0b070973c63a62a6d3d9890",
+    "b09b1c16b094c60a1a938d6329cf55fd413018d5",
+    "40502a25ff674b42cc4abf0dca0627e050b9e84b",
+    "8a775df3f6d9d75a5efe3fa03c911b10c38c7e95",
+    "d62c8f50259436a91db045c73d0039f01d97286e",
+    "355d489160befb0f14e1398c8f1ad9c5bd41e4e2",
+    "1b3dd86c86f5e0a47b61e65eb2cf243801c88d2f",
+    "d22305da69fd5ee7f0e4df08eca7774887a5bd76",
+    "70f81df0e9f25c2bdc8363ad1c3cc12b351332f6",
+    "20d36c9536d115dc54077e116898046107f017ca",
+    '8677fb0bd70b68fd5405e5373a290a6806599a6b',
+    '0ec3acfb95257b1b60d285cdd0511c143f95cb1d',
+    '922c801920f421569b1eff5dd8f0af0785537569',
+    '5cf20ec74df2b9689a90c270b865262c78275439',
+    '1517703369970b33993d0d7c7a9c5aef8e2939cb',
+    'f39bc54d57d23b0ec1d6c7270f59ff3d04d88649',
+    '7433bf62403d2bf90cd0b4edee8d768dc9cc76f5',
+    '34bb1c624be6cfdb06881547f5bf7aee8bf7e670',
+    'e1e71493317b361e6fb297a41afc1d87f15ee6bf',
+    'd2d025fb22bf411c082aa7b2b2f78948382a5bed',
+    '31c4a3b9823d617a8172fbf35bfc179ea68cfc72',
+    'ddf8b8e7b029031a4f6c819fc7e013a8673bd703',
+    '0ea4ae0e91126b0b1ce9bffd2b378c20e89c8b3f',
+    'f361ba234c8a439879dcbac9373e7fc5b99d4c44',
+    'd0b3dfb72db6bec172a8b8b8aa14dc9db1bd3447',
+    '320c43763564d6933ad5417bbbc21c61367747ca',
+    '4660f4bececd0d9f9a4776e54f7733d3cb9c8847',
+    'c8e7a2e82e1e631ba4f239ac71c2aaa3c8a44371',
+    '4940be51cf3c96ca1c6c9f956a9aaa5b766edec3',
+    'fcb6aba37e5180f7596c8a1ed3290e00bac66745',
+    '89130cbfeb73f8ff4caad40c4ef48f2a8e203ed4',
+    '1dbbf8f6c116d5d58e257c9a4d4c217aba6b33b1',
+    '773656b653b12547323dd76b9d7e48cdf8134eb5',
+    '20750c79be89af66b5826ec0d7cb4b9a3aa3fbc3',
+    '92838d6d84bababab5938d4f0734d4f14bb7c497',
+    '17389e1fc2e5637c42a75ce75fc8dfe451a2a53f',
+    '2ab14a1dd2d318b5ce25955ede26ec5242f3d07f',
+    '372ff65cd8f3bbc981b08c77c5c7f214eb74410d',
+    '62cf074b8a2d477a78d4f400707d0e14566423da',
+    '10b8c52c064ed12ce5ba96eae93a0ba59ba3d1c6',
+    '48c356a5a7d03f140a2566afc1abe933ae486afe',
+    '615e3cf11d7b6bf18a92bae4500e6a726a40c193',
+    '92439a88fc6799e81df391fb90f5f6a1cef17116',
+    'bde88ef2f2a9d7984a460e7882f24ae7eeaef234',
+    'ce65c58763516083a24def71021250c721483232',
+    '0aab863fd0a003c3efd406b1fdc35cf367ce3f43',
+    '7b36f07420f9487db852e3992014e409393bdbe5',
+    '4748083fc2264d5aa8fd907bb45494d51e938108',
+    'ddddb3b3cfddf0b8cfb8b9edf5ad9e32cae8ab98',
+    'e5fb69e9e694d32e077e8a3dffad96ce1af03b7d',
+    'fb62efed820b2552b2bd8265f33d8ca06cd7bffc',
+    'bb9f4c65e32692046b7b640053ea06d02673e14f',
+    'd5f65bd2381ddca3ff4b46faa44f3bdde94c05eb',
+    '695bc3b93263cb6404df948d1e4d43ea6382bb77',
+    '6e4bbbbb7e78b6f8b33d13618f86b84986ff505f',
+    '2277ed06e88d98da92c5ecb5ea5d14ce42e3e8d2',
+    'bcff51aabb9283bd3100d2b9b9941e7fca1519fb',
+    '8a4b5ca5081d9863e0a824445cde7bc9dfb5aa4b',
+    'ed0e25227bd4aa3891b61fca76a9ce505c4d6f3d',
+    '4da3d7b3a1bd66cd6c3c843add4b179890cfad47',
+    '24553251e3d914163b39d4e8f09ef2daf751e461',
+    '33f0017726b1805cdae8b9373adea1e3a336260a',
+    '98ddad80e0d543d5497cab38e4fd6a7edb409dcf',
     '5d2cb96147fff22a58a97bd5170c417de52f4129',
     '9c6caeb6889e171a56e005177641c01d861054aa',
     'b125b3c213bffb496913d086745a6a46009105cb',

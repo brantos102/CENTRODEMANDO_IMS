@@ -36,7 +36,12 @@ def validar_entorno(repo, datos, revision, validar=validar_node, creacion=False,
         p.exigir(len(lineas) == (3 if creacion else 2) and lineas[0] == 'IMS_ERP_HABILITADO=1' and lineas[1] == 'IMS_ERP_CREDENCIALES=BASE' and (not creacion or lineas[2] == 'IMS_ERP_CREACION=1'), 'Entorno ERP incompatible.')
         return {'ok': True, 'solo_previsualizacion': True, 'credenciales': 'BASE', 'conexiones_en_entorno': 0}
     p.exigir(len(lineas) == (3 if creacion else 2) and lineas[0] == 'IMS_ERP_HABILITADO=1' and lineas[1].startswith('IMS_ERP_REGISTRO_BASE64=') and (not creacion or lineas[2] == 'IMS_ERP_CREACION=1'), 'Entorno ERP incompatible.')
-    return validar(repo, dict(line.split('=',1) for line in lineas), True)
+    env = dict(line.split('=',1) for line in lineas)
+    meta = validar(repo, env, True)
+    if validar is validar_node:
+        base = json.loads(base64.b64decode(env['IMS_ERP_REGISTRO_BASE64']))['conexiones']
+        meta['catalogo_base'] = [{k:c[k] for k in ('referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente')} for c in base]
+    return meta
 
 
 def escribir_perfil(datos, revision, body):

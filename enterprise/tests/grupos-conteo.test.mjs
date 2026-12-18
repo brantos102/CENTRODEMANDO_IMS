@@ -51,3 +51,21 @@ test('el conteo a ciegas no filtra el motivo ni la justificacion del ajuste',()=
  const g=agruparConteo([fila('a','1',{motivo:'DESFACE REPORTADO',justificacion:'RESUELTO GESTION ADM'})])[0].vista;
  for(const k of ['motivo','justificacion'])assert.ok(!Object.hasOwn(g,k),k+' delata que hubo una diferencia contra el stock');
 });
+
+test('el lector prioriza serie exacta aun en otra posición y respeta cliente y permiso',async()=>{
+ const {resolverLectura}=await import('../src/mysql/consultas.mjs');
+ const grupos=agruparConteo([fila('a','1',{sku:'SN88'}),fila('b','1',{serie:'SN88',posicion:'B'}),fila('c','1',{serie:'SN88',cliente_id:'otro'}),fila('d','1',{serie:'SN88',puede_contar:0})]);
+ const q={lectura:'sn88',buscar:'SN88',posicion:'BM-D-72-3',cliente:'cliente'};
+ assert.deepEqual(resolverLectura(grupos,q).map(x=>x.id),['b']);
+ assert.deepEqual(resolverLectura(grupos,{...q,lectura:'ean'}).map(x=>x.id),['a']);
+ assert.deepEqual(resolverLectura(grupos,{...q,lectura:'ean',posicion:'B'}),[]);
+ assert.deepEqual(resolverLectura(grupos,{lineaConteo:'d'}),[]);
+});
+test('captura desde la segunda fila conserva grupo, versión de origen y conteo ciego',async()=>{
+ const {resolverLectura}=await import('../src/mysql/consultas.mjs');
+ const grupos=agruparConteo([fila('a','501',{version:'4'}),fila('b','402',{version:'2'})]);
+ const [r]=resolverLectura(grupos,{lineaConteo:'b'});
+ assert.equal(r.id,'a');assert.equal(r.version,'6');assert.equal(r.versionOrigen,'2');
+ assert.equal(r.firmaGrupo,grupos[0].vista.firmaGrupo);
+ assert.equal(r.filasOrigen,2);assert.ok(!Object.hasOwn(r,'depot'));
+});

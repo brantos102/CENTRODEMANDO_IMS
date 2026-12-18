@@ -86,9 +86,15 @@ test('cada $(\'id\') de la interfaz tiene su elemento', async () => {
     for (const m of t.matchAll(/setAttribute\('id',\s*'([A-Za-z][A-Za-z0-9_-]*)'\)/g)) ids.add(m[1]);
   }
   const huerfanos = [];
-  for (const [f, t] of fuentes)
+  for (const [f, t] of fuentes) {
+    /* Un modulo puede declarar su propio $ con prefijo, por ejemplo
+       const $=id=>document.getElementById('alta-'+id). Sin tenerlo en cuenta,
+       cada $('form') se leeria como un elemento inexistente. */
+    const prefijo = /const \$\s*=\s*id\s*=>\s*document\.getElementById\('([A-Za-z0-9_-]+)'\s*\+\s*id\)/.exec(t);
+    const pre = prefijo ? prefijo[1] : '';
     for (const m of t.matchAll(/\$\('([A-Za-z][A-Za-z0-9_-]*)'\)/g))
-      if (!ids.has(m[1])) huerfanos.push(f + ' -> ' + m[1]);
+      if (!ids.has(m[1]) && !ids.has(pre + m[1])) huerfanos.push(f + ' -> ' + m[1]);
+  }
   assert.deepEqual(huerfanos, [], 'estos modulos buscan elementos que ninguna pagina publica');
 });
 

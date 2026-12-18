@@ -72,31 +72,67 @@ def node(repo, modo, solicitud):
     return data
 
 
-def triggers(repo, admin=p.admin_mysql, series=False):
+def triggers(repo, admin=p.admin_mysql, series=False, centro=False):
     sql = (repo / 'enterprise/sql/008_proteccion_nativa.sql').read_text()
     if series:
         sql += (repo / 'enterprise/sql/010_proteccion_series.sql').read_text()
     definitions = re.findall(r'CREATE TRIGGER (ims_nat_[a-z_]+) (.*?)END\$\$', sql, re.S)
     p.exigir(len(definitions) == (13 if series else 11), 'Protecciones SQL incompletas.')
+    nuevas = {}
+    if centro:
+        nuevas = dict(re.findall(r'CREATE TRIGGER (ims_nat_[a-z_]+) (.*?)END\$\$', (repo / 'enterprise/sql/ampliar_stock.sql').read_text(), re.S))
+        p.exigir(set(nuevas) == {'ims_nat_guard_linea_insert', 'ims_nat_guard_detalle_insert'}, 'Protecciones de ampliación incompletas.')
     for nombre, resto in definitions:
         resto = resto + 'END'
         m = re.fullmatch(r'(BEFORE) (INSERT|UPDATE|DELETE) ON ([a-z_]+) FOR EACH ROW\s+(BEGIN.*END)', resto, re.S)
         p.exigir(m is not None, 'Trigger incompatible.')
         rows = admin(f"SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{DB}' AND TRIGGER_NAME='{nombre}';")
         esperado = [m[1], m[2], m[3]]
+        if nombre in nuevas:
+            original = m[4]
+            prefijo = resto[:m.start(4)]
+            nuevo = nuevas[nombre] + 'END'
+            p.exigir(nuevo.startswith(prefijo), 'Definición de ampliación incompatible.')
+            cuerpo = nuevo[len(prefijo):]
+            temporal = nombre + '_temporal'
+            def comprobar(filas, cuerpos):
+                p.exigir(len(filas)==1 and filas[0][:3]==esperado and bytes.fromhex(filas[0][3]).decode() in cuerpos, 'Protección SQL desconocida. Se conserva sin cambios.')
+            def consultar(clave):
+                return admin(f"SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{DB}' AND TRIGGER_NAME='{clave}';")
+            def instalar(clave, codigo):
+                admin(f'USE `{DB}`; SET SESSION lock_wait_timeout=10;\nDELIMITER $$\nCREATE TRIGGER {clave} {prefijo}{codigo}$$\nDELIMITER ;')
+                comprobar(consultar(clave), [codigo])
+            def retirar(clave):
+                admin(f'USE `{DB}`; SET SESSION lock_wait_timeout=10; DROP TRIGGER {clave};')
+            guardia = consultar(temporal)
+            if guardia:
+                comprobar(guardia, [original])
+            if rows:
+                comprobar(rows, [original, cuerpo])
+                if bytes.fromhex(rows[0][3]).decode() == original:
+                    if not guardia:
+                        instalar(temporal, original)
+                        guardia = True
+                    retirar(nombre)
+                    rows = []
+            if not rows:
+                instalar(nombre, cuerpo)
+            if guardia:
+                retirar(temporal)
+            continue
         temporal = 'ims_nat_guard_linea_actualizacion'
         guardia = []
-        hash_anterior = 'f40959c52da658878be5b96247c3df47e95b48406ece6e7cef5bcf56361cd872'
+        hashes_anteriores = ('f6fbbd847c81b0a4293be40a1c1ca0a2c1a81330027f2b4f835e64a63b2d0b27', 'f40959c52da658878be5b96247c3df47e95b48406ece6e7cef5bcf56361cd872')
         if nombre == 'ims_nat_guard_linea_update':
             guardia = admin(f"SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='{DB}' AND TRIGGER_NAME='{temporal}';")
             if guardia:
                 p.exigir(len(guardia) == 1 and guardia[0][:3] == esperado and
-                         hashlib.sha256(bytes.fromhex(guardia[0][3])).hexdigest() == hash_anterior,
+                         hashlib.sha256(bytes.fromhex(guardia[0][3])).hexdigest() in hashes_anteriores,
                          'La protección temporal no coincide con la actualización autorizada.')
         if rows:
             if nombre == 'ims_nat_guard_linea_update' and len(rows) == 1 and rows[0][:3] == esperado:
                 anterior = bytes.fromhex(rows[0][3]).decode()
-                if hashlib.sha256(anterior.encode()).hexdigest() == hash_anterior:
+                if hashlib.sha256(anterior.encode()).hexdigest() in hashes_anteriores:
                     if not guardia:
                         admin(f'USE `{DB}`;\nDELIMITER $$\nCREATE TRIGGER {temporal} BEFORE UPDATE ON ims_op_linea FOR EACH ROW {anterior}$$\nDELIMITER ;')
                         guardia = True

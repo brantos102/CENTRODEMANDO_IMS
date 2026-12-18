@@ -42,9 +42,11 @@ export function raicesGoogle(valor, porOmision) {
   return Object.freeze(mapa);
 }
 
-/** Sedes autorizadas a copiar la plantilla. Sin declarar, solo UIO, que es la
-    unica que Ecuador tiene verificada. */
-export function sedesPlantilla(valor, porOmision = ['UIO']) {
+/** Sedes autorizadas a copiar la plantilla. Sin declarar, las de Ecuador que
+    esta instalacion tenga: en Ecuador son las dos y en otra operacion ninguna,
+    porque su plantilla todavia no esta verificada. */
+export const SEDES_ECUADOR = Object.freeze(['UIO', 'GYE']);
+export function sedesPlantilla(valor, porOmision = SEDES_ECUADOR.filter(s => SEDES.includes(s))) {
   const crudo = String(valor ?? '').trim();
   if (!crudo) return Object.freeze([...porOmision]);
   const lista = crudo.split(',').map(x => x.trim()).filter(Boolean);

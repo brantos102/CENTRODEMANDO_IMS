@@ -7,13 +7,36 @@ import {SEDES} from '../dominio/sedes.mjs';
 
 const tipos=['EAN','WTW'];
 export const CIUDADES_SEDE=ciudadesSede(process.env.IMS_CIUDAD_SEDE);
+/* Sedes cuyo maestro de ubicaciones llega en el Excel de 25 columnas. Por
+   omision GYE, que es la bodega de Ecuador con ese formato; una instalacion
+   distinta declara las suyas con IMS_SEDES_EXCEL, y solo valen las que ya
+   esten en IMS_SEDES. */
+export const SEDES_EXCEL=Object.freeze(String(process.env.IMS_SEDES_EXCEL??'GYE').split(',').map(x=>x.trim().toUpperCase()).filter(x=>SEDES.includes(x)));
 function origen(f){
  if(!f.origen)return {};
  const o=f.origen;exigir(['DEPOT_EAN_V1','DEPOT_POS_V1'].includes(o.formato)&&Number.isInteger(o.fila)&&o.fila>=2&&o.datos&&typeof o.datos==='object'&&!Array.isArray(o.datos)&&Object.keys(o.datos).length<=30&&Object.entries(o.datos).every(([k,v])=>/^[A-Z_]+$/.test(k)&&typeof v==='string'&&v.length<=2000));return {origen:{formato:o.formato,fila:o.fila,datos:{...o.datos}}};
 }
-function archivoCatalogo(s){
+export async function convertirPosicionesGye(bytes){
+ const {spawn}=await import('node:child_process'),{fileURLToPath}=await import('node:url');
+ return new Promise((resolve,reject)=>{
+  const p=spawn('/usr/bin/python3',['-I','-B',fileURLToPath(new URL('../../tools/posiciones_gye.py',import.meta.url))],{stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin'},timeout:20000});
+  let tam=0;const trozos=[];
+  p.stdout.on('data',b=>{tam+=b.length;if(tam>16*1024*1024)p.kill();else trozos.push(b);});
+  p.on('error',reject);p.on('close',code=>code===0&&tam<=16*1024*1024?resolve(Buffer.concat(trozos)):reject(Error('XLSX inválido')));
+  p.stdin.on('error',()=>{});p.stdin.end(bytes);
+ });
+}
+async function archivoCatalogo(s){
  const a=s.archivo;exigir(tipos.includes(s.tipo)&&a&&typeof a.base64==='string'&&a.base64.length<=22369624&&/^[A-Za-z0-9+/]+={0,2}$/.test(a.base64),'SOLICITUD_INVALIDA','Archivo CSV no válido o mayor que 16 MB.');
- const bytes=Buffer.from(a.base64,'base64');exigir(bytes.length>0&&bytes.length<=16*1024*1024&&bytes.toString('base64')===a.base64);
+ let bytes=Buffer.from(a.base64,'base64');exigir(bytes.length>0&&bytes.length<=16*1024*1024&&bytes.toString('base64')===a.base64);
+ if(/\.xlsx$/i.test(s.nombre)){
+  // El Excel de posiciones es el formato de una bodega concreta. Las sedes que
+  // lo usan se declaran con IMS_SEDES_EXCEL y tienen que estar en IMS_SEDES:
+  // una instalacion que no las declara rechaza el Excel en vez de intentar
+  // interpretarlo con un formato ajeno.
+  exigir(SEDES_EXCEL.includes(s.sede)&&s.tipo==='WTW','SOLICITUD_INVALIDA',SEDES_EXCEL.length?'Selecciona '+SEDES_EXCEL.join(' o ')+' y Maestro de ubicaciones para este Excel.':'Esta instalación no admite catálogos de posiciones en Excel. Sube el CSV.');
+  try{bytes=await convertirPosicionesGye(bytes);}catch{exigir(false,'SOLICITUD_INVALIDA','Revisa el Excel de posiciones. Se espera una hoja con las 25 columnas de posiciones y sin fórmulas.');}
+ }
  let p,codificacion;try{const d=decodificarCatalogo(bytes);codificacion=d.codificacion;p=analizarCatalogo(d.texto,s.tipo,{ciudades:CIUDADES_SEDE});}catch(e){exigir(false,'SOLICITUD_INVALIDA',e.message);}
  exigir(p.filas.length<=50000,'SOLICITUD_INVALIDA','El archivo supera 50.000 registros.');
  const filas=p.filas.filter(f=>!f.sede||f.sede===s.sede);exigir(filas.length,'SOLICITUD_INVALIDA','El archivo no contiene registros para la sede seleccionada.');
@@ -30,7 +53,7 @@ async function clientesCatalogo(c,filas,s,cuentasERP){
  }return [...grupos.values()];
 }
 export async function previsualizarCatalogo(pool,p,s,{cuentasERP=[]}={}){
- return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes(s.sede),'SIN_PERMISO','La carga de catálogos corresponde al administrador de la sede.');const a=archivoCatalogo(s),filas=validarFilasCatalogo(s.tipo,a.filas),clientes=s.tipo==='EAN'?await clientesCatalogo(c,filas,s,cuentasERP):[];return {formato:a.formato,codificacion:a.codificacion,sha256:a.sha256,bytes:a.bytes.length,filasArchivo:a.total,filasSede:filas.length,otrasSedes:a.total-filas.length,sedes:a.sedes,clientes,pendientes:filas.filter(f=>s.tipo==='EAN'&&!f.clienteId).length,asociacionesWTW:s.tipo==='WTW'?filas.length:0,posicionesWTW:s.tipo==='WTW'?new Set(filas.map(f=>JSON.stringify([f.almacen||'',f.bodega||'',f.posicion]))).size:0,geometria:filas.filter(f=>f.x!==undefined).length,existenciasModificadas:false};});
+ return transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.sedes.includes(s.sede),'SIN_PERMISO','La carga de catálogos corresponde al administrador de la sede.');const a=await archivoCatalogo(s),filas=validarFilasCatalogo(s.tipo,a.filas),clientes=s.tipo==='EAN'?await clientesCatalogo(c,filas,s,cuentasERP):[];return {formato:a.formato,codificacion:a.codificacion,sha256:a.sha256,bytes:a.bytes.length,filasArchivo:a.total,filasSede:filas.length,otrasSedes:a.total-filas.length,sedes:a.sedes,clientes,pendientes:filas.filter(f=>s.tipo==='EAN'&&!f.clienteId).length,asociacionesWTW:s.tipo==='WTW'?filas.length:0,posicionesWTW:s.tipo==='WTW'?new Set(filas.map(f=>JSON.stringify([f.almacen||'',f.bodega||'',f.posicion]))).size:0,geometria:filas.filter(f=>f.x!==undefined).length,existenciasModificadas:false};});
 }
 export function validarFilasCatalogo(tipo,filas){
  exigir(tipos.includes(tipo)&&Array.isArray(filas)&&filas.length>0&&filas.length<=50000,'SOLICITUD_INVALIDA','El catálogo requiere entre 1 y 50.000 filas.');
@@ -54,7 +77,7 @@ async function inventarioAutorizado(c,p,pf,id){
 export async function importarCatalogo(pool,p,s,{cuentasERP=[]}={}){
  uuid(s.operacionId);return transaccionOperativa(pool,p,async c=>{
   const pf=await perfilCentro(c,p,true);exigir(pf.rol==='ADMIN'&&pf.sedes.includes(s.sede),'SIN_PERMISO','La carga de catálogos corresponde al administrador de la sede.');
-  const archivo=s.archivo?archivoCatalogo(s):null,filas=validarFilasCatalogo(s.tipo,archivo?archivo.filas:s.filas),nombre=texto(s.nombre,255,true),firma=hash({tipo:s.tipo,sede:s.sede,nombre,filas,...(archivo?{archivoSha256:archivo.sha256,asociaciones:s.asociaciones??{}}:{})});
+  const archivo=s.archivo?await archivoCatalogo(s):null,filas=validarFilasCatalogo(s.tipo,archivo?archivo.filas:s.filas),nombre=texto(s.nombre,255,true).replace(/\.xlsx$/i,'.csv'),firma=hash({tipo:s.tipo,sede:s.sede,nombre,filas,...(archivo?{archivoSha256:archivo.sha256,asociaciones:s.asociaciones??{}}:{})});
   exigir(filas.every(f=>!f.sede||f.sede===s.sede),'SOLICITUD_INVALIDA','El catálogo contiene filas de otra sede.');
   const [[prev]]=await c.execute('SELECT hash,resultado FROM ims_cm_auditoria WHERE actor_id=? AND operacion_id=?',[p.actorId,s.operacionId]);if(prev){exigir(prev.hash===firma,'OPERACION_REUTILIZADA','La operación corresponde a otro catálogo.');return {...JSON.parse(prev.resultado),repetida:true};}
   await c.execute('INSERT INTO ims_cm_catalogo_actual(sede,tipo) VALUES (?,?) ON DUPLICATE KEY UPDATE sede=VALUES(sede)',[s.sede,s.tipo]);

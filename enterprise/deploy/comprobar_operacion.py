@@ -4,10 +4,22 @@ import re
 import sys
 import time
 import uuid
-from publicar_piloto_https import exigir, PublicacionError
+from publicar_piloto_https import exigir, PublicacionError, consulta_diagnostico
 
 
-def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacion=False,centro=False,progreso=None):
+def lector_interactivo(lector):
+    """Usa la identidad preparada y una clave temporal en memoria."""
+    import getpass
+    import warnings
+    exigir(sys.stdin.isatty(), 'El acceso interactivo requiere una terminal SSH.')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        clave = getpass.getpass('Contraseña vigente de IMS para ' + lector['correo'] + ' (oculta): ')
+    exigir(bool(clave), 'No se introdujo la contraseña de IMS.')
+    return {**lector, 'contrasena': clave}
+
+
+def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacion=False,centro=False,progreso=None,erp_base=None):
     # Las sedes de esta instalacion, no las de Ecuador: el ambito del
     # administrador y el catalogo ERP se comprueban contra la lista declarada.
     from preparar_centro import sedes_declaradas
@@ -17,7 +29,7 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         # Etiquetas fijas: nunca registra cookies, claves, IDs ni respuestas.
         etapa = {'/api/sesion': 'LOGIN' if method == 'POST' else 'SESION_CERRADA',
                  '/api/sesion/cerrar': 'LOGOUT', '/api/operacion': 'OPERACION',
-                 '/api/erp/conexiones': 'ERP', '/api/resumen': 'RESUMEN',
+                 '/api/erp/administracion': 'ERP_ALTAS', '/api/erp/conexiones': 'ERP', '/api/resumen': 'RESUMEN',
                  '/api/centro/contexto': 'CENTRO_CONTEXTO', '/api/centro/dashboard': 'CENTRO_DASHBOARD',
                  '/api/centro/eventos': 'CENTRO_EVENTOS', '/api/centro/usuarios': 'CENTRO_USUARIOS',
                  '/api/centro/analitica': 'CENTRO_ANALITICA', '/api/conteos': 'HISTORICO_PROTEGIDO'}.get(
@@ -27,13 +39,21 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         inicio = time.monotonic()
         headers = {'Cookie': cookie, 'X-IMS-CSRF': csrf} if auth else {}
         try:
-            status, h, raw = request(method, path, body, headers)
+            status, h, raw = consulta_diagnostico(request, method, path, body, headers,
+                                                   etapa + ('_AUTENTICADA' if auth else '_ANONIMA'), progreso)
         except TimeoutError:
             raise PublicacionError('Tiempo de espera agotado en ' + etapa + '.') from None
         try:
             datos = json.loads(raw)
         except (ValueError, UnicodeError):
-            raise PublicacionError('Respuesta incompatible en ' + etapa + '.') from None
+            tipo = str(h.get('content-type', '')).split(';')[0].strip().lower()
+            if tipo not in ('text/html', 'application/json', 'text/plain'):
+                tipo = 'otro'
+            ms = round((time.monotonic() - inicio) * 1000)
+            if progreso:
+                progreso({'etapa': etapa, 'estado': 'JSON_INVALIDO', 'http': status,
+                          'milisegundos': ms, 'bytes': len(raw), 'tipo': tipo})
+            raise PublicacionError(f'Respuesta incompatible en {etapa} (HTTP {status}, {tipo}, {len(raw)} bytes, {ms} ms).') from None
         if progreso:
             progreso({'etapa': etapa, 'estado': 'RESPUESTA', 'http': status,
                       'milisegundos': round((time.monotonic() - inicio) * 1000)})
@@ -43,6 +63,7 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
     exigir(status == 401, 'La operación anónima no está bloqueada.')
     try:
         status, h, s = consultar('POST', '/api/sesion', {'correo': usuario['correo'], 'contrasena': usuario['contrasena']}, False)
+        exigir(status != 401, 'IMS rechazó el acceso de diagnóstico. Comprueba la cuenta activa y su contraseña de IMS.')
         exigir(status == 200 and s.get('operacionNativa') is True and s.get('soloLectura') is False
                and s.get('usuario', {}).get('actorId') == usuario['actorId'], 'La sesión no corresponde al perfil nativo preparado.')
         ck = h.get('set-cookie', '')
@@ -57,9 +78,22 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
         if erp_conexiones is not None:
             exigir(s.get('erpDisponible') is True,'ERP no está habilitado en la sesión.')
             status, _, erp=consultar('GET','/api/erp/conexiones')
-            exigir(status == 200 and erp.get('soloPrevisualizacion') is True and set(erp.get('sedes',[])) == set(sedes_declaradas())
-                   and len(erp.get('conexiones',[])) == erp_conexiones
-                   and all(set(c) == {'referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente'} for c in erp['conexiones']), 'El catálogo ERP no coincide o expone campos privados.')
+            sedes = set(sedes_declaradas())
+            exigir(status == 200 and erp.get('soloPrevisualizacion') is True and set(erp.get('sedes',[])) == sedes, 'Sedes o modo ERP incompatibles.')
+            cuentas = erp.get('conexiones')
+            exigir(isinstance(cuentas,list) and set(erp)=={'sedes','soloPrevisualizacion','conexiones'}
+                   and all(isinstance(c,dict) and set(c)=={'referencia','sede','etiqueta','clienteId','clienteNombre','codigosCliente'}
+                           and c['sede'] in sedes and isinstance(c['referencia'],str) for c in cuentas),
+                   'Campos privados o estructura ERP incompatible.')
+            exigir(len({c['referencia'] for c in cuentas})==len(cuentas)<=64, 'Referencias ERP repetidas o límite excedido.')
+            if erp_base is not None:
+                exigir(len(erp_base)==erp_conexiones and all(c in cuentas for c in erp_base), 'Falta o cambió una conexión ERP base.')
+            if len(cuentas)!=erp_conexiones:
+                exigir(centro and erp_base is not None and len(cuentas)>erp_conexiones, 'Cantidad de conexiones ERP incompatible.')
+                status, _, altas = consultar('GET','/api/erp/administracion')
+                exigir(status==200 and set(altas)=={'sedes','conexiones'} and set(altas['sedes'])==sedes
+                       and altas['conexiones']==cuentas, 'El registro administrativo ERP difiere del catálogo activo.')
+                erp_conexiones=len(cuentas)
         if erp_creacion:
             exigir(s.get('erpCreacionDisponible') is True,'La creación ERP no está habilitada en la sesión.')
         if centro:

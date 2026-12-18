@@ -73,11 +73,12 @@ avance de versión: es el mismo objeto, con los mismos consumidores. El
 procedimiento lleva la suya y comprueba la de la tabla antes de reemplazarla, de
 modo que no pisa una tabla que no sea suya.
 
-Argentina corre el corte a las 18:30 de `America/Argentina/Buenos_Aires`. No se
-aplica `bb9f4c6` de Ecuador, que tolera permisos sobre
-`centromando_ims_ensayo.ims_consolidado_inventarios`: esa tabla heredada no
-existe aquí, y ampliar el perfil SQL por un objeto inexistente solo relajaría la
-comprobación de privilegios.
+Argentina corre el corte a las 18:30 de `America/Argentina/Buenos_Aires`. Con la
+convergencia entró `bb9f4c6` de Ecuador, que resta del perfil SQL los permisos
+sobre `centromando_ims_ensayo.ims_consolidado_inventarios` antes de compararlo.
+En Argentina esa tabla heredada no existe, así que la resta no quita nada y la
+comprobación de privilegios sigue siendo la misma; se conserva para que el
+código no divirja de Ecuador.
 
 ## Indicadores para quien solo lee
 

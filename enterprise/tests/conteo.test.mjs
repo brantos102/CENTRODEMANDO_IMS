@@ -39,3 +39,12 @@ test('sin principal interno no se adquiere conexion ni se ejecuta SQL',async()=>
   await assert.rejects(guardarConteo({pool:{getConnection(){throw Error('No debe llamarse');}},solicitud:request()}),
     e=>e.codigo==='NO_AUTENTICADO');
 });
+
+test('serie escaneada conserva ceros, exige una unidad y forma parte de la idempotencia',()=>{
+ const actor=randomUUID(),r=request({cantidad:'1',serieEscaneada:' 00ab12 '});
+ const a=normalizarSolicitud(actor,r);assert.equal(a.payload.serieEscaneada,'00AB12');assert.equal(a.hash,normalizarSolicitud(actor,{...r,serieEscaneada:'00AB12'}).hash);
+ assert.notEqual(a.hash,normalizarSolicitud(actor,{...r,serieEscaneada:'00AB13'}).hash);
+ for(const cantidad of ['0','2','0.5'])assert.throws(()=>normalizarSolicitud(actor,{...r,cantidad}),e=>e.codigo==='SOLICITUD_INVALIDA');
+ for(const serieEscaneada of ['',null,'0','N/A','x'.repeat(256)])assert.throws(()=>normalizarSolicitud(actor,{...r,serieEscaneada}),e=>e.codigo==='SOLICITUD_INVALIDA');
+ const sin=request();assert.ok(!Object.hasOwn(normalizarSolicitud(actor,sin).payload,'serieEscaneada'));
+});

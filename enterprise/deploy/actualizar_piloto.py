@@ -278,8 +278,14 @@ def main():
             validar_origen_conteo(estado, args.revision)
         exigir(actual['contenido'] == esperado and actual['sha256'] == sha(esperado), 'La unidad propia cambió; no se sobrescribe.')
         transporte = https.TransporteTLS(https.CERTIFICADO,
-                                        **({'tiempo_espera': 30, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
+                                        **({'tiempo_espera': 45, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
         esperar(transporte, previa)
+        if args.actualizar_conteo and os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
+            from comprobar_operacion import lector_interactivo, comprobar
+            s['lector'] = lector_interactivo(s['lector'])
+            comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas,
+                      progreso=lambda dato: print(json.dumps({'comprobacion_previa': dato}), flush=True))
+            print('Acceso IMS y cierre de sesión verificados antes de actualizar.', flush=True)
         releases = datos / 'releases'
         if releases.exists():
             p.privado(releases, True)
@@ -316,7 +322,7 @@ def main():
                 validar_centro(datos,args.revision)
             else:
                 operacion.grants(erp_extras=operacion.ERP_TABLES if args.erp_creacion else ())
-            operacion.triggers(repo, series=True)
+            operacion.triggers(repo, series=True, centro=args.centro)
             verificar_perfil = preparar_verificacion_operativa(release, entorno, args.conteos_esperados, args.filas_esperadas)
         erp_meta=None
         if args.erp_consulta:
@@ -342,7 +348,7 @@ def main():
             interfaz = comprobar_interfaz(transporte, release) if args.centro else {}
             if args.operacion_nativa:
                 from comprobar_operacion import comprobar
-                return {**interfaz,'perfil_operacion_verificado':True,**comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas, erp_conexiones=erp_meta.get('conexiones') if erp_meta else None,erp_creacion=args.erp_creacion,centro=args.centro,
+                return {**interfaz,'perfil_operacion_verificado':True,**comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas, erp_base=erp_meta.get('catalogo_base') if erp_meta else None,erp_conexiones=erp_meta.get('conexiones') if erp_meta else None,erp_creacion=args.erp_creacion,centro=args.centro,
                                  progreso=lambda dato: print(json.dumps({'comprobacion_despliegue': dato}), flush=True))}
             return https.comprobar_acceso(transporte, s['lector'], args.conteos_esperados,
                                          filas_esperadas=args.filas_esperadas)

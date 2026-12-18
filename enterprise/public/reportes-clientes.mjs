@@ -1,5 +1,5 @@
 import {$,nodo,api,enlace,boton,opciones,aviso,tabla} from './comun-centro.mjs';
-const fecha=s=>s?new Date(s).toLocaleString('es-EC',{timeZone:'America/Guayaquil',hour12:false})+' · Ecuador':'Sin confirmar';
+const fecha=s=>s?new Date(s).toLocaleString('es-EC',{timeZone:'America/Guayaquil',hour12:false}):'Sin confirmar';
 const estadoTexto=s=>s==='EN_CURSO'?'En proceso / validación':'Entregados';
 const externo=(t,u)=>{const a=enlace(t,u,'boton');a.target='_blank';a.rel='noopener noreferrer';return a;};
 const descripcion=i=>(i.fila?'Fila '+i.fila+' · ':'')+({GOOGLE_FECHA_INVALIDA:'Hay una fecha sin año verificable en la fuente.',ESCRITURA_NO_AUTORIZADA:'Consolidado en IMS; falta autorizar la publicación en Sheets.',GOOGLE_REPORTE_NO_IDENTIFICADO:'Revisar la asociación entre el cliente y su archivo.',GOOGLE_REPORTE_NO_CONFIRMADO:'Google no confirmó esta publicación. El corte IMS se conserva.',GOOGLE_FUENTE_CAMBIO:'La fuente cambió durante la lectura; se conserva el corte anterior.'}[i.codigo]||i.mensaje||i.codigo);

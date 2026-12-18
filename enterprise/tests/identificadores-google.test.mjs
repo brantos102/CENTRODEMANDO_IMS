@@ -15,7 +15,7 @@ test('sin declarar nada quedan las carpetas y los archivos de Ecuador', () => {
   assert.deepEqual(raicesGoogle('   ', BASE), BASE);
   assert.equal(idGoogle('X', undefined, UIO), UIO);
   assert.equal(idGoogle('X', '', UIO), UIO);
-  assert.deepEqual(sedesPlantilla(undefined), ['UIO']);
+  assert.deepEqual(sedesPlantilla(undefined), ['UIO', 'GYE']);
 });
 
 test('declarado reemplaza el mapa entero: no se heredan carpetas ajenas', () => {
@@ -50,7 +50,7 @@ test('los modulos exponen lo de Ecuador mientras no se declare otra cosa', async
   assert.deepEqual(o.CARPETAS_INVENTARIOS, BASE);
   assert.equal(h.MAESTRO_UIO, MAESTRO_ECUADOR);
   assert.equal(p.PLANTILLA_UIO, PLANTILLA_ECUADOR);
-  assert.deepEqual(p.SEDES_PLANTILLA, ['UIO']);
+  assert.deepEqual(p.SEDES_PLANTILLA, ['UIO', 'GYE']);
   // y ningun modulo conserva esos identificadores escritos a mano en otro sitio
   const {readFile, readdir} = await import('node:fs/promises');
   const dir = new URL('../src/centro/', import.meta.url);

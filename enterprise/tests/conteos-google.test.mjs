@@ -21,3 +21,46 @@ test('permisos Drive preservan propietarios, promueven lectores y no envían cor
  const json=async(url,o)=>{calls.push({url,...o});if(o.method==='GET')return {permissions:[{id:'1',role:'owner',type:'user',emailAddress:'owner@example.test'},{id:'2',role:'reader',type:'user',emailAddress:'reader@example.test'}]};return {};};
  const r=await compartirEquipoInventario(pool,'inv','archivo_sintetico_google_12345',json,{});assert.equal(r.editoresConservados,1);assert.equal(r.editoresConcedidos,2);assert.ok(calls.slice(1).every(c=>c.url.includes('sendNotificationEmail=false')));assert.equal(calls[1].method,'PATCH');assert.equal(JSON.parse(calls[2].body).role,'writer');
 });
+test('anulación parcial no recupera C2 anterior y permite publicar el nuevo en celda vacía',()=>{
+ const a={...l,conteo_1:'318.000000000'},b={...a,conteo_2:'324.000000000'},op={reiniciadas:new Map([[l.id,2]])};
+ const bloqueado=planConteosGoogle([a],[b],op);
+ assert.equal(bloqueado.entradas.length,0);assert.equal(bloqueado.incidencias.length,1);
+ assert.equal(planConteosGoogle([b],[a],op).salidas[0].etapa,2);
+});
+
+import {cantidadCaptura} from '../public/modelo.mjs';
+test('SG: el EAN solo o tras el 1 no es cantidad, tampoco desde Sheets',()=>{
+ for(const v of ['17891345785362','17891792031104','7891792031104','7891345535776']){
+  assert.throws(()=>cantidadCaptura(v),/código de barras/);
+  const mala={...l,conteo_1:v+'.000000000'};
+  for(const [a,b] of [[l,mala],[mala,l]]){
+   const r=planConteosGoogle([a],[b]);
+   assert.equal(r.incidencias[0].motivo,'POSIBLE_EAN_EN_CANTIDAD');
+   assert.equal(r.salidas.length+r.entradas.length,0);
+  }
+ }
+ for(const v of ['0','1','44','318','324','390','1.5'])assert.equal(cantidadCaptura(v),v);
+});
+test('tras anular C1 jamás recupera el valor anterior y publica el nuevo en hoja limpia',()=>{
+ const op={reiniciadas:new Map([[l.id,1]])},a={...l,conteo_1:'324.000000000'};
+ assert.equal(planConteosGoogle([l],[a],op).entradas.length,0);
+ assert.equal(planConteosGoogle([a],[l],op).salidas[0].cantidad,a.conteo_1);
+});
+
+import {correccionesHoja} from '../src/centro/conteos-google.mjs';
+import {filtrosPlanilla} from '../src/dominio/filtros-planilla.mjs';
+test('anulación preserva fórmulas, capturas distintas y filas ambiguas',()=>{
+ const e=new Map([[l.id,[{id:'op',tipo:'reiniciar',desde:1,antes:{conteo_1:'318.000000000'}}]]]);
+ const g={...l,fila:35,conteo_1:'318.000000000'};
+ assert.deepEqual(correccionesHoja([l],[g],e).cambios,[{fila:35,columna:21,nuevo:'',evento:'op'}]);
+ for(const rs of [[g,g],[{...g,formulas:[21]}],[{...g,conteo_1:'324.000000000'}]]){
+  const r=correccionesHoja([l],rs,e);assert.equal(r.cambios.length,0);assert.equal(r.incidencias.length,1);assert.equal(r.confirmadas.length,0);
+ }
+});
+test('varios filtros exactos y texto libre se combinan sin recortar ceros del SKU',()=>{
+ const pred=filtrosPlanilla(JSON.stringify({sku:['01','02'],conteo_1:['0','44'],posicion:'bm-'}),true);
+ assert.ok(pred({sku:'02',conteo_1:'44.000000000',posicion:'BM-E-01-2'}));
+ assert.ok(!pred({sku:'2',conteo_1:'44',posicion:'BM-E-01-2'}));
+ assert.throws(()=>filtrosPlanilla('{"depot":["1"]}',false));
+ assert.throws(()=>filtrosPlanilla('{"sku":[{}]}',true));
+});

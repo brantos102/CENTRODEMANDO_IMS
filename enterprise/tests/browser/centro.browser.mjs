@@ -23,7 +23,7 @@ test('validación intuitiva recupera 18 fuentes y prioriza dos diferencias recie
  await p.locator('[data-revision-filtro=REVISAR]').click();assert.equal(await p.locator('#google-delta-seleccion .revision-card').count(),2);await p.locator('#google-delta-seleccion details>summary').first().click();assert.match(await p.locator('#google-delta-seleccion').textContent(),/Los conteos son diferentes/);await p.getByText('Comparar conteos · fila 2 · 000123',{exact:true}).first().click();assert.match(await p.locator('#google-delta-seleccion').textContent(),/Sin capturar/);
  await p.locator('[data-revision-filtro=ANTERIORES]').click();assert.equal(await p.locator('#google-delta-seleccion .revision-card').count(),14);await p.locator('[data-revision-filtro=RECIENTES]').click();
  await mkdir('../docs/capturas',{recursive:true});await p.locator('.conexiones-cuerpo').evaluate(e=>e.scrollTop=0);await p.locator('#dialog-conexiones').screenshot({path:'../docs/capturas/validacion-intuitiva-sintetica-20261126.png'});
- await p.getByRole('tab',{name:'Cuenta y agenda',exact:true}).click();assert.match(await p.locator('#conexion-panel-cuenta').textContent(),/únicamente a líderes de conteo activos asignados/);assert.ok(!(await p.locator('#conexion-panel-cuenta').textContent()).includes('líderes, coordinadores y administradores'));await p.getByRole('tab',{name:'Inventarios',exact:true}).click();
+ await p.getByRole('tab',{name:'Cuenta y agenda',exact:true}).click();assert.match(await p.locator('#conexion-panel-cuenta').textContent(),/al responsable y al equipo activo asignado/);assert.ok(!(await p.locator('#conexion-panel-cuenta').textContent()).includes('líderes, coordinadores y administradores'));await p.getByRole('tab',{name:'Inventarios',exact:true}).click();
  await p.setViewportSize({width:390,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await p.locator('.conexiones-cuerpo').evaluate(e=>e.scrollTop=0);await p.locator('#dialog-conexiones').screenshot({path:'../docs/capturas/validacion-intuitiva-movil-20261126.png'});await p.getByRole('button',{name:'Cerrar conexiones',exact:true}).click();await p.getByRole('button',{name:'Menú de trabajo',exact:true}).click();await p.locator('#ims-menu-trabajo').getByRole('button',{name:/Configurar mi espacio/}).click();await p.getByLabel('Aspecto',{exact:true}).selectOption('oscuro');await p.locator('.ims-preferencias').getByRole('button',{name:'Listo',exact:true}).click();assert.equal(await p.locator('body').evaluate(e=>e.classList.contains('claro')),false);await p.setViewportSize({width:1440,height:1050});await p.locator('#conexiones').click();await p.locator('.conexiones-cuerpo').evaluate(e=>e.scrollTop=0);await p.locator('#dialog-conexiones').screenshot({path:'../docs/capturas/validacion-intuitiva-noche-20261126.png'});
  const [[jobs]]=await pool.execute("SELECT COUNT(*) n FROM ims_cm_trabajo WHERE actor_id=? AND tipo='GOOGLE_DELTA'",[f.actor]);assert.equal(Number(jobs.n),1);
 });
@@ -165,7 +165,14 @@ test('OAuth muestra etapa y diagnóstico seguro en el retorno y en Conexiones si
 });
 test('Conexiones muestra etapa y acción SQL sin secretos cuando falla la consulta de ocupación',async t=>{
  const {errorOcupacion}=await import('../../src/centro/ocupacion-diagnostico.mjs'),f=await fixture(t,{leerOcupacion:async()=>{throw errorOcupacion(Object.assign(Error('PASSWORD_PRIVADA_NO_MOSTRAR'),{code:'ESOCKET',cause:{code:'ECONNREFUSED'}}),'CONEXION');}}),p=f.page;
- await p.locator('#conexiones').click();await p.locator('#dialog-conexiones').waitFor({state:'visible'});await p.getByRole('tab',{name:'Ocupación',exact:true}).click();await p.locator('#ocupacion-configuracion > summary').click();await p.locator('#ocupacion-host').fill('192.0.2.12\\DEPOTWMS');await p.locator('#ocupacion-puerto').fill('49341');await p.locator('#ocupacion-base').fill('SINTETICA');await p.locator('#ocupacion-usuario').fill('lector');await p.locator('#ocupacion-password').fill('CLAVE_PRIVADA_NO_MOSTRAR');await p.locator('#ocupacion-form button[type=submit], #ocupacion-form button:not([type])').first().click();await p.waitForFunction(()=>document.querySelector('#ocupacion-estado').textContent.includes('guardada cifrada'));
+ await p.locator('#conexiones').click();await p.locator('#dialog-conexiones').waitFor({state:'visible'});await p.getByRole('tab',{name:'Ocupación',exact:true}).click();await p.locator('#ocupacion-configuracion > summary').click();
+ await p.locator('#ocupacion-sede').selectOption('GYE');
+ assert.equal(await p.locator('#ocupacion-base').inputValue(),'GGTWV400');
+ assert.equal(await p.locator('#ocupacion-puerto').inputValue(),'');
+ await p.locator('#ocupacion-password').fill('SINTETICA');
+ await p.locator('#ocupacion-sede').selectOption('UIO');
+ assert.equal(await p.locator('#ocupacion-password').inputValue(),'');
+ await p.locator('#ocupacion-host').fill('192.0.2.12\\DEPOTWMS');await p.locator('#ocupacion-puerto').fill('49341');await p.locator('#ocupacion-base').fill('SINTETICA');await p.locator('#ocupacion-usuario').fill('lector');await p.locator('#ocupacion-password').fill('CLAVE_PRIVADA_NO_MOSTRAR');await p.locator('#ocupacion-form button[type=submit], #ocupacion-form button:not([type])').first().click();await p.waitForFunction(()=>document.querySelector('#ocupacion-estado').textContent.includes('guardada cifrada'));
  await p.locator('#ocupacion-probar').click();await p.locator('#ocupacion-diagnostico').waitFor({state:'visible'});const d=JSON.parse(await p.locator('#ocupacion-diagnostico-json').inputValue());assert.equal(d.codigo,'SQL_RED_NO_DISPONIBLE');assert.equal(d.etapa,'CONEXION');assert.match(await p.locator('#ocupacion-estado').textContent(),/puerto TCP real/);assert.ok(!/PASSWORD_PRIVADA_NO_MOSTRAR|CLAVE_PRIVADA_NO_MOSTRAR/.test(await p.locator('#dialog-conexiones').innerText()));assert.equal(await p.locator('#ocupacion-password').inputValue(),'');await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.locator('#ocupacion-diagnostico').scrollIntoViewIfNeeded();await p.locator('#dialog-conexiones').screenshot({path:'../docs/capturas/ocupacion-diagnostico-sintetico-20261118.png'});
 });
 
@@ -179,7 +186,7 @@ test('programación de códigos pregunta el alcance y muestra una matriz mensual
  const f=await fixture(t),p=f.page,cliente='PRUEBA_'+f.actor;t.after(()=>pool.execute('DELETE FROM ims_cm_codigo WHERE cliente=?',[cliente]));for(const [sku,ms]of [['0001',[1,11]],['0002',[2,11]]])await pool.execute("INSERT INTO ims_cm_codigo(id,sede,cliente,sku,abc,meses,origen) VALUES (?,'UIO',?,?,'A',?,'PRUEBA')",[crypto.randomUUID(),cliente,sku,JSON.stringify(ms)]);await p.locator('#codigos').click();await p.locator('#codigo-sede').selectOption('UIO');await p.locator('#codigo-cliente').fill(cliente);await p.locator('#codigo-mes').selectOption('11');await p.locator('#codigos-buscar button').click();await p.locator('.codigo-programado').first().waitFor();assert.equal(await p.locator('#codigos-meses button').count(),12);await p.locator('#codigos-carga summary').click();await p.locator('#codigo-tabla').fill('SKU\n0001');await p.locator('#codigo-previsualizar').click();assert.match(await p.locator('#codigo-preview').textContent(),/Elige/);assert.equal(await p.locator('#codigo-guardar').isDisabled(),true);await p.locator('input[name=codigo-alcance][value=MES]').check();await p.locator('#codigo-previsualizar').click();await p.waitForFunction(()=>document.querySelector('#codigo-preview').textContent.includes('NOVIEMBRE'));await p.locator('#codigo-guardar').click();await p.waitForFunction(()=>document.querySelector('#codigo-preview').textContent.includes('Programación actualizada'));const [[r]]=await pool.execute("SELECT meses FROM ims_cm_codigo WHERE cliente=? AND sku='0002'",[cliente]);assert.deepEqual(JSON.parse(r.meses),[2]);await p.setViewportSize({width:390,height:844});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.locator('#dialog-codigos').screenshot({path:'../docs/capturas/cronograma-codigos-grafico-sintetico-20261119.png'});
 });
 test('Calendario semanal inicia el Centro; Gantt y Series y Análisis explican su función desde la ayuda de la pantalla',async t=>{
- const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});await p.locator('#actualizar').click();assert.equal(await p.locator('#calendario .semana').count()>0,true);await p.locator('#gantt').click();assert.ok(await p.locator('.matriz-dias>span').count()>=28);await p.locator('#anio').click();assert.equal(await p.locator('.matriz-dias>span').count(),365);await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('#ims-tabs [data-vista=series]').click();await p.locator('#ims-series-dialog .ayuda-ims-boton').click();await p.locator('#dialog-ayuda-ims').waitFor({state:'visible'});assert.match(await p.locator('#dialog-ayuda-ims').textContent(),/números de serie/);await p.locator('#dialog-ayuda-ims button').click();await p.locator('#ims-series-dialog button').filter({hasText:'Volver al conteo'}).click();await p.locator('#ims-tabs [data-vista=analisis]').click();await p.locator('.ims-header-acciones .ayuda-ims-boton').click();assert.match(await p.locator('#dialog-ayuda-ims').textContent(),/faltantes, sobrantes/);await p.locator('#dialog-ayuda-ims').screenshot({path:'../docs/capturas/ayuda-analisis-sintetico-20261119.png'});
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});await p.locator('#actualizar').click();assert.equal(await p.locator('#calendario .semana').count()>0,true);await p.locator('#gantt').click();assert.ok(await p.locator('.matriz-dias>span').count()>=28);await p.locator('#anio').click();assert.equal(await p.locator('.matriz-dias>span').count(),365);await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('#ims-tabs [data-vista=series]').click();await p.locator('#ims-series-dialog .ayuda-ims-boton').click();await p.locator('#dialog-ayuda-ims').waitFor({state:'visible'});assert.match(await p.locator('#dialog-ayuda-ims').textContent(),/números de serie/);await p.locator('#dialog-ayuda-ims button:text-is("Cerrar ayuda")').click();await p.locator('#ims-series-dialog button').filter({hasText:'Volver al conteo'}).click();await p.locator('#ims-tabs [data-vista=analisis]').click();await p.locator('.ims-header-acciones .ayuda-ims-boton').click();assert.match(await p.locator('#dialog-ayuda-ims').textContent(),/faltantes, sobrantes/);await p.locator('#dialog-ayuda-ims').screenshot({path:'../docs/capturas/ayuda-analisis-sintetico-20261119.png'});
 });
 test('la revisión del maestro incorpora el Gantt y cuentas nuevas sin reemplazar el acceso existente',async t=>{
  const {iniciarTrabajadorCentro}=await import('../../src/centro/trabajos.mjs'),{cifrar}=await import('../../src/centro/conectores.mjs'),{maestroCentroGoogle,celda}=await import('../fixtures/maestro-centro-google.mjs'),f=await fixture(t),p=f.page,raw=maestroCentroGoogle({correo:f.correo,titulo:'Tarea importada navegador '+f.actor}),correo='recuperado-browser-'+f.actor+'@sintetico.invalid';raw.usuarios.push([correo,'Persona recuperada','OPERARIO','','TRUE','','','OPERADOR','CLAVE_GOOGLE_NO_LEER'].map(celda));await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?) ON DUPLICATE KEY UPDATE cifrado=VALUES(cifrado),actor_id=VALUES(actor_id)",[cifrar({hojasLectura:true,cuenta:'servicio@sintetico.invalid'},'c'.repeat(64)),f.actor]);const w=iniciarTrabajadorCentro({pool,clave:'c'.repeat(64),intervalo:20,clienteCentro:async()=>({centro:async()=>raw}),google:async()=>({sincronizado:true}),enviar:async()=>({enviado:true})});try{await p.locator('#revisar-centro').click();await p.locator('#centro-migracion-leer').click();await p.waitForFunction(()=>!document.querySelector('#centro-migracion-aplicar').disabled);assert.ok((await p.locator('#centro-migracion-muestra').textContent()).includes(correo));await p.locator('#centro-migracion-aplicar').click();await p.waitForFunction(()=>document.querySelector('#centro-migracion-resultado').textContent.includes('1 cuentas nuevas'));const [[u]]=await pool.execute('SELECT a.activo FROM ims_auth_usuario u JOIN ims_op_actor a ON a.id=u.actor_id WHERE u.correo=?',[correo]);assert.equal(u.activo,0);assert.ok(!/CLAVE_GOOGLE_NO_LEER/.test(await p.locator('#dialog-migracion-centro').textContent()));await p.locator('#dialog-migracion-centro button[data-cerrar]').click();await p.locator('#gantt').click();assert.ok(await p.locator('.matriz-barra').evaluateAll(bs=>bs.every(b=>['rgb(52, 121, 220)','rgb(22, 136, 88)','rgb(177, 136, 19)'].includes(getComputedStyle(b).backgroundColor))));await p.locator('#calendario').screenshot({path:'../docs/capturas/gantt-maestro-migrado-sintetico-20261119.png'});}finally{await w.cerrar();}
@@ -207,9 +214,9 @@ test('crear sugiere clientes y muestra únicamente las cuentas seleccionadas, in
  const f=await fixture(t),p=f.page;await p.goto(ERP_ORIGIN+'/crear');await p.locator('#crear-form:not([hidden])').waitFor();await p.locator('#crear-cliente-buscar').fill('BE');assert.equal(await p.locator('#crear-enviar').isDisabled(),true);await p.locator('#crear-cliente-buscar').fill('BELIA');await p.locator('[data-fuente=API]').click();assert.ok((await p.locator('#api-cuentas').textContent()).includes('BELIA'));assert.ok(!(await p.locator('#api-cuentas').textContent()).includes('CORVET'));await p.locator('#api-modo').selectOption('POSICIONES');assert.equal(await p.locator('#api-cuentas').isVisible(),true);assert.match(await p.locator('#api-modo option:checked').textContent(),/clientes seleccionados/);await p.screenshot({path:'../docs/capturas/creacion-clientes-sinteticos-20261123.png',fullPage:true});
 });
 
-test('recordatorio manual muestra únicamente líderes de conteo activos asignados',async t=>{
+test('recordatorio manual muestra al equipo activo y líderes',async t=>{
  const {mutarCentro}=await import('../../src/centro/servicio.mjs'),f=await fixture(t),p=f.page,principal={actorId:f.actor},us=[];for(const rol of ['LIDER','OPERARIO'])us.push(await mutarCentro({pool,principal,tipo:'usuario',solicitud:{operacionId:crypto.randomUUID(),correo:crypto.randomUUID()+'@sintetico.invalid',nombre:rol+' de la tarea',rol,sedes:['UIO'],contrasena:'Clave_sintetica_lider_2026!'}}));
- const hoy=(await f.req('/api/centro/contexto',await f.login())).data.hoy,titulo='Recordatorio restringido '+f.actor;await mutarCentro({pool,principal,tipo:'evento',solicitud:{operacionId:crypto.randomUUID(),sede:'UIO',cliente:'BELIA',titulo,fechaInicio:hoy,responsableId:us[0].actorId,apoyos:[us[1].actorId]}});await p.locator('#actualizar').click();await p.locator('#semana').click();await p.locator('#agenda-buscar').fill(titulo);await p.locator('#calendario .agenda-celda').first().click();await p.getByRole('button',{name:'Enviar recordatorio',exact:true}).click();await p.getByRole('button',{name:'Enviar a líderes seleccionados'}).waitFor();assert.match(await p.locator('#detalle-contenido').textContent(),/LIDER de la tarea/);assert.ok(!(await p.locator('#detalle-contenido').textContent()).includes(us[1].correo));assert.equal(await p.locator('#detalle-contenido input[type=checkbox]').count(),1);await p.locator('#dialog-detalle').screenshot({path:'../docs/capturas/recordatorio-solo-lideres-sintetico-20261123.png'});
+ const hoy=(await f.req('/api/centro/contexto',await f.login())).data.hoy,titulo='Recordatorio restringido '+f.actor;await mutarCentro({pool,principal,tipo:'evento',solicitud:{operacionId:crypto.randomUUID(),sede:'UIO',cliente:'BELIA',titulo,fechaInicio:hoy,responsableId:us[0].actorId,apoyos:[us[1].actorId]}});await p.locator('#actualizar').click();await p.locator('#semana').click();await p.locator('#agenda-buscar').fill(titulo);await p.locator('#calendario .agenda-celda').first().click();await p.getByRole('button',{name:'Enviar recordatorio',exact:true}).click();await p.getByRole('button',{name:'Enviar a seleccionados'}).waitFor();assert.match(await p.locator('#detalle-contenido').textContent(),/LIDER de la tarea/);assert.ok((await p.locator('#detalle-contenido').textContent()).includes(us[1].correo));assert.equal(await p.locator('#detalle-contenido input[type=checkbox]:checked').count(),2);await p.locator('#dialog-detalle').screenshot({path:'../docs/capturas/recordatorio-solo-lideres-sintetico-20261123.png'});
 });
 
 test('borrador anterior sin sello de grupo queda para revisión y no se confirma como total agregado',async t=>{
@@ -294,7 +301,7 @@ test('historial plegable con orden y selección por cliente desde la ventana de 
  await terminal.locator('#ims-tabs [data-vista=conteo]').click();
  await terminal.getByRole('button',{name:'Contar · 1',exact:true}).first().click();
  await terminal.locator('#ims-aviso-compartido').filter({hasText:'Coincidencia en A con Operaria de prueba'}).waitFor();
- assert.match(await terminal.locator('#ims-equipo-posicion').textContent(),/Operaria de prueba · contando 000123 en A/);
+ assert.match(await terminal.locator('#ims-equipo-posicion').textContent(),/Operaria de prueba · contando 000123 · A/);
  await terminal.locator('#cerrar-conteo').click();
  const popupPromise=p.waitForEvent('popup');
  await p.locator('#conteo-pestana').click();const popup=await popupPromise;
@@ -459,6 +466,14 @@ test('manual HTML abre desde Ayuda, descarga y conserva estilos, logo e índice 
  const [download]=await Promise.all([p.waitForEvent('download'),ayuda.getByRole('link',{name:'Descargar manual HTML',exact:true}).click()]);assert.equal(download.suggestedFilename(),'manual-usuario.html');
  const [manual]=await Promise.all([p.waitForEvent('popup'),ayuda.getByRole('link',{name:'Abrir manual de usuario',exact:true}).click()]);await manual.waitForLoadState('load');
  assert.equal(new URL(manual.url()).pathname,'/manual-usuario.html');assert.equal(await manual.title(),'Manual de usuario · ITSANET IMS');
+ for(const rol of ['operario','lider','admin','auditor']){
+  await manual.locator('.selector a[href="#guia-'+rol+'"]').click();
+  const guia=manual.locator('.g-'+rol);await guia.waitFor();
+  assert.equal(await manual.locator('.guia:visible').count(),1);
+  const foto=guia.locator('img').first();await foto.scrollIntoViewIfNeeded();await foto.evaluate(e=>e.decode());
+  for(const casilla of await guia.locator('.repaso input').all())await casilla.check();
+  await guia.locator('output').waitFor();
+ }
  assert.ok(await manual.locator('.brand').evaluate(e=>e.complete&&e.naturalWidth>0));assert.equal(await manual.locator('.hero').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(16, 40, 76)');
  await manual.getByRole('link',{name:'05 · Carga por operario',exact:true}).click();assert.equal(new URL(manual.url()).hash,'#carga');
  if(process.env.IMS_ARTEFACTOS){await manual.evaluate(()=>scrollTo(0,0));await manual.screenshot({path:process.env.IMS_ARTEFACTOS+'/manual-desktop.png'});}
@@ -469,7 +484,7 @@ test('manual HTML abre desde Ayuda, descarga y conserva estilos, logo e índice 
 test('creación muestra el árbol real por sede, selecciona la carpeta y conserva destino en auditoría',async t=>{
  const {CARPETAS_INVENTARIOS:roots}=await import('../../src/centro/origen-drive.mjs'),{cifrar}=await import('../../src/centro/conectores.mjs'),type='application/vnd.google-apps.folder',year='carpeta_anio_sintetica_123456',month='carpeta_mes_sintetica_1234567',client='carpeta_cliente_sintetica_12345',gyeYear='carpeta_gye_sintetica_1234567';
  const folders={[roots.UIO]:{name:'ITSANET UIO - INVENTARIOS CICLICOS',parents:[]},[roots.GYE]:{name:'ITSANET GYE - INVENTARIOS CICLICOS',parents:[]},[year]:{name:'2026',parents:[roots.UIO]},[month]:{name:'DICIEMBRE',parents:[year]},[client]:{name:'BELIA',parents:[month]},[gyeYear]:{name:'2026',parents:[roots.GYE]}};
- let secuencia=0;const file=id=>({id,...folders[id],mimeType:type,capabilities:{canAddChildren:true}}),fetchGoogle=async(url,o)=>{if(url.includes('oauth2'))return new Response(JSON.stringify({access_token:'SINTETICO'}));const u=new URL(url),id=u.pathname.split('/').at(-1);if(id==='generateIds')return new Response(JSON.stringify({ids:['carpeta_nueva_sintetica_'+(++secuencia)]}));if(id==='files'&&o.method==='POST'){const d=JSON.parse(o.body);folders[d.id]=d;return new Response(JSON.stringify(file(d.id)));}if(id!=='files'&&!folders[id])return new Response('{}',{status:404});return new Response(JSON.stringify(id==='files'?{files:Object.keys(folders).filter(id=>folders[id].parents.includes(/'([^']+)' in parents/.exec(u.searchParams.get('q'))[1])).map(file)}:file(id)));};
+ let secuencia=0;const file=id=>({id,...folders[id],mimeType:type,capabilities:{canAddChildren:true}}),fetchGoogle=async(url,o)=>{if(url.includes('oauth2'))return new Response(JSON.stringify({access_token:'SINTETICO'}));const u=new URL(url),id=u.pathname.split('/').at(-1);if(id==='permissions'){if(o.method==='POST')assert.equal(JSON.parse(o.body).role,'writer');return new Response(JSON.stringify(o.method==='GET'?{permissions:[]}:{id:'permiso_sintetico'}));}if(id==='generateIds')return new Response(JSON.stringify({ids:['carpeta_nueva_sintetica_'+(++secuencia)]}));if(id==='files'&&o.method==='POST'){const d=JSON.parse(o.body);folders[d.id]=d;return new Response(JSON.stringify(file(d.id)));}if(id!=='files'&&!folders[id])return new Response('{}',{status:404});return new Response(JSON.stringify(id==='files'?{files:Object.keys(folders).filter(id=>folders[id].parents.includes(/'([^']+)' in parents/.exec(u.searchParams.get('q'))[1])).map(file)}:file(id)));};
  const f=await fixture(t,{fetchGoogle}),p=f.page;await pool.execute("INSERT INTO ims_cm_conector(tipo,cifrado,actor_id) VALUES ('GOOGLE_CALENDAR',?,?)",[cifrar({plantillasInventario:true,cuenta:'test@sintetico.invalid'},'c'.repeat(64)),f.actor]);await p.goto(ERP_ORIGIN+'/crear');await p.locator('#crear-form').waitFor({state:'visible'});const tree=p.locator('#drive-arbol');await tree.getByRole('button',{name:'📁 2026',exact:true}).waitFor();
  await p.locator('#crear-sede').selectOption('GYE');await tree.getByRole('button',{name:'📁 ITSANET GYE - INVENTARIOS CICLICOS',exact:true}).waitFor();await tree.getByRole('button',{name:'📁 2026',exact:true}).click();assert.match(await p.locator('#drive-ruta').textContent(),/GYE.*2026/);
  await p.locator('#crear-sede').selectOption('UIO');await tree.getByRole('button',{name:'📁 2026',exact:true}).waitFor();
@@ -477,6 +492,10 @@ test('creación muestra el árbol real por sede, selecciona la carpeta y conserv
  await tree.getByRole('button',{name:'📁 BELIA',exact:true}).click();assert.match(await p.locator('#drive-ruta').textContent(),/UIO.*2026.*DICIEMBRE.*BELIA/);assert.equal(await tree.getByText('DEMO',{exact:true}).count(),0);
  await p.locator('.drive-nueva summary').click();for(const nombre of ['AUDITORIA','SEMANA 1']){await p.locator('#drive-nombre').fill(nombre);await p.locator('#drive-crear').click();await p.locator('#drive-estado').filter({hasText:'Carpeta confirmada en Google Drive y en el árbol del servidor IMS.'}).waitFor();await tree.getByRole('button',{name:'📁 '+nombre,exact:true}).waitFor();}
  assert.match(await p.locator('#drive-ruta').textContent(),/BELIA.*AUDITORIA.*SEMANA 1/);assert.equal(secuencia,2);
+ assert.match(await p.locator('#drive-creacion-resultado').textContent(),/Permisos de editor de la sede confirmados/);
+ const rechazar=route=>route.request().method()==='POST'?route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:'SIN_PERMISO',mensaje:'La cuenta no puede crear en esta carpeta.'})}):route.fallback();
+ await p.route('**/api/centro/drive/carpetas',rechazar);await p.locator('#drive-nombre').fill('RECHAZADA');await p.locator('#drive-crear').click();await p.locator('#drive-creacion-resultado').filter({hasText:'Código: SIN_PERMISO'}).waitFor();assert.equal(await p.locator('#drive-crear').isEnabled(),true);assert.equal(secuencia,2);await p.unroute('**/api/centro/drive/carpetas',rechazar);
+
  if(process.env.IMS_ARTEFACTOS){await mkdir(process.env.IMS_ARTEFACTOS,{recursive:true});await p.locator('#drive-arbol').screenshot({path:process.env.IMS_ARTEFACTOS+'/arbol-drive.png'});}
  await p.locator('#crear-cliente-buscar').fill(f.cli.nombre);await p.locator('#crear-codigo').fill('261206_DRIVE_'+f.actor);await p.locator('[data-fuente=BLANCO]').click();await p.locator('[name=vinculo][value=NINGUNO]').check();await p.locator('#crear-enviar').click();await p.waitForURL(/\/operacion\?inventario=/);const id=new URL(p.url()).searchParams.get('inventario'),[[audit]]=await pool.execute("SELECT resultado FROM ims_cm_auditoria WHERE tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.inventarioId'))=?",[id]);assert.equal(JSON.parse(audit.resultado).destinoDrive.id,'carpeta_nueva_sintetica_2');const [[doc]]=await pool.execute('SELECT c.nombre,c.padre_id FROM ims_cm_documento d JOIN ims_cm_carpeta c ON c.id=d.carpeta_id WHERE d.inventario_id=?',[id]);assert.equal(doc.nombre,'SEMANA 1');const [[padre]]=await pool.execute('SELECT nombre FROM ims_cm_carpeta WHERE id=?',[doc.padre_id]);assert.equal(padre.nombre,'AUDITORIA');
 });
@@ -486,7 +505,7 @@ test('mobiliario 3D muestra pallets, cajas y gavetas; el corte vacío retira mer
  await p.evaluate(async()=>{
   const {crearVisorAlmacen}=await import('/assets/visor-almacen-3d.mjs');const host=document.createElement('section');host.id='prueba-mobiliario';document.body.replaceChildren(host);host.style.cssText='padding:12px;background:#eef3f8';
   const rows=[['BM-A-01-1','BM','A','RACK',120,100,135],['MZ-1AG-01-1-1','MZ','1AG','GAVETA',45,40,35],['BM-A1-01-1','BM','A1','ESTANTERIA',100,60,50]].map(([posicion,bodega,calle,tipo,largo,ancho,alto])=>({posicion,bodega,calle,almacen:'CD_QUITO1',sede:'UIO',columna:'01',nivel:'1',descripcion:tipo,origen:{datos:{TIPO_POS:tipo,LARGO:String(largo),ANCHO:String(ancho),ALTO:String(alto),STATUS_OCUPACION:'OCUPADA'}}}));
-  window.visorPrueba=crearVisorAlmacen(host);window.visorPrueba.establecerDatos(rows);window.visorPrueba.enfocar('BM-A-01-1');
+  window.visorPrueba=crearVisorAlmacen(host);window.visorPrueba.establecerDatos(rows);window.visorPrueba.enfocar('BM-A-01-1');window.visorPrueba.establecerPresencia([{actor_id:'A',nombre:'Líder sintético',posicion:'BM-A-01-1',sku:'SKU-1'},{actor_id:'B',nombre:'Operaria sintética',posicion:'MZ-1AG-01-1-1'}]);window.visorPrueba.enfocar('MZ-1AG-01-1-1',{equipo:true});
  });
  const canvas=p.locator('#mapa-canvas');await p.waitForFunction(()=>document.querySelector('#mapa-canvas')?.dataset.modeloCarga==='PALLETS_CAJAS_GAVETAS');assert.equal(Number(await canvas.getAttribute('data-cajas-ilustrativas')),18);assert.ok(Number(await canvas.getAttribute('data-piezas-mobiliario'))>=14);
  const antes=await p.evaluate(()=>window.visorPrueba.obtenerModelo().posiciones.map(({id,x,y,z,dx,dy,dz})=>({id,x,y,z,dx,dy,dz})));
@@ -503,7 +522,7 @@ test('escáner guarda C1 C2 C3 con Enter y abre ajuste auditado en la cuarta lec
 });
 
 test('crear apoyo desde el inventario selecciona la cuenta nueva y conserva la clave fuera del almacenamiento',async t=>{
- const f=await fixture(t),p=f.page;await p.goto(ERP_ORIGIN+'/crear');await p.locator('#crear-form').waitFor({state:'visible'});await p.locator('#crear-apoyo').click();const d=p.locator('dialog[open]'),correo='apoyo-'+f.actor+'@sintetico.invalid',clave='Clave_sintetica_2026_nueva!';await d.getByLabel('Nombre',{exact:true}).fill('Apoyo nuevo');await d.getByLabel('Correo Google del colaborador').fill(correo);await d.getByLabel('Clave inicial').fill(clave);await d.getByRole('button',{name:'Crear y seleccionar apoyo',exact:true}).click();await d.waitFor({state:'hidden'});assert.equal(await p.locator('#evento-apoyos option:checked').textContent(),'Apoyo nuevo');assert.ok(!(await p.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).includes(clave));const [[u]]=await pool.execute('SELECT p.rol,p.cambiar_clave FROM ims_auth_usuario u JOIN ims_cm_perfil p ON p.actor_id=u.actor_id WHERE u.correo=?',[correo]);assert.equal(u.rol,'OPERARIO');assert.equal(Number(u.cambiar_clave),1);
+ const f=await fixture(t),p=f.page;await p.goto(ERP_ORIGIN+'/crear');await p.locator('#crear-form').waitFor({state:'visible'});await p.locator('#crear-apoyo').click();const d=p.locator('dialog[open]'),correo='apoyo-'+f.actor+'@sintetico.invalid',clave='Clave_sintetica_2026_nueva!';await d.getByLabel('Nombre',{exact:true}).fill('Apoyo nuevo');await d.getByLabel('Usuario o correo del operario').fill(correo);await d.getByLabel('Clave inicial').fill(clave);await d.getByRole('button',{name:'Crear y seleccionar apoyo',exact:true}).click();await d.waitFor({state:'hidden'});assert.equal(await p.locator('#evento-apoyos option:checked').textContent(),'Apoyo nuevo');assert.ok(!(await p.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).includes(clave));const [[u]]=await pool.execute('SELECT p.rol,p.cambiar_clave FROM ims_auth_usuario u JOIN ims_cm_perfil p ON p.actor_id=u.actor_id WHERE u.correo=?',[correo]);assert.equal(u.rol,'OPERARIO');assert.equal(Number(u.cambiar_clave),1);
 });
 
 test('escáner acumula SKU hasta masivo, total digitado confirma y serie siempre guarda uno',async t=>{
@@ -515,6 +534,9 @@ test('escáner acumula SKU hasta masivo, total digitado confirma y serie siempre
  [[l]]=await pool.execute("SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=? AND sku='SKU-UNIDADES'",[r.inventarioId]);assert.deepEqual(l,{conteo_1:'3.000000000',conteo_2:'7.000000000'});
  await p.locator('#ims-scan-cantidad').fill('99');await p.locator('#ims-scan-codigo').fill('SN-00001');await p.locator('#ims-scan-codigo').press('Enter');await p.waitForFunction(()=>[...document.querySelectorAll('#lineas tr')].some(tr=>tr.textContent.includes('SKU-SERIE')&&tr.querySelector('td:nth-child(3)')?.textContent==='1'));
  const [[serial]]=await pool.execute("SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=? AND sku='SKU-SERIE'",[r.inventarioId]);assert.equal(serial.conteo_1,'1.000000000');assert.equal(serial.conteo_2,null);
+ const [[fisica]]=await pool.execute('SELECT COUNT(*) n,MIN(serie) serie FROM ims_nat_serie WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(fisica.n),1);assert.equal(fisica.serie,'SN-00001');
+ await p.locator('#ims-scan-codigo').fill('SN-00001');await p.locator('#ims-scan-codigo').press('Enter');await p.waitForFunction(()=>[...document.querySelectorAll('#lineas tr')].some(tr=>tr.textContent.includes('SKU-SERIE')&&tr.querySelector('td:nth-child(4)')?.textContent==='1'));
+ const [[recuento]]=await pool.execute('SELECT COUNT(*) n FROM ims_nat_serie WHERE inventario_id=?',[r.inventarioId]);assert.equal(Number(recuento.n),1);
 });
 test('búsqueda SKU y serie muestra lista, resalta mapa y permite elegir ubicación sin capturar',async t=>{
  const f=await fixture(t),p=f.page,{csvPosiciones}=await import('../fixtures/catalogos-csv.mjs'),{importarCatalogo}=await import('../../src/centro/catalogos.mjs');
@@ -558,4 +580,230 @@ test('rack solicitado conserva G04 a G11, limita alturas y alterna vista lineal 
  await p.locator('#mapa-posicion').selectOption({label:'BM-G-11-4 · RACK'});assert.match(await p.locator('#mapa-detalle').textContent(),/separación esquemática/);
  await p.locator('#almacen-modo-progreso').click();assert.equal(await p.locator('#mapa-canvas').getAttribute('data-columnas-visibles'),'8');assert.equal(await p.locator('#mapa-lineal').isDisabled(),false);
 
+});
+
+test('planilla pendiente consulta el mismo trabajo y no solicita otra copia',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});let posts=0,gets=0;
+ await p.route('**/api/centro/documentos-inventario?*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({conteoCiego:false})}));
+ await p.route('**/api/centro/trabajos',route=>{posts++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({trabajoId:'trabajo-sintetico'})})});
+ await p.route('**/api/centro/trabajos/trabajo-sintetico',route=>{gets++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(gets<=120?{estado:'PENDIENTE',resultado:{}}:{estado:'COMPLETO',resultado:{url:'https://docs.google.com/spreadsheets/d/copia_sintetica/edit'}})})});
+ await p.goto(ERP_ORIGIN+'/operacion?inventario='+r.inventarioId);await p.locator('#op-analisis').waitFor({state:'visible'});await p.locator('#op-analisis').click();await p.getByRole('button',{name:'Crear planilla en Google Sheets',exact:true}).waitFor();
+ await p.evaluate(()=>{const original=window.setTimeout;window.setTimeout=(fn,ms,...args)=>original(fn,ms===1000?0:ms,...args)});
+ await p.getByRole('button',{name:'Crear planilla en Google Sheets',exact:true}).click();await p.getByRole('button',{name:'Consultar creación pendiente',exact:true}).waitFor();assert.equal(posts,1);assert.match(await p.locator('#op-aviso').textContent(),/Estado: PENDIENTE/);
+ await p.getByRole('button',{name:'Consultar creación pendiente',exact:true}).click();await p.getByRole('link',{name:'Abrir planilla Google Sheets ↗',exact:true}).waitFor();assert.equal(posts,1);assert.equal(gets,121);
+});
+
+test('planilla completa encuentra BM-E-42-5 fuera de las primeras 50 filas y vuelve al conteo',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:{...f.solicitud,filas:Array.from({length:155},(_,i)=>({...f.solicitud.filas[0],numero:i+1,sku:'PRUEBA-'+i,posicion:'BM-E-'+i+'-4'}))}});
+ const [ls]=await pool.execute('SELECT id FROM ims_op_linea WHERE inventario_id=? ORDER BY id',[r.inventarioId]);await pool.execute("UPDATE ims_op_detalle_linea SET posicion='BM-E-42-5' WHERE linea_id=?",[ls[154].id]);await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('body.ims-seleccionado').waitFor();await p.locator('#ims-tabs [data-vista=tabla]').click();await p.waitForFunction(()=>document.querySelectorAll('#tabla-planilla tbody tr').length===50);assert.ok(!(await p.locator('#tabla-planilla tbody').textContent()).includes('BM-E-42-5'));
+ await p.locator('#planilla-vista .tabla-herramientas input').fill('bm-e-42-5');await p.waitForFunction(()=>document.querySelectorAll('#tabla-planilla tbody tr').length===1&&document.querySelector('#tabla-planilla tbody').textContent.includes('BM-E-42-5'));assert.match(await p.locator('#resumen-lineas').textContent(),/1 de 1/);
+ await p.locator('#tabla-planilla').getByRole('button',{name:'Ir a contar',exact:true}).click();await p.locator('#captura-tabla').waitFor({state:'visible'});await p.locator('#lineas').getByRole('button',{name:'Contar · 1',exact:true}).click();await p.locator('#cerrar-conteo').click();
+ await p.locator('#ims-tabs [data-vista=analisis]').click();await p.locator('.ims-efectividades').waitFor();assert.equal(await p.locator('.ims-efectividades section').count(),3);
+ const {guardarConteo}=await import('../../src/mysql/conteos.mjs');await p.getByLabel('Buscar discrepancias',{exact:true}).fill('PRUEBA');await p.getByLabel('Filtrar resultado',{exact:true}).selectOption('NOVEDADES');await p.waitForFunction(()=>document.querySelector('.ims-resultados tbody')?.rows.length===155);await guardarConteo({pool,principal:{actorId:f.actor},soloNativos:true,solicitud:{operacionId:crypto.randomUUID(),inventarioId:r.inventarioId,lineaId:ls[154].id,versionEsperada:'0',etapa:1,cantidad:'2000.125'}});await p.waitForFunction(()=>document.querySelector('.ims-efectividades section dd:nth-of-type(2)')?.textContent==='2.000,125',{},{timeout:20000});assert.equal(await p.getByLabel('Buscar discrepancias',{exact:true}).inputValue(),'PRUEBA');assert.equal(await p.getByLabel('Filtrar resultado',{exact:true}).inputValue(),'NOVEDADES');await p.waitForFunction(()=>document.querySelector('.ims-resultados tbody')?.rows.length===154);
+ await p.setViewportSize({width:390,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+});
+
+test('modal consolidado consulta páginas remotas y conserva encabezados Sheets',async t=>{
+ const f=await fixture(t),p=f.page;
+ const columnas=['FECHA INICIO','ID','CLIENTE','PRODUCTO','POSICIÓN','RESULTADO UNIDADES'];let consultas=[];
+ await p.route('**/api/centro/consolidado-mysql?*',async route=>{const q=new URL(route.request().url()).searchParams;consultas.push(q);await route.fulfill({json:{columnas,filas:[{'FECHA INICIO':'2026-12-11',ID:'261209_HYCITE',CLIENTE:'HYCITE',PRODUCTO:'C04620','POSICIÓN':q.get('cursor')?'BM-E-43-5':'BM-E-42-5','RESULTADO UNIDADES':'CORRECTO'}],total:112708,corte:'2026-12-11 05:04:08.881505',cursor:q.get('cursor')?null:'00000000-0000-4000-8000-000000000001'}});});
+ await p.locator('#abrir-consolidado-mysql').click();const modal=p.getByRole('dialog',{name:'Consolidado diario de inventarios'});await modal.getByRole('cell',{name:'BM-E-42-5',exact:true}).waitFor();
+ assert.equal(await modal.locator('thead th').count(),9);assert.equal(await modal.locator('.tabla-herramientas').count(),1);assert.equal(await modal.locator('thead select').count(),9);
+ await modal.getByRole('button',{name:'Siguiente',exact:true}).click();await modal.getByRole('cell',{name:'BM-E-43-5',exact:true}).waitFor();assert.ok(consultas.at(-1).get('cursor'));
+ await modal.getByLabel('Columna para filtrar',{exact:true}).selectOption('POSICIÓN');await modal.getByLabel('Texto a buscar en todo el consolidado').fill('BM-E-42-5');await modal.getByRole('button',{name:'Aplicar filtros'}).click();await modal.getByRole('cell',{name:'BM-E-42-5',exact:true}).waitFor();assert.equal(consultas.at(-1).get('cursor'),null);assert.equal(consultas.at(-1).get('buscar'),'BM-E-42-5');
+ const reqFiltro=p.waitForResponse(r=>r.url().includes('/consolidado-mysql?')&&new URL(r.url()).searchParams.get('columnas')?.includes('HYCITE'));await modal.getByLabel('Elegir filtro CLIENTE',{exact:true}).selectOption('HYCITE');await reqFiltro;await p.waitForFunction(()=>document.querySelector('#tabla-consolidado-diario input[aria-label="Filtrar CLIENTE"]')?.value==='HYCITE');assert.equal(JSON.parse(consultas.at(-1).get('columnas')).CLIENTE,'HYCITE');
+ const reqLimpiar=p.waitForResponse(r=>r.url().includes('/consolidado-mysql?')&&new URL(r.url()).searchParams.get('columnas')==='{}');await modal.getByRole('button',{name:'Limpiar filtros',exact:true}).click();await reqLimpiar;
+ await modal.getByRole('button',{name:'Cerrar',exact:true}).click();await p.locator('.consolidado-modal').waitFor({state:'detached'});assert.equal(await p.locator('.consolidado-modal').count(),0);
+});
+
+
+test('filtros de encabezados permiten elegir y escribir y ocultan correctos al actualizar celdas',async t=>{
+ const f=await fixture(t),p=f.page;
+ await p.evaluate(()=>{const s=document.createElement('section');s.id='prueba-filtros-vivos';s.innerHTML='<table id="tabla-prueba-viva"><thead><tr><th>Producto</th><th>Resultado</th></tr></thead><tbody><tr><td>000123</td><td>CORRECTO</td></tr><tr><td>000456</td><td>FALTANTE</td></tr><tr><td>000789</td><td>SOBRANTE</td></tr></tbody></table>';document.body.append(s);});
+ const s=p.locator('#prueba-filtros-vivos');await s.locator('summary').first().click();await s.getByLabel('Elegir filtro Producto',{exact:true}).waitFor();
+ await s.getByLabel('Elegir filtro Producto',{exact:true}).selectOption('000456');assert.equal(await s.locator('tbody tr:visible').count(),1);
+ await s.getByLabel('Elegir filtro Producto',{exact:true}).selectOption(['000456','000789']);assert.equal(await s.locator('tbody tr:visible').count(),2);
+ await s.getByLabel('Filtrar Producto',{exact:true}).fill('0007');assert.equal(await s.locator('tbody tr:visible').count(),1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
+ await s.getByLabel('Filtrar Producto',{exact:true}).fill('');await s.getByLabel('Solo novedades · ocultar correctos').check();assert.equal(await s.locator('tbody tr:visible').count(),2);
+ await s.locator('tbody tr').nth(1).locator('td').nth(1).evaluate(td=>td.textContent='CORRECTO');await p.waitForFunction(()=>document.querySelectorAll('#tabla-prueba-viva tbody tr:not([hidden])').length===1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
+ await s.getByLabel('Solo novedades · ocultar correctos').uncheck();assert.equal(await s.locator('tbody tr:visible').count(),3);
+});
+
+
+test('trazabilidad abre desde conteo, filtra por SKU, ordena en servidor y abre histórico de solo lectura',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud}),historico=crypto.randomUUID(),calls=[];
+ await p.route('**/api/centro/trazabilidad-inventario?*',async route=>{const q=new URL(route.request().url()).searchParams;calls.push(q);await route.fulfill({json:{columnas:['FECHA INICIO','FECHA FINAL','ID','PRODUCTO','POSICIÓN','DESFASE'],filas:[{'FECHA INICIO':'2026-11-01','FECHA FINAL':'2026-11-02',ID:'HISTORICO-TEST',PRODUCTO:'000123','POSICIÓN':'BM-E-42-5',DESFASE:'-1',inventario_id_ims:historico}],total:1,corte:'2026-12-11 05:00:00',cursor:null}});});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('body.ims-seleccionado').waitFor();await p.locator('#ims-tabs').getByRole('button',{name:'Revisar trazabilidad',exact:true}).click();const modal=p.getByRole('dialog',{name:'Trazabilidad histórica del inventario'});
+ await modal.getByLabel('Código o posición histórica',{exact:true}).fill('000123');await modal.getByRole('button',{name:'Buscar antecedentes',exact:true}).click();await modal.getByRole('cell',{name:'2026-11-01',exact:true}).waitFor();assert.equal(calls.at(-1).get('inventario'),r.inventarioId);assert.equal(calls.at(-1).get('buscar'),'000123');
+ const orden=p.waitForResponse(res=>res.url().includes('/trazabilidad-inventario?')&&new URL(res.url()).searchParams.get('ordenar')==='PRODUCTO');await modal.getByRole('button',{name:'PRODUCTO ↕',exact:true}).click();await orden;assert.equal(calls.at(-1).get('direccion'),'ASC');
+ await modal.getByRole('button',{name:'Abrir inventario HISTORICO-TEST',exact:true}).click();const detalle=p.getByRole('dialog',{name:'Trazabilidad histórica del inventario'}).last();await detalle.getByRole('cell',{name:'2026-11-01',exact:true}).waitFor();assert.equal(calls.at(-1).get('historico'),historico);assert.equal(calls.at(-1).get('buscar'),'');assert.equal(await detalle.getByRole('button',{name:/Guardar|Ajustar|Anular/}).count(),0);
+ await detalle.getByRole('button',{name:'Cerrar',exact:true}).click();await p.waitForFunction(()=>document.querySelectorAll('.trazabilidad-modal').length===1);
+});
+
+
+test('cantidad manual conserva foco al ordenar tabla y guarda 44 solo con Enter',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.setViewportSize({width:360,height:800});await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);await p.locator('#ims-tabs [data-vista=conteo]').click();await p.locator('#lineas tr[data-linea]').waitFor();
+ const tabla=p.locator('table').filter({has:p.locator('#lineas')});await tabla.locator('thead .tabla-orden').first().click();
+ const cantidad=p.locator('#lineas input[data-borrador]').first();await cantidad.focus();await p.keyboard.type('4');assert.equal(await cantidad.evaluate(e=>document.activeElement===e),true);
+ // Una actualización ajena no debe retirar ni mover la casilla que se está editando.
+ await p.locator('#lineas').evaluate(e=>e.closest('table').dispatchEvent(new Event('ims:filas')));
+ await p.keyboard.type('4');assert.equal(await cantidad.inputValue(),'44');assert.equal(await cantidad.evaluate(e=>document.activeElement===e),true);
+ let [[l]]=await pool.execute('SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);assert.equal(l.conteo_1,null);
+ await p.keyboard.press('Enter');await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='44');
+ [[l]]=await pool.execute('SELECT conteo_1,conteo_2 FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);assert.equal(l.conteo_1,'44.000000000');assert.equal(l.conteo_2,null);
+});
+
+test('reconteo manual 318 y 324 recupera un conflicto sin avanzar de etapa',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=conteo]').click();
+ const campo=p.locator('#lineas input[data-borrador]').first();
+ async function contar(v){await campo.fill(v);await campo.press('Enter');}
+ await contar('318');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='318');
+ await pool.execute('UPDATE ims_op_linea SET version=version+1 WHERE inventario_id=?',[r.inventarioId]);
+ await contar('324');
+ await p.getByText('Descartar borrador',{exact:true}).first().click();
+ await p.waitForFunction(()=>!document.querySelector('#lineas input[data-borrador]')?.value);
+ await contar('324');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(4)')?.textContent==='324');
+ await contar('324');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(5)')?.textContent==='324');
+ const [[l]]=await pool.execute('SELECT conteo_1,conteo_2,conteo_final FROM ims_op_linea WHERE inventario_id=?',[r.inventarioId]);
+ assert.deepEqual(Object.values(l),['318.000000000','324.000000000','324.000000000']);
+});
+
+test('EAN en cantidad con Enter no registra C1 y deja corregir a 44',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=conteo]').click();
+ const campo=p.locator('#lineas input[data-borrador]').first();
+ const envios=[];
+ p.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/conteos'))envios.push(req.postDataJSON().cantidad);});
+ await campo.fill('17891792031104');await campo.press('Enter');
+ assert.match(await campo.evaluate(e=>e.validationMessage),/código de barras/);
+ await campo.fill('44');await campo.press('Enter');
+ await p.waitForFunction(()=>document.querySelector('#lineas tr td:nth-child(3)')?.textContent==='44');
+ assert.deepEqual(envios,['44']);
+});
+
+test('guardar notas sin conteo y consultar actividad del inventario',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=conteo]').click();
+ const fila=p.locator('#lineas tr').first();
+ await fila.locator('[data-nota=observacion]').fill('Ubicación marcada');
+ await fila.locator('[data-nota=nuevaPosicion]').fill('BM-A-01-2');
+ const respuesta=p.waitForResponse(r=>r.url().endsWith('/operacion/nota'));
+ await fila.getByText('Guardar notas').click();
+ assert.equal((await respuesta).status(),200);
+ const [[l]]=await pool.execute('SELECT observacion,nueva_posicion,conteo_1 FROM ims_op_linea WHERE inventario_id=? AND nueva_posicion=?',[r.inventarioId,'BM-A-01-2']);
+ assert.equal(l.observacion,'Ubicación marcada');assert.equal(l.conteo_1,null);
+ await p.locator('#ims-presencia + button').click();
+ await p.locator('dialog[open] li').filter({hasText:'Notas actualizadas'}).first().waitFor();
+});
+
+test('anular desde análisis vuelve a mostrar la línea pendiente sin recargar',async t=>{
+ const f=await fixture(t),p=f.page,r=await crearDesdeCentro({pool,principal:{actorId:f.actor},solicitud:f.solicitud});
+ await pool.execute('UPDATE ims_op_linea SET conteo_1=318,version=1 WHERE inventario_id=?',[r.inventarioId]);
+ await p.goto(ERP_ORIGIN+'/ims?inventario='+r.inventarioId);
+ await p.locator('#ims-tabs [data-vista=analisis]').click();
+ const b=p.getByText('Anular todos los conteos',{exact:true}).first();
+ await b.waitFor({timeout:20000});
+ p.once('dialog',d=>d.accept('Revisión de lectura incorrecta'));
+ await b.click();
+ const modal=p.locator('dialog[open]').filter({hasText:'Anulación confirmada en IMS'});
+ await modal.waitFor({timeout:12000});
+ await modal.getByText('Cerrar',{exact:true}).click();
+ await p.waitForFunction(()=>document.querySelector('#op-kpis tbody tr td:nth-child(5)')?.textContent==='—',null,{timeout:12000});
+ const [[x]]=await pool.execute('SELECT COUNT(*) n FROM ims_op_linea WHERE inventario_id=? AND conteo_1 IS NULL',[r.inventarioId]);
+ assert.ok(Number(x.n)>0);
+});
+
+test('avisos globales permiten solicitar desde conteo y atender desde el Centro',async t=>{
+ const f=await fixture(t),p=f.page;
+ await pool.execute("UPDATE ims_cm_perfil SET rol='OPERARIO',rol_wms='OPERADOR' WHERE actor_id=?",[f.actor]);
+ await p.goto(ERP_ORIGIN+'/ims');
+ const abrir=async()=>{await p.locator('button:visible').filter({hasText:/^Avisos( · \d+)?$/}).first().click({timeout:12000});return p.locator('.ims-bandeja[open]');};
+ let d=await abrir();
+ await d.locator('textarea').fill('Solicito conteo cíclico SG');
+ await d.getByText('Enviar solicitud').click();
+ await d.getByText(/Solicito conteo cíclico SG · Pendiente/).waitFor({timeout:8000});
+ assert.equal(await d.getByText('Marcar atendida').count(),0);
+ await pool.execute("UPDATE ims_cm_perfil SET rol='LIDER',rol_wms='ADMIN' WHERE actor_id=?",[f.actor]);
+ await p.goto(ERP_ORIGIN+'/centro');
+ await p.locator('#contenido').waitFor();
+ d=await abrir();
+ await d.locator('.ims-aviso-fila').filter({hasText:'Solicito conteo cíclico SG'}).getByText('Marcar atendida').click({timeout:10000});
+ await d.getByText(/Solicito conteo cíclico SG · Atendida/).waitFor({timeout:8000});
+});
+
+test('GYE resalta el rack a contar sin corte SQL y separa la vista de ocupación',async t=>{
+ const f=await fixture(t),p=f.page;
+ await p.route('**/visor-gye',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><link rel=stylesheet href=/assets/interfaz.css></head><body></body></html>'}));
+ await p.goto(ERP_ORIGIN+'/visor-gye');
+ await p.evaluate(async()=>{
+  const {crearVisorAlmacen}=await import('/assets/visor-almacen-3d.mjs');
+  const host=document.createElement('section');document.body.append(host);
+  const v=crearVisorAlmacen(host,{alcance:'INVENTARIO'}),posicion='B2G6-G-56-2';
+  v.establecerDatos([{posicion,bodega:'B2G6',calle:'G',almacen:'CD_GUAYAQUIL2',sede:'GYE',columna:'56',nivel:'2',descripcion:'RACK',origen:{datos:{TIPO_POS:'RACK',LARGO:'120',ANCHO:'100',ALTO:'135'}}}]);
+  v.establecerProgreso([{posicion,lineas:1,c1:0}]);
+  v.establecerOcupacion([],'Sin corte',{sql:true});
+ });
+ const bloques=()=>p.locator('#mapa-canvas').getAttribute('data-bloques-conteo');
+ assert.equal(await bloques(),'2');
+ await p.locator('#almacen-modo-ocupacion').click();
+ assert.equal(await bloques(),'0');
+ await p.locator('#almacen-modo-progreso').click();
+ assert.equal(await bloques(),'2');
+});
+
+test('alcance CSV permite elegir varios lotes, excluir estados y volver a todas las líneas',async t=>{
+ const f=await fixture(t),p=f.page;
+ await p.goto(ERP_ORIGIN+'/crear');
+ await p.locator('#crear-form').waitFor({state:'visible'});
+ await p.locator('#crear-cliente-buscar').fill(f.cli.nombre);
+ await p.locator('[data-fuente=CSV]').click();
+ await p.locator('#csv-archivo').setInputFiles({name:'stock.csv',mimeType:'text/csv',buffer:Buffer.from('sku;depot;posicion;lote;estado_mercancia\n000123;10;A;BTB;OK\n000123;5;B;BTC;BAJA\n000123;1;C;CLARO;OK\n000123;3;D;;OK\n')});
+ await p.locator('#csv-validar').click();
+ const box=p.locator('#stock-alcance');
+ await box.locator('summary').filter({hasText:'Lote'}).click();
+ for(const valor of ['BTB','BTC'])await box.getByLabel(valor,{exact:true}).check();
+ await box.locator('summary').filter({hasText:'Estado de mercancía'}).click();
+ await box.getByLabel('Estado de mercancía · modo').selectOption('excluir');
+ await box.getByLabel('BAJA',{exact:true}).check();
+ const aplicar=box.getByText('Aplicar filtros al stock');
+ await aplicar.click();
+ assert.equal(await p.locator('#stock-preview tbody tr').count(),1);
+ assert.match(await p.locator('#stock-preview').innerText(),/BTB/);
+ await box.getByText('Restablecer filtros').click();await aplicar.click();
+ assert.equal(await p.locator('#stock-preview tbody tr').count(),4);
+});
+
+test('alcance ERP crea únicamente el lote elegido y conserva su filtro en MySQL',async t=>{
+ const f=await fixture(t,{stock:c=>['BTB','BTC','CLARO'].map(l=>({'COD. CLIENTE':c.codigosCliente[0],'COD. PRODUCTO':'000123','NRO. LOTE':l,'NRO. PARTIDA':'001',NAVE:'A',CANTIDAD:'2'}))}),p=f.page;
+ await p.goto(ERP_ORIGIN+'/crear');
+ await p.locator('#crear-form').waitFor({state:'visible'});
+ await p.locator('#crear-cliente-buscar').fill(f.cli.nombre);
+ await p.locator('#crear-codigo').fill('151226_LOTE_'+f.actor);
+ await p.locator('.destino-interno>summary').click();
+ await p.locator('#destino-automatico').uncheck();
+ await p.locator('#crear-carpeta').selectOption(f.carpeta);
+ await p.locator('[data-fuente=API]').click();
+ await p.locator('#api-extraer').click();
+ const box=p.locator('#stock-alcance');
+ await box.locator('summary').filter({hasText:'Lote'}).click();
+ await box.getByLabel('BTC',{exact:true}).check();
+ await box.getByText('Aplicar filtros al stock').click();
+ await p.waitForFunction(()=>document.querySelector('#stock-alcance [role=status]').textContent.includes('unidades'));
+ await p.locator('#stock-revisado').check();
+ const envio=p.waitForResponse(r=>r.url().endsWith('/api/centro/inventarios')&&r.request().method()==='POST');
+ await p.locator('#crear-enviar').click();
+ const respuesta=await envio;
+ assert.equal(respuesta.status(),200);
+ await p.waitForURL(/\/ims\?inventario=/);
+ const id=new URL(p.url()).searchParams.get('inventario');
+ const [datos]=await pool.execute("SELECT d.lote,n.partida,JSON_UNQUOTE(JSON_EXTRACT(e.seleccion,'$.filtros.lote.valores[0]')) filtro FROM ims_nat_linea n JOIN ims_op_detalle_linea d ON d.linea_id=n.linea_id JOIN ims_erp_inventario e ON e.inventario_id=n.inventario_id WHERE n.inventario_id=?",[id]);
+ assert.deepEqual(datos,[{lote:'BTC',partida:'001',filtro:'BTC'}]);
 });

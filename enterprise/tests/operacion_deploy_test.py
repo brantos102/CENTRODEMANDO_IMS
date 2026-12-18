@@ -130,6 +130,42 @@ class OperacionDeployTests(unittest.TestCase):
    comprobar(lento,user,1,1,centro=True,progreso=progreso.append)
   self.assertNotIn('SECRETO',str(fallo.exception));self.assertNotIn('SECRETO',json.dumps(progreso));self.assertNotIn(user['correo'],json.dumps(progreso))
   self.assertTrue(any(p['etapa']=='CENTRO_DASHBOARD' and p['estado']=='INICIO' for p in progreso))
+ def test_502_transitorio_repite_solo_lectura_con_la_misma_sesion(self):
+  request,calls,user=self.transporte();eventos=[];lecturas=[]
+  def proxy(m,p,b,h):
+   if p=='/api/operacion' and h:
+    lecturas.append(h.copy())
+    if len(lecturas)==1:return 502,{'content-type':'text/html'},b'PRIVADO'
+   return request(m,p,b,h)
+  self.assertTrue(comprobar(proxy,user,1,1,progreso=eventos.append)['historico_protegido'])
+  self.assertEqual(len(lecturas),2);self.assertEqual(*lecturas)
+  self.assertEqual([p for m,p,b in calls if m=='POST'],['/api/sesion','/api/conteos','/api/sesion/cerrar'])
+  self.assertEqual(sum(e['estado']=='REINTENTO_GET' for e in eventos),1)
+  self.assertNotIn('PRIVADO',json.dumps(eventos))
+
+ def test_502_persistente_detiene_y_post_no_se_repite(self):
+  for etapa,esperado in [('/api/operacion',2),('/api/sesion',1)]:
+   request,_,user=self.transporte();fallos=[]
+   def proxy(m,p,b,h):
+    if p==etapa:
+     fallos.append(m)
+     return 502,{'content-type':'text/html'},b''
+    return request(m,p,b,h)
+   with self.assertRaisesRegex(actualizar.https.PublicacionError,'502'):
+    comprobar(proxy,user,1,1)
+   self.assertEqual(len(fallos),esperado)
+
+ def test_dashboard_html_identifica_http_y_no_imprime_cuerpo_ni_cabeceras(self):
+  request,calls,user=self.transporte(centro=True);progreso=[]
+  def proxy(method,path,body=None,headers=None):
+   if path=='/api/centro/dashboard':
+    return 504,{'content-type':'text/html; charset=utf-8','set-cookie':'PRIVADO'},b'<html>PRIVADO</html>'
+   return request(method,path,body,headers)
+  with self.assertRaisesRegex(actualizar.https.PublicacionError,'CENTRO_DASHBOARD.*504') as fallo:
+   comprobar(proxy,user,1,1,centro=True,progreso=progreso.append)
+  self.assertNotIn('PRIVADO',str(fallo.exception)+json.dumps(progreso))
+  self.assertTrue(any(x['estado']=='JSON_INVALIDO' and x['tipo']=='text/html' for x in progreso))
+  self.assertTrue(any(x['etapa']=='LOGOUT' for x in progreso))
  def test_progreso_de_centro_recorre_todas_las_funciones_y_no_incluye_solicitudes(self):
   request,_,user=self.transporte(centro=True);progreso=[]
   self.assertTrue(comprobar(request,user,1,1,centro=True,progreso=progreso.append)['centro_mando'])
@@ -165,6 +201,22 @@ class OperacionDeployTests(unittest.TestCase):
   self.assertFalse(any(p.startswith('/api/operacion/') and m=='POST' for m,p,b in calls))
   request,_,user=self.transporte(True)
   with self.assertRaises(Exception):comprobar(request,user,1,1)
+ def test_erp_altas_verificadas(self):
+  request,_,user=self.transporte(erp=True,centro=True)
+  base=dict(referencia='a'*24,sede='UIO',etiqueta='BELIA',clienteId=None,clienteNombre='BELIA',codigosCliente=['BELIA'])
+  alta=dict(base,referencia='b'*24,sede='GYE',etiqueta='MIRGOR',clienteNombre='MIRGOR',codigosCliente=['MIRGOR'])
+  registro=[base,alta]
+  def mixto(method,path,*args):
+   if path.startswith('/api/erp/'):
+    d=dict(sedes=['UIO','GYE'],conexiones=registro)
+    if path.endswith('conexiones'):d.update(soloPrevisualizacion=True,conexiones=[base,alta])
+    return 200,{},json.dumps(d).encode()
+   return request(method,path,*args)
+  def verificar():return comprobar(mixto,user,1,1,erp_conexiones=1,centro=True,erp_base=[base])
+  self.assertEqual(verificar()['conexiones_erp'],2)
+  registro.pop()
+  with self.assertRaises(Exception):verificar()
+
  def test_https_erp_exige_habilitacion_y_rechaza_campos_privados_antes_de_aprobar(self):
   request,calls,user=self.transporte(erp=True);r=comprobar(request,user,1,1,erp_conexiones=1)
   self.assertTrue(r['erp_consulta']);self.assertEqual(r['conexiones_erp'],1)
@@ -201,3 +253,44 @@ class AmpliacionSeriesTests(unittest.TestCase):
   with patch.object(op,'grants',side_effect=verificar):op.ampliar_series(lambda sql:calls.append(sql))
   self.assertEqual(len(calls),1)
   self.assertIn('`ims_nat_hallazgo`',calls[0]);self.assertNotIn('`ims_nat_serie`',calls[0]);self.assertNotIn('UPDATE',calls[0])
+
+class AccesoInteractivo(unittest.TestCase):
+ def test_conserva_identidad_y_no_modifica_original(self):
+  from comprobar_operacion import lector_interactivo
+  from unittest.mock import patch
+  usuario=dict(actorId='actor',correo='test@example.org',contrasena='anterior')
+  with patch('sys.stdin.isatty',return_value=True),patch('getpass.getpass',return_value='vigente'):
+   self.assertEqual(lector_interactivo(usuario),dict(usuario,contrasena='vigente'))
+  self.assertEqual(usuario['contrasena'],'anterior')
+  with patch('sys.stdin.isatty',return_value=False),patch('getpass.getpass') as leer:
+   with self.assertRaises(Exception):lector_interactivo(usuario)
+   leer.assert_not_called()
+
+class AmpliarDeployTests(unittest.TestCase):
+ def test_instalacion_interrumpida_conserva_guardia_y_reanuda(self):
+  import re
+  repo=Path(__file__).resolve().parents[2]
+  triggers={}
+  corte=False
+  def admin(sql):
+   if 'information_schema.TRIGGERS' in sql:
+    nombre=re.search("TRIGGER_NAME='([^']+)'",sql)[1]
+    return [triggers[nombre]] if nombre in triggers else []
+   if 'CREATE TRIGGER' in sql:
+    m=re.search(r'CREATE TRIGGER (\w+) (BEFORE) (INSERT|UPDATE|DELETE) ON (\w+) FOR EACH ROW\s+(BEGIN.*END)\$\$',sql,re.S)
+    self.assertIsNotNone(m)
+    if corte and m[1]=='ims_nat_guard_linea_insert':raise RuntimeError('Interrupción')
+    self.assertNotIn(m[1],triggers)
+    triggers[m[1]]=[m[2],m[3],m[4],m[5].encode().hex()]
+   elif 'DROP TRIGGER' in sql:
+    nombre=re.search(r'DROP TRIGGER (\w+)',sql)[1]
+    self.assertIn(nombre[:-9] if nombre.endswith('_temporal') else nombre+'_temporal',triggers)
+    del triggers[nombre]
+   return []
+  op.triggers(repo,admin,series=True)
+  corte=True
+  with self.assertRaises(RuntimeError):op.triggers(repo,admin,series=True,centro=True)
+  self.assertIn('ims_nat_guard_linea_insert_temporal',triggers)
+  corte=False
+  for _ in range(2):op.triggers(repo,admin,series=True,centro=True)
+  self.assertEqual(len(triggers),13)
