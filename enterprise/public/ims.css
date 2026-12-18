@@ -75,9 +75,8 @@ body.ims-terminal[data-ims-vista=conteo] .conteo-cabecera{padding:0;gap:8px;alig
 body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo>div{display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:20px}body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo span{font-size:10px}body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo strong{font-size:16px;margin:0}body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo progress{flex-basis:100%;height:4px}
 body.ims-terminal[data-ims-vista=conteo] #ims-resultado-captura{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;margin:8px 0}body.ims-terminal[data-ims-vista=conteo] #ims-resultado-captura strong{font-size:12px}body.ims-terminal[data-ims-vista=conteo] #ims-resultado-captura p{font-size:11px;margin:0}
 body.ims-terminal[data-ims-vista=conteo] #ims-posicion-activa,body.ims-terminal[data-ims-vista=conteo] #filtros-lineas>div:first-of-type,body.ims-terminal[data-ims-vista=conteo] #filtros-lineas>button,body.ims-terminal[data-ims-vista=conteo] #producto-escanear,body.ims-terminal[data-ims-vista=conteo] #orden-lineas{display:none}body.ims-terminal[data-ims-vista=conteo] .wms-tools>label:has(#orden-lineas){display:none}
-body.ims-terminal[data-ims-vista=conteo] #lineas td.cantidad-comparativa,body.ims-terminal[data-ims-vista=conteo] #ims-panel-conteo th[data-teorico]{display:none}body.ims-terminal[data-ims-vista=conteo].ims-info-extra #lineas td.cantidad-comparativa,body.ims-terminal[data-ims-vista=conteo].ims-info-extra #ims-panel-conteo th[data-teorico]:not([hidden]){display:table-cell}
 body.ims-terminal #ims-scan-form .scan-rafaga{display:flex;align-items:center;gap:6px;min-height:40px;white-space:nowrap}body.ims-terminal #ims-scan-form .scan-rafaga input{width:16px;height:16px;min-height:16px;margin:0}body.ims-terminal #ims-panel-conteo>.wms-tools:empty{display:none}body.ims-terminal #ims-borradores-estado{font-size:10px;margin:5px 0}
-@media(max-width:700px){body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo{gap:4px}body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo>div{padding:5px 8px}body.ims-terminal[data-ims-vista=conteo] #ims-resultado-captura{gap:6px}body.ims-terminal[data-ims-vista=conteo].ims-info-extra #lineas td.cantidad-comparativa{display:block}body.ims-terminal #ims-scan-form .scan-rafaga{min-height:26px}}
+@media(max-width:700px){body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo{gap:4px}body.ims-terminal[data-ims-vista=conteo] #ims-resumen-conteo>div{padding:5px 8px}body.ims-terminal[data-ims-vista=conteo] #ims-resultado-captura{gap:6px}body.ims-terminal #ims-scan-form .scan-rafaga{min-height:26px}}
 
 /* El fondo raíz también sigue el tema cuando el mapa usa capas absolutas. */
 html:has(body.suite-ims:not(.claro)){background:#0b1220;color-scheme:dark}body.suite-ims{min-height:100vh}html:has(body.suite-ims.claro){background:#f2f5fa;color-scheme:light}.ims-terminal:not(.claro) .ims-logo{color:#e8effc!important}
@@ -290,4 +289,17 @@ dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;
  .ims-resultados .tabla-scroll tbody tr td:nth-child(n+5):nth-child(-n+10){grid-column:auto;background:rgba(89,145,218,.13);border-radius:6px;font-weight:700}
  .ims-resultados td[data-rotulo]::before{content:attr(data-rotulo);display:block;font-size:12px;font-weight:600;line-height:1.3;margin-bottom:4px}
  .ims-resultados .tabla-scroll tbody td:last-child>*{min-height:44px;max-width:100%}
+}
+
+/* Las filas de captura son tarjetas en móvil. Los filtros generales siguen disponibles. */
+@media(max-width:700px){
+ body.suite-ims #detalle #captura-tabla thead{display:none!important}
+ body.suite-ims #detalle #captura-tabla #lineas td.cantidad-comparativa{
+  grid-column:span 2;display:block;min-width:0;white-space:normal;overflow-wrap:anywhere;
+  font-size:17px;font-weight:700;text-align:center;margin:3px 1px;padding:8px 3px;
+ }
+ body.suite-ims #detalle #captura-tabla #lineas td.cantidad-comparativa::before{
+  content:attr(data-etiqueta);font-size:12px;line-height:1.25;text-transform:none;font-weight:600;min-height:2.5em
+ }
+ body.suite-ims #detalle #captura-tabla #lineas td:nth-child(6)::before{content:'Estado · ';font-weight:600}
 }

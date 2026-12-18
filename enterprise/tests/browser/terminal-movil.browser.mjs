@@ -41,6 +41,18 @@ await p.goto('http://localhost/ims?inventario='+id);
   assert.equal(await el('#ims-scan-form').evaluate(e=>getComputedStyle(e).position),'static');
  }
  await p.setViewportSize({width:360,height:640});
+ assert.ok(await el('#captura-tabla thead').isHidden());
+ assert.equal(await el('#lineas .cantidad-comparativa').count(),0);
+ api.lineas.puedeVerTeorico=true;api.avance.conteoCiego=false;
+ Object.assign(row,{depot:'324',fisico:'318',desfase:'-6'});
+ await el('#ims-tabs [data-vista=conteo]').click();
+ const valores=el('#lineas .cantidad-comparativa');
+ await valores.first().waitFor();
+ assert.deepEqual(await valores.allTextContents(),['324','318','-6']);
+ assert.equal(await valores.first().evaluate(e=>getComputedStyle(e,'::before').content),'"Stock teórico"');
+ api.lineas.puedeVerTeorico=false;api.avance.conteoCiego=true;
+ await el('#ims-tabs [data-vista=conteo]').click();
+ await valores.first().waitFor({state:'detached'});
  await el('#ims-movil-mas').click();await el('#ims-tema').waitFor();
  await el('#ims-movil-mas').click();assert.ok(await el('#ims-tema').isHidden());
  await el('#ims-movil-hardware').click();
