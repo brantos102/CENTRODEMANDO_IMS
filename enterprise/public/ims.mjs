@@ -132,7 +132,14 @@ document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId!==inv?.id)r
 const stockVisibilidad=nodo('button');
 stockVisibilidad.id='ims-visibilidad-stock';stockVisibilidad.type='button';stockVisibilidad.hidden=true;
 tabs.after(stockVisibilidad);
+const ojoModo=nodo('button');ojoModo.id='ims-ojo-modo';ojoModo.type='button';ojoModo.hidden=true;
+$('ims-guardar-masivo').after(ojoModo);
+
 function rotuloModo(visible){
+ ojoModo.hidden=stockVisibilidad.hidden;
+ ojoModo.replaceChildren(icono(visible?'ojo':'ciego'),nodo('span',visible?'Stock visible':'Conteo ciego'));
+ ojoModo.dataset.visible=String(visible);
+ ojoModo.title=visible?'Ocultar stock a los operarios':'Mostrar stock a los operarios';
  stockVisibilidad.textContent=(visible?'Stock teórico visible':'Conteo ciego activo')+' · Cambiar para operarios';
 }
 function mostrarModo(r){
@@ -140,12 +147,43 @@ function mostrarModo(r){
  stockVisibilidad.hidden=r.puedeConfigurarCantidades!==true||modulosUI.gestion===false;
  rotuloModo(r.stockVisibleOperarios);
 }
-stockVisibilidad.onclick=async()=>{
- const id=inv?.id;
- await vista('supervision');
- if(inv?.id===id&&tab==='supervision'&&$('ims-panel-operacion').dataset.cargando==='false')aux?.abrirVisibilidadIMS();
+let popupModo;
+stockVisibilidad.onclick=ojoModo.onclick=async()=>{
+ if(!inv||stockVisibilidad.hidden||popupModo?.open)return;
+ const id=inv.id,d=popupModo=nodo('dialog'),nota=nodo('p','Consultando el estado del inventario…');
+ d.id='modo-dialogo';d.setAttribute('aria-label','Visibilidad del stock');nota.setAttribute('role','status');
+ const cerrar=nodo('button','Cancelar'),cambiar=nodo('button');cambiar.className='primario';cambiar.hidden=true;
+ cerrar.onclick=()=>d.close();d.onclose=()=>d.remove();
+ const pie=nodo('div');pie.append(cerrar,cambiar);
+ d.append(nodo('small',inv.sede+' · '+inv.codigo_operativo),nodo('h2','¿Qué verá el equipo?'),nota,pie);
+ document.body.append(d);d.showModal();
+ const vigente=()=>d.open&&inv?.id===id;
+ try{
+  const {inventario:n}=await api('/api/operacion/inventarios/'+id);
+  if(!vigente())return;
+  if(n.id!==id||!n.puedeConfigurarCantidades||typeof n.mostrarDepot!=='boolean')throw Error('No se confirmó el permiso para cambiar este inventario.');
+  rotuloModo(n.mostrarDepot);
+  const visible=!n.mostrarDepot;
+  d.querySelector('h2').textContent=visible?'¿Mostrar el stock teórico?':'¿Activar el conteo ciego?';
+  nota.textContent=visible?'Ahora el conteo es ciego. Todos los operarios de este inventario podrán ver las cantidades del corte y las diferencias.':'Ahora el stock está visible. Se ocultarán las cantidades teóricas y las diferencias a los operarios. Se conservan sus conteos.';
+  cambiar.textContent=visible?'Mostrar stock':'Activar modo ciego';cambiar.hidden=false;
+  cambiar.onclick=async()=>{
+   if(!vigente()||cambiar.disabled)return;
+   cambiar.disabled=cerrar.disabled=true;d.oncancel=e=>e.preventDefault();nota.textContent='Guardando…';
+   const operacionId=crypto.randomUUID();
+   try{
+    const r=await api('/api/operacion/depot',{operacionId,inventarioId:id,versionEsperada:String(n.version),visible});
+    if(!vigente())return;
+    if(!r.ok||r.operacionId!==operacionId||r.inventarioId!==id||r.mostrarDepot!==visible)throw Error('Respuesta sin confirmar.');
+    rotuloModo(visible);d.querySelector('h2').textContent=visible?'Stock visible':'Conteo ciego activo';
+    nota.textContent='Cambio guardado. Los equipos conectados lo recibirán en su próxima actualización.';
+    if($('op-depot'))$('op-depot').checked=visible;
+   }catch(err){nota.textContent=err.message+' Cierra y vuelve a consultar el estado antes de reintentar.';}
+   finally{d.oncancel=null;cambiar.hidden=true;cerrar.disabled=false;cerrar.textContent='Cerrar';}
+  };
+ }catch(err){nota.textContent=err.message;cerrar.textContent='Cerrar';}
 };
-for(const tipo of ['ims:inventario','ims:sesion-cerrada'])document.addEventListener(tipo,()=>stockVisibilidad.hidden=true);
+for(const tipo of ['ims:inventario','ims:sesion-cerrada'])document.addEventListener(tipo,()=>{stockVisibilidad.hidden=ojoModo.hidden=true;popupModo?.close();});
 document.addEventListener('ims:avance',e=>mostrarModo(e.detail));
 document.addEventListener('ims:modo-guardado',e=>{if(inv?.id===e.detail.id)rotuloModo(e.detail.visible);});
 

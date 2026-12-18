@@ -197,13 +197,27 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
  await p.route('**/*',r=>{
   const {pathname:path,searchParams:q}=new URL(r.request().url());
   if(r.request().method()==='POST')posts.push([path,r.request().postDataJSON()]);
+  if(path.endsWith('/inventarios/'+id))return r.fulfill({json:{inventario:{...inv,version:'4',mostrarDepot:false,puedeConfigurarCantidades:true}}});
+  if(path.endsWith('/operacion/depot')){
+   const {operacionId,inventarioId,visible}=r.request().postDataJSON();
+   api.avance.stockVisibleOperarios=visible;
+   return r.fulfill({json:{ok:true,operacionId,inventarioId,mostrarDepot:visible}});
+  }
   if(q.has('revisionSku'))return r.fulfill({json:{codigos:['001','002'].map((sku,i)=>({sku,unidad:'UN',corte:'3',fisico:i?'4':'2',diferencia:i?'1':'-1'}))}});
   if(q.has('saldos'))return r.fulfill({json:{sede:'GYE',consultaId:path.split('/').pop(),estado:'LISTA',saldos:[{sku:'001',total:'2',unidad:'UN'}]}});
   return path.startsWith('/api/')||path==='/salud'?r.fulfill({json:api[path.split('/').pop()]||{}}):r.fulfill({path:'public/'+(path==='/ims'?'index.html':path.slice(8))}).catch(()=>r.abort());
  });
  await p.goto('http://localhost/ims?inventario='+id);
+ await p.click('#ims-tabs [data-vista=conteo]');
+ await p.click('#ims-ojo-modo');
+ await p.getByRole('button',{name:'Cancelar',exact:true}).click();
+ assert.ok(!posts.some(([path])=>path.endsWith('/depot')));
+ await p.click('#ims-ojo-modo');
+ await p.getByRole('button',{name:'Mostrar stock',exact:true}).click();
+ await p.locator('#modo-dialogo').getByText('Cerrar').click();
+ assert.equal(posts.filter(([path])=>path.endsWith('/depot')).length,1);
  await p.click('#ims-tabs [data-vista=tabla]');
- await p.getByRole('button',{name:'Conteo ciego activo · Cambiar para operarios'}).waitFor();
+ await p.getByRole('button',{name:'Stock teórico visible · Cambiar para operarios'}).waitFor();
  await p.click('#ims-stock-vivo');
  await p.selectOption('.ims-revision-stock select',id);
  await p.getByText('Ver diferencias',{exact:true}).click();

@@ -126,3 +126,15 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
 .evento-baja{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #ccd7e6;margin-top:12px;padding-top:12px}
 .evento-baja button{color:#a11b2d;background:#fff6f6;border:1px solid #dc9da7;min-height:44px}
 .evento-baja button:hover{background:#ffe6e8}
+#monitor-hoy #monitor-inventarios{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px}
+#monitor-hoy a.monitor-inventario{width:auto;min-width:0;border:1px solid #91acd530;box-shadow:0 6px 18px #21457312;transition:transform .18s;--tinta:#3174ed}
+#monitor-hoy a.monitor-inventario:is(:hover,:focus-visible){transform:translateY(-3px)}
+#monitor-hoy a[data-nivel=inicio]{--tinta:#dc7205}
+#monitor-hoy a[data-nivel=listo]{--tinta:#069b70}
+#monitor-hoy .monitor-progreso{width:74px;height:74px;background:radial-gradient(circle closest-side,var(--field,#eef4ff) 76%,transparent 79%),conic-gradient(var(--tinta) var(--avance),#849ebb33 0)}
+#monitor-hoy .monitor-metrica{border-radius:16px;box-shadow:0 5px 16px #234d7915;border-left:4px solid #3879f3}
+#monitor-hoy .monitor-metrica:nth-child(2){border-left-color:#06ac7e}
+#monitor-hoy .monitor-metrica:nth-child(3){border-left-color:#ef9217}
+#monitor-hoy #monitor-alertas:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));border-radius:14px;padding:12px;background:#f4874410;border:1px solid #ed984a66}
+#monitor-hoy #monitor-alertas:not(:empty)::before{content:'Pendientes de primer conteo';grid-column:1/-1;font-weight:700}
+#monitor-hoy #monitor-alertas p{min-width:0;background:none;color:inherit;overflow-wrap:anywhere;padding:4px 8px}
