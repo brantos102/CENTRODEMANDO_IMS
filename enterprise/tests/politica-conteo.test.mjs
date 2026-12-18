@@ -15,3 +15,14 @@ test('líder y admin consultan sin heredar ajustes de supervisor',async()=>{
   assert.equal(r.puedeAjustar||r.puedeConfigurarCantidades||r.puedeReiniciar,false);
  }
 });
+
+test('solo el líder supervisor cambia la visibilidad del corte para los operarios',async()=>{
+ for(const rol of ['LIDER','ADMIN','COORDINADOR','OPERARIO','AUDITOR']){
+  const c={execute:async()=>[[{rol}]]};
+  for(const mostrar_depot of [0,1]){
+   const r=await politicaConteo(c,{centroHabilitado:true},{perfiles:[{rol:'SUPERVISOR'}],mostrar_depot});
+   assert.equal(r.puedeConfigurarCantidades,rol==='LIDER');
+   if(rol==='OPERARIO')assert.equal(r.conteoCiego,!mostrar_depot);
+  }
+ }
+});

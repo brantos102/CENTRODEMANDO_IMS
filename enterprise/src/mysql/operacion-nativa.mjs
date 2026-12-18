@@ -117,7 +117,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
-  if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO','Solo los coordinadores de inventarios autorizados pueden habilitar cantidades o registrar ajustes.');}
+  if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO',tipo==='depot'?'Solo el líder con supervisión del inventario puede cambiar el conteo ciego.':'Se requiere autorización para ajustar.');}
   const [[prev]]=await c.execute('SELECT tipo,payload_sha256,resultado FROM ims_nat_evento WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   if(prev){
    exigir(prev.tipo===tipo&&prev.payload_sha256===digest,'OPERACION_REUTILIZADA','El identificador ya pertenece a otra solicitud.');
@@ -372,7 +372,7 @@ export async function historialCapturas(pool,p,id,{clienteId,cursor='',tipo='ser
  });
 }
 
-export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
+export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,stockVisibleOperarios:[true,1,'1'].includes(n.mostrar_depot),puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
 
 export function prepararAmpliacion(n,s,vista,actuales){
  let datos=s.filas;

@@ -43,6 +43,7 @@ await p.goto('http://localhost/ims?inventario='+id);
  await p.setViewportSize({width:360,height:640});
  const selector=el('#captura-tabla .ims-columnas'),panel=el('.ims-columnas-panel');
  await selector.click();
+ assert.ok(await el('#ims-visibilidad-stock').isHidden());
  assert.equal(await panel.getByText('Stock teórico').count(),0);
  await panel.getByText('Conteo 2',{exact:true}).click();
  await panel.getByText('Aplicar').click();
@@ -192,7 +193,7 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
  p.setDefaultTimeout(6000);
  const id='11111111-1111-4111-8111-111111111111',inv={id,codigo_operativo:'DEMO',sede:'GYE',estado:'EN_PROCESO'};
  const posts=[],errores=[];p.on('pageerror',e=>errores.push(e.message));
- const api={resumen:{totales:{conteos:'0',lineas:'0',clientes:'0',sedes:'0'},clientes:[],consultado_en:new Date().toISOString()},sesion:{usuario:{actorId:id,nombre:'Líder'},csrf:'abc',centroDisponible:true,operacionNativa:true,erpDisponible:true},perfil:{perfil:{rol:'LIDER',sedes:['GYE'],permisos:{contar:true},modulos:{}}},inventario:{inventario:inv},inventarios:{datos:[inv],siguiente:null},'mapa-inventario':{posiciones:[]},ean:{coincidencias:[]},lineas:{datos:[],siguiente:null,clientes:[{id,nombre:'Cliente'}],puedeVerTeorico:true},avance:{conteoCiego:false},presencia:{usuarios:[]},conexiones:{conexiones:['UIO','GYE'].map(sede=>({sede,referencia:sede,clienteId:id}))}};
+ const api={resumen:{totales:{conteos:'0',lineas:'0',clientes:'0',sedes:'0'},clientes:[],consultado_en:new Date().toISOString()},sesion:{usuario:{actorId:id,nombre:'Líder'},csrf:'abc',centroDisponible:true,operacionNativa:true,erpDisponible:true},perfil:{perfil:{rol:'LIDER',sedes:['GYE'],permisos:{contar:true},modulos:{}}},inventario:{inventario:inv},inventarios:{datos:[inv],siguiente:null},'mapa-inventario':{posiciones:[]},ean:{coincidencias:[]},lineas:{datos:[],siguiente:null,clientes:[{id,nombre:'Cliente'}],puedeVerTeorico:true},avance:{inventarioId:id,puedeConfigurarCantidades:true,stockVisibleOperarios:false,conteoCiego:false},presencia:{usuarios:[]},conexiones:{conexiones:['UIO','GYE'].map(sede=>({sede,referencia:sede,clienteId:id}))}};
  await p.route('**/*',r=>{
   const {pathname:path,searchParams:q}=new URL(r.request().url());
   if(r.request().method()==='POST')posts.push([path,r.request().postDataJSON()]);
@@ -202,6 +203,7 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
  });
  await p.goto('http://localhost/ims?inventario='+id);
  await p.click('#ims-tabs [data-vista=tabla]');
+ await p.getByRole('button',{name:'Conteo ciego activo · Cambiar para operarios'}).waitFor();
  await p.click('#ims-stock-vivo');
  await p.selectOption('.ims-revision-stock select',id);
  await p.getByText('Ver diferencias',{exact:true}).click();

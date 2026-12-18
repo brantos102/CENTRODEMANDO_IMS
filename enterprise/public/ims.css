@@ -304,3 +304,4 @@ dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;
  body.suite-ims #detalle #captura-tabla #lineas td:nth-child(6)::before{content:'Estado · ';font-weight:600}
 }
 .manual-handheld{display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:85px;padding:0 6px;background:#e7f1ff;color:#123967!important;border-radius:10px;font-size:13px;font-weight:700;text-align:center}
+body.ims-terminal #ims-visibilidad-stock:not([hidden]){display:block;min-height:44px;margin:8px auto;max-width:96%;white-space:normal;color:#123968;background:#e5f1ff;border:1px solid #6395cf;border-radius:12px;padding:9px 16px;font-weight:700}

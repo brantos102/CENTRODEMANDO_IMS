@@ -780,3 +780,16 @@ setInterval(()=>{if(document.hidden||!state.inv||!state.usuario||state.formulari
 document.addEventListener('ims:politica-ui',e=>{const anterior=state.modulosUI?.conteo??true;state.modulosUI=e.detail?.modulos||{};if(state.modulosUI.stock===false){abrirStock.hidden=true;ocultarRevision();}if(state.inv&&anterior!==(state.modulosUI.conteo??true))pintarLineas();});
 
 const trazabilidadBoton=document.createElement('button');trazabilidadBoton.type='button';trazabilidadBoton.textContent='Revisar trazabilidad';trazabilidadBoton.onclick=()=>{if(state.inv)abrirTrazabilidad({inventario:state.inv.id,api,buscarInicial:$('ims-scan-codigo')?.value||''});};$('ims-tabs').append(trazabilidadBoton);
+
+document.addEventListener('ims:comprobar-modo',e=>{
+ const r=e.detail;
+ if(!state.inv||r.inventarioId!==state.inv.id||typeof r.conteoCiego!=='boolean'||r.conteoCiego!==state.mostrarTeorico)return;
+ if(r.conteoCiego){
+  state.mostrarTeorico=false;
+  for(const l of state.lineas)for(const k of ['depot','fisico','desfase','ajuste','resultado'])delete l[k];
+  metaTabla=null;filtrosTabla.resultado='';$('filtro-linea-resultado').value='';
+  document.dispatchEvent(new CustomEvent('ims:avance',{detail:r}));
+  pintarLineas();
+ }
+ if(!state.cargandoLineas&&!state.formulario&&!state.scanOcupado)void cargarLineas();
+});

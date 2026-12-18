@@ -129,11 +129,32 @@ document.addEventListener('ims:inventario',e=>{if(e.detail?.inventario&&e.detail
 document.addEventListener('ims:politica-ui',e=>{modulosUI=e.detail?.modulos||{};if(inv&&((['inicio','mapa'].includes(tab)&&modulosUI.mapa===false)||(tab==='conteo'&&modulosUI.conteo===false)))tablaTotal();});
 document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId!==inv?.id)return;const box=$('ims-politica-conteo');box.querySelector('.ims-icono')?.remove();box.prepend(icono(e.detail.conteoCiego===false?'ojo':'ciego'));box.title=e.detail.conteoCiego===false?'Cantidades autorizadas por supervisión para esta cuenta.':'Conteo ciego: registra la cantidad observada; IMS mantiene oculto el stock teórico.';});
 
-const stockVisibilidad=document.createElement('button');stockVisibilidad.id='ims-visibilidad-stock';stockVisibilidad.type='button';stockVisibilidad.textContent='Visibilidad del stock';stockVisibilidad.hidden=true;$('ims-admin').after(stockVisibilidad);stockVisibilidad.onclick=async()=>{const id=inv?.id;await vista('supervision');if(inv?.id===id)aux?.abrirVisibilidadIMS();};document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId===inv?.id)stockVisibilidad.hidden=e.detail.puedeSupervisar!==true;});
+const stockVisibilidad=nodo('button');
+stockVisibilidad.id='ims-visibilidad-stock';stockVisibilidad.type='button';stockVisibilidad.hidden=true;
+tabs.after(stockVisibilidad);
+function rotuloModo(visible){
+ stockVisibilidad.textContent=(visible?'Stock teórico visible':'Conteo ciego activo')+' · Cambiar para operarios';
+}
+function mostrarModo(r){
+ if(r.inventarioId!==inv?.id)return;
+ stockVisibilidad.hidden=r.puedeConfigurarCantidades!==true||modulosUI.gestion===false;
+ rotuloModo(r.stockVisibleOperarios);
+}
+stockVisibilidad.onclick=async()=>{
+ const id=inv?.id;
+ await vista('supervision');
+ if(inv?.id===id&&tab==='supervision'&&$('ims-panel-operacion').dataset.cargando==='false')aux?.abrirVisibilidadIMS();
+};
+for(const tipo of ['ims:inventario','ims:sesion-cerrada'])document.addEventListener(tipo,()=>stockVisibilidad.hidden=true);
+document.addEventListener('ims:avance',e=>mostrarModo(e.detail));
+document.addEventListener('ims:modo-guardado',e=>{if(inv?.id===e.detail.id)rotuloModo(e.detail.visible);});
 
 function pintarAvanceVivo(r){const t=r.totales;if(!t)return;const porcentaje=Number(t.lineas)?Math.round(Number(t.c1)*100/Number(t.lineas)):0;$('ims-porcentaje').textContent=porcentaje+'%';$('ims-referencias').textContent=t.c1+' / '+t.lineas+' Refs';$('ims-porcentaje').title='Avance C1 · última consulta '+new Date().toLocaleTimeString('es-EC');}
 document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId===inv?.id)pintarAvanceVivo(e.detail);});
-let consultandoAvance=false;setInterval(async()=>{if(document.hidden||!inv||consultandoAvance)return;const id=inv.id;consultandoAvance=true;try{const r=await api('/api/operacion/inventarios/'+id+'/avance');if(inv?.id===id)pintarAvanceVivo(r);}catch{/* La próxima consulta reintenta; no interrumpe la captura. */}finally{consultandoAvance=false;}},10000);
+let consultandoAvance=false;setInterval(async()=>{if(document.hidden||!inv||consultandoAvance)return;const id=inv.id;consultandoAvance=true;try{const r=await api('/api/operacion/inventarios/'+id+'/avance');if(inv?.id===id){
+ pintarAvanceVivo(r);mostrarModo(r);
+ document.dispatchEvent(new CustomEvent('ims:comprobar-modo',{detail:r}));
+}}catch{/* La próxima consulta reintenta; no interrumpe la captura. */}finally{consultandoAvance=false;}},10000);
 
 let leyendoSheets=false;
 async function estadoSheets(){if(leyendoSheets||!centro||!inv||document.hidden)return;const id=inv.id,e=epoca;leyendoSheets=true;try{const r=await api('/api/centro/conteos-google-estado?inventario='+id);if(e!==epoca)return;const b=$('ims-sheets-estado');document.dispatchEvent(new CustomEvent('ims:estado-hoja',{detail:{id,mensaje:r.mensaje}}));b.textContent=r.mensaje+(r.confirmadoEn?' · '+new Date(r.confirmadoEn).toLocaleTimeString('es-EC',{timeZone:'America/Guayaquil'}):'');b.className=r.pendiente||r.incidencias?'aviso':'nota';$('ims-sheets-revisar').hidden=!(r.incidencias&&r.puedeRevisar);}catch{if(e===epoca){const mensaje='No se pudo verificar Sheets. Las capturas locales conservan su estado.';$('ims-sheets-estado').textContent=mensaje;document.dispatchEvent(new CustomEvent('ims:estado-hoja',{detail:{id,mensaje}}));}}finally{leyendoSheets=false;}}

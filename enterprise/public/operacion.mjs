@@ -72,7 +72,7 @@ async function detalle(mas=false,conservarAnalisis=false){if(ajusteDialog.open)a
  actualizarSeries();
  const n=state.inv,supervisor=n.perfiles.length&&n.perfiles.every(p=>p.rol==='SUPERVISOR');
  $('op-supervision').hidden=!supervisor;$('op-cargar').hidden=!n.borrador;$('op-activar').hidden=!n.borrador;
- $('op-depot').checked=n.mostrarDepot;for(const e of [$('op-depot').closest('label'),$('op-depot-guardar')])e.hidden=!n.puedeConfigurarCantidades;ajusteAncla.parentElement.hidden=!n.puedeAjustar;$('op-retirar').closest('details').hidden=!n.puedeReiniciar;
+ $('op-visibilidad').hidden=!n.puedeConfigurarCantidades;$('op-depot').checked=n.mostrarDepot;for(const e of [$('op-depot').closest('label'),$('op-depot-guardar')])e.hidden=!n.puedeConfigurarCantidades;ajusteAncla.parentElement.hidden=!n.puedeAjustar;$('op-retirar').closest('details').hidden=!n.puedeReiniciar;
  $('op-estado').hidden=n.estado==='CERRADO_SIN_CONSOLIDAR'&&!n.puedeCerrarSinConsolidar;for(const o of $('op-destino').options)o.hidden=o.value==='CERRADO_SIN_CONSOLIDAR'&&!n.puedeCerrarSinConsolidar;sincronizarCierre();
  $('op-detalle').textContent=n.codigo+' · '+n.estado+' · versión '+n.version+(n.borrador?' · Stock por activar':'');
  const clientes=n.perfiles.map(p=>{const c=state.contexto.clientes.find(c=>c.id===p.cliente_id);return new Option(c?.nombre||p.cliente_id,p.cliente_id);});
@@ -157,7 +157,9 @@ formulario('op-usuario-crear',async()=>{
  const body={sede:$('op-sede-cuenta').value,correo:$('op-correo-nuevo').value,nombre:$('op-nombre-nuevo').value,contrasena:$('op-clave-nueva').value};$('op-clave-nueva').value='';
  const r=await mutar('usuario',body);$('op-cuenta-resultado').textContent=r.correo+' · ID: '+r.actorId+' · Sin permisos hasta asignar.';
 });
-$('op-depot-guardar').addEventListener('click',()=>tarea(async()=>{await mutar('depot',{...solicitud(),visible:$('op-depot').checked});await detalle();}));
+$('op-depot-guardar').addEventListener('click',()=>tarea(async()=>{const visible=$('op-depot').checked;
+ await mutar('depot',{...solicitud(),visible});await detalle();
+ document.dispatchEvent(new CustomEvent('ims:modo-guardado',{detail:{id:state.inv.id,visible:state.inv.mostrarDepot}}));}));
 let refrescarAnalisis=null,analisisOcupado=false;setInterval(async()=>{if(document.hidden||analisisOcupado||!$('op-kpis').getClientRects().length||!refrescarAnalisis)return;analisisOcupado=true;try{await refrescarAnalisis();}finally{analisisOcupado=false;}},10000);
 $('op-analisis').addEventListener('click',()=>tarea(async()=>{const id=state.inv?.id;if(!id)throw Error('Selecciona un inventario.');const r=await api('/api/operacion/inventarios/'+id+'/analisis');
  if(state.inv?.id!==id)return;if(r.referencia!=='ITSANET_IMS_WMS_V124'||!r.kpis||!r.avance)throw Error('Análisis incompleto.');
