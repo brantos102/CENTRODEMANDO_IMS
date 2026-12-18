@@ -617,16 +617,40 @@ test('modal consolidado consulta páginas remotas y conserva encabezados Sheets'
 });
 
 
+/* El panel de filtro de columna es el de hoja de calculo: la lista de valores
+   con casillas, su buscador, «(Seleccionar todo)» y un campo de texto para lo
+   que contiene. «Solo novedades» sigue siendo de la barra de la tabla. */
 test('filtros de encabezados permiten elegir y escribir y ocultan correctos al actualizar celdas',async t=>{
  const f=await fixture(t),p=f.page;
  await p.evaluate(()=>{const s=document.createElement('section');s.id='prueba-filtros-vivos';s.innerHTML='<table id="tabla-prueba-viva"><thead><tr><th>Producto</th><th>Resultado</th></tr></thead><tbody><tr><td>000123</td><td>CORRECTO</td></tr><tr><td>000456</td><td>FALTANTE</td></tr><tr><td>000789</td><td>SOBRANTE</td></tr></tbody></table>';document.body.append(s);});
- const s=p.locator('#prueba-filtros-vivos');await s.locator('summary').first().click();await s.getByLabel('Elegir filtro Producto',{exact:true}).waitFor();
- await s.getByLabel('Elegir filtro Producto',{exact:true}).selectOption('000456');assert.equal(await s.locator('tbody tr:visible').count(),1);
- await s.getByLabel('Elegir filtro Producto',{exact:true}).selectOption(['000456','000789']);assert.equal(await s.locator('tbody tr:visible').count(),2);
- await s.getByLabel('Filtrar Producto',{exact:true}).fill('0007');assert.equal(await s.locator('tbody tr:visible').count(),1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
- await s.getByLabel('Filtrar Producto',{exact:true}).fill('');await s.getByLabel('Solo novedades · ocultar correctos').check();assert.equal(await s.locator('tbody tr:visible').count(),2);
- await s.locator('tbody tr').nth(1).locator('td').nth(1).evaluate(td=>td.textContent='CORRECTO');await p.waitForFunction(()=>document.querySelectorAll('#tabla-prueba-viva tbody tr:not([hidden])').length===1);assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
- await s.getByLabel('Solo novedades · ocultar correctos').uncheck();assert.equal(await s.locator('tbody tr:visible').count(),3);
+ const s=p.locator('#prueba-filtros-vivos');
+ const visibles=()=>s.locator('tbody tr:visible').count();
+ await s.getByRole('button',{name:'Filtrar Producto',exact:true}).click();
+ const panel=s.locator('.tabla-filtro-panel').first();
+ await panel.getByText('(Seleccionar todo)',{exact:true}).waitFor();
+ const valor=v=>panel.locator('.tabla-filtro-lista label').filter({hasText:v}).locator('input[type=checkbox]');
+ // Quitar la seleccion completa deja la tabla vacia; desde ahi se eligen valores.
+ await panel.locator('.tabla-filtro-todo').uncheck();
+ assert.equal(await visibles(),0,'sin ningun valor elegido no queda ninguna fila');
+ await valor('000456').check();
+ assert.equal(await visibles(),1);
+ await valor('000789').check();
+ assert.equal(await visibles(),2);
+ // El texto se combina con la seleccion dentro de la misma columna.
+ await panel.getByLabel('Filtrar Producto por texto contenido',{exact:true}).fill('0007');
+ assert.equal(await visibles(),1);
+ assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
+ await panel.getByRole('button',{name:'Quitar filtro',exact:true}).click();
+ assert.equal(await visibles(),3,'quitar el filtro devuelve las tres filas');
+ await s.getByRole('button',{name:'Filtrar Producto',exact:true}).click();
+ await s.getByLabel('Solo novedades · ocultar correctos').check();
+ assert.equal(await visibles(),2);
+ // Al cambiar una celda, la tabla se repinta sola y la fila correcta se retira.
+ await s.locator('tbody tr').nth(1).locator('td').nth(1).evaluate(td=>td.textContent='CORRECTO');
+ await p.waitForFunction(()=>document.querySelectorAll('#tabla-prueba-viva tbody tr:not([hidden])').length===1);
+ assert.match(await s.locator('tbody tr:visible').textContent(),/SOBRANTE/);
+ await s.getByLabel('Solo novedades · ocultar correctos').uncheck();
+ assert.equal(await visibles(),3);
 });
 
 
