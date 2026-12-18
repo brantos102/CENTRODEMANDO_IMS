@@ -1,6 +1,6 @@
 import {agruparConteo,ETAPAS} from '../dominio/grupos-conteo.mjs';
 import {politicaConteo} from './politica-conteo.mjs';
-import {resultadoWms} from '../dominio/analisis-wms.mjs';
+import {decimal,textoDecimal,resultadoWms} from '../dominio/analisis-wms.mjs';
 import {filtrosPlanilla} from '../dominio/filtros-planilla.mjs';
 import {ErrorAuth} from '../auth/credenciales.mjs';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -44,6 +44,21 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
  if(res&&!visible)throw new ErrorAuth('SIN_PERMISO','El conteo ciego no permite filtrar por diferencias contra el stock.',403);
  if(opciones?.agrupar!==undefined&&!['','0','1'].includes(opciones.agrupar))throw new ErrorAuth('SOLICITUD_INVALIDA','Agrupación inválida.',400);
  if(opciones?.planilla!==undefined&&!['','0','1'].includes(opciones.planilla))throw new ErrorAuth('SOLICITUD_INVALIDA','Vista inválida.',400);
+ if(opciones?.sugerir){
+  const prefijo=textoBusqueda(opciones.sugerir);
+  if(!prefijo)return {sugerencias:[]};
+  const patronInicio=patron(prefijo).slice(1);
+  const [filas]=await pool.execute(`SELECT DISTINCT l.sku,d.serie,d.posicion FROM ims_op_linea l
+   JOIN ims_op_permiso p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? AND p.puede_contar=1
+   LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id
+   WHERE l.inventario_id=? AND (l.sku COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!' OR d.serie COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!')
+   ${cliente?'AND l.cliente_id=?':''} ORDER BY l.sku,d.serie,d.posicion LIMIT 12`,[principal.actorId,inventarioId,patronInicio,patronInicio,...(cliente?[cliente]:[])]);
+  return {sugerencias:filas};
+ }
+ if(opciones?.revisionSku){
+  if(!nativo||!visible||!cliente||principal.consulta)throw new ErrorAuth('SIN_PERMISO','Revisión no autorizada.',403);
+  return {codigos:resumenSku(await gruposAutorizados(pool,principal,inventarioId,{visible:true}),cliente)};
+ }
  // Resolver sobre los grupos autorizados antes de paginar, sin consultar usuarios ni exponer stock oculto.
  if(nativo&&opciones?.agrupar==='1'&&(opciones.lineaConteo||opciones.lectura)){
   const grupos=await gruposAutorizados(pool,principal,inventarioId,{visible});
@@ -143,4 +158,22 @@ export function resolverLectura(grupos,{lineaConteo,lectura,buscar,posicion,clie
  const series=filas.filter(r=>!['','0','N/A'].includes(canon(r.serie))&&canon(r.serie)===canon(lectura));
  if(series.length)return series;
  return filas.filter(r=>canon(r.sku)===canon(buscar)&&(!posicion||canon(r.posicion)===canon(posicion)));
+}
+
+// Consolidar por código dentro de un solo cliente. Un conteo parcial no es un faltante.
+export function resumenSku(grupos,cliente){
+ const mapa=new Map();
+ for(const {vista:r} of grupos){
+  if(r.cliente_id!==cliente)continue;
+  const sku=r.sku.trim().toUpperCase();
+  const a=mapa.get(sku)??{sku,corte:0n,fisico:0n,unidad:r.unidad||'',mixto:false};
+  if(a.unidad!==(r.unidad||''))a.mixto=true;
+  const stock=decimal(r.depot),fisico=decimal(r.fisico);
+  a.corte=a.corte===null||stock===null?null:a.corte+stock;
+  a.fisico=a.fisico===null||fisico===null?null:a.fisico+fisico;
+  mapa.set(sku,a);
+ }
+ return [...mapa.values()].map(({sku,corte,fisico,unidad,mixto})=>({sku,unidad,mixto,
+  corte:mixto?null:textoDecimal(corte),fisico:mixto?null:textoDecimal(fisico),
+  diferencia:mixto||fisico===null||corte===null?null:textoDecimal(fisico-corte)}));
 }

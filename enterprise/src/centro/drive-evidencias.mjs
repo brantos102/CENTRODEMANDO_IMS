@@ -19,7 +19,7 @@ export async function asegurarObjetoDrive(pool,cuenta,request,{clave,nombre,padr
  await pool.execute("UPDATE ims_cm_drive_objeto SET estado='SUBIDO' WHERE cuenta=? AND clave=? AND drive_id=?",[cuenta,clave,id]);return id;
 }
 export async function sincronizarEvidencia(pool,p,id,k,fetchImpl=fetch){
- const foto=await leerEvidencia(pool,p,id),config=await obtenerConector(pool,'GOOGLE_CALENDAR',k),request=await clienteDrive(config,fetchImpl),carpetas=[];let parent= foto.carpeta_id;
+ const foto=await leerEvidencia(pool,p,id,true),config=await obtenerConector(pool,'GOOGLE_CALENDAR',k),request=await clienteDrive(config,fetchImpl),carpetas=[];let parent= foto.carpeta_id;
  for(let i=0;parent&&i<10;i++){const [[c]]=await pool.execute('SELECT id,padre_id,nombre FROM ims_cm_carpeta WHERE id=?',[parent]);exigir(c,'SOLICITUD_INVALIDA','Carpeta de evidencia no disponible.');carpetas.unshift(c);parent=c.padre_id;}exigir(!parent&&carpetas.length===4,'SOLICITUD_INVALIDA','Revisa la jerarquía sede / año / mes / cliente de la evidencia.');
  let remoto=await asegurarObjetoDrive(pool,config.cuenta,request,{clave:ROOT,nombre:'ITSANET IMS',mime:'application/vnd.google-apps.folder'});
  for(const c of carpetas)remoto=await asegurarObjetoDrive(pool,config.cuenta,request,{clave:'carpeta:'+c.id,nombre:c.nombre,padre:remoto,mime:'application/vnd.google-apps.folder'});

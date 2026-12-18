@@ -237,3 +237,35 @@ dialog.ims-confirmar-lectura{
  #planilla-vista:not(.columnas) #tabla-planilla tbody td[data-campo=accion] .primario{flex-basis:100%}
  #producto-camara video{width:100%;max-height:45dvh;object-fit:contain}
 }
+dialog.ims-revision-stock{box-sizing:border-box;background:white;color:#183459;border:0;border-radius:18px;width:min(620px,96vw);padding:18px;max-height:94dvh;overflow:auto;overflow-wrap:anywhere}
+.ims-revision-stock::backdrop{background:#071933b0}
+dialog.ims-revision-stock :is(button,select,textarea){min-height:44px;white-space:normal;margin:5px 4px 5px 0}
+dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;font-size:16px;background:#f0f5fa;color:#142940}
+.ims-revision-stock article{padding:12px;margin-top:10px;border:1px solid #ccd9ed;border-radius:12px}
+.ims-revision-stock article strong{margin-right:12px}
+.ims-revision-stock button:first-child{float:right}
+#ims-estado-sku{font-size:12px;display:block;white-space:normal}
+
+#ims-ver-lector{display:none}
+@media(max-width:700px),(max-height:500px) and (max-width:960px) and (pointer:coarse){
+ body[data-ims-vista=tabla] #ims-ver-lector{display:inline-block}
+ body.ims-terminal.ims-seleccionado[data-ims-vista=tabla] #ims-panel-conteo:not(.lector-visible) :is(#ims-scan-form,#ims-scan-form+.wms-tools,#form-lineas,#ean-coincidencias+.wms-tools,#ims-herramientas-conteo,.ims-recorrido-conteo){display:none}
+ body[data-ims-vista=tabla] #ims-panel-conteo :is(#ims-ver-lector,#ims-stock-vivo,.ims-alternar-tabla){font-size:13px;padding:8px 10px;margin:3px}
+ body[data-ims-vista=tabla] #ims-panel-conteo #planilla-vista:not(.columnas){border:0;background:transparent;padding:0}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody tr:not([hidden]){background:white;color:#112b49;gap:5px;padding:12px;box-shadow:0 3px 8px #1437640d}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td[data-campo]{background:transparent;color:inherit;border-radius:7px}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td[data-campo=posicion]{order:-3;color:#134ab7;font-size:19px}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td[data-campo=sku]{order:-2;font-size:18px}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td[data-campo^=conteo_]{background:#eff3f8;color:#415776}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td.etapa-activa[data-campo]{background:#e1f2fe;color:#103ea2;box-shadow:inset 0 0 0 2px #2563df}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td.etapa-activa::after{content:'Pendiente';font-size:12px;display:block}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td.etapa-activa{font-size:0}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody tr:not(.ver-notas):has(.primario) .ir-ubicacion{display:none}
+ #planilla-vista:not(.columnas) #tabla-planilla button[data-etapa]::after{content:' · ' attr(data-etapa)}
+ #planilla-vista:not(.columnas) #tabla-planilla tbody td[data-campo=accion] button{min-height:46px;padding:6px 10px;font-weight:650;border-radius:10px}
+ #planilla-vista:not(.columnas) #tabla-planilla td[data-campo=accion] button:not(.primario){color:#183459;background:#edf4fc}
+ #planilla-vista:not(.columnas) #tabla-planilla td[data-campo=accion] button.primario{background:#164acc;color:white;font-size:16px}
+ body.ims-terminal .evidencias-dialogo{box-sizing:border-box;max-width:96vw;max-height:94dvh;overflow:auto;padding:14px}
+ .evidencias-dialogo :is(button,input,textarea){min-height:44px;max-width:100%;font-size:16px}
+ .evidencias-dialogo [role=status]{overflow-wrap:anywhere}
+}

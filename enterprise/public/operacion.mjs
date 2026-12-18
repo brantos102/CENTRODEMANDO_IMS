@@ -224,6 +224,7 @@ function informarPosicionSerie(){
  const lineas=consultaSerie.coincidencias.filter(l=>!$('op-serie-linea').value||l.id===$('op-serie-linea').value);
  const posiciones=[...new Set(lineas.map(l=>l.posicion||'Sin posición'))];
  const distinta=!!actual&&posiciones.length>0&&!posiciones.some(p=>p.trim().toUpperCase()===actual.trim().toUpperCase());
+ document.dispatchEvent(new CustomEvent('ims:sonido',{detail:distinta||consultaSerie.duplicada||consultaSerie.coincidenciasTruncadas||!lineas.length?'error':'lectura'}));
  informe.classList.toggle('serie-otra',distinta);
  $('op-serie-verificar').hidden=!distinta;
  $('op-serie-verificada').checked=false;
@@ -270,7 +271,7 @@ formulario('op-serie-guardar',async()=>{
   Object.assign(b,{lineaId:l.id,versionLinea:l.version,etapa:Number($('op-serie-etapa').value)});
   if($('op-serie-nueva').value)b.nuevaPosicion=$('op-serie-nueva').value;
  }else b.hallazgo={sku:$('op-serie-sku').value,descripcion:$('op-serie-descripcion').value,posicion:$('op-serie-posicion').value,cantidad:'1',lote:$('op-serie-lote').value,observacion:$('op-serie-obs').value,justificacion:$('op-serie-justificacion').value};
- await mutar('serie',b);$('op-serie').value='';await detalle();await cargarHistorial(false);$('op-serie').focus();
+ await mutar('serie',b);document.dispatchEvent(new CustomEvent('ims:sonido',{detail:'guardado'}));$('op-serie').value='';await detalle();await cargarHistorial(false);$('op-serie').focus();
 });
 formulario('op-hallazgo',async()=>{
  await mutar('hallazgo',{inventarioId:state.inv?.id,clienteId:$('op-series-cliente').value,datos:{sku:$('op-hallazgo-sku').value,cantidad:$('op-hallazgo-cantidad').value,

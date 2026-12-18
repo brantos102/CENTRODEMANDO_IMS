@@ -19,5 +19,10 @@ export async function guardarEvidencia(pool,p,s){uuid(s.operacionId);uuid(s.line
  await c.execute('INSERT INTO ims_cm_evidencia(id,actor_id,inventario_id,linea_id,carpeta_id,mime,sha256,nota,contenido) VALUES (?,?,?,?,?,?,?,?,?)',[s.operacionId,p.actorId,l.inventario_id,l.id,d.carpetaId,foto.mime,foto.sha256,nota,foto.contenido]);
  const result={id:s.operacionId,guardada:true,ruta:d.ruta,drive:'PENDIENTE_AUTORIZACION_O_ENVIO'};await c.execute("INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,'evidencia',?,?,'null','null')",[p.actorId,s.operacionId,foto.sha256,JSON.stringify(result)]);return result;
  });}
-export async function listarEvidencias(pool,p,lineaId){return transaccionOperativa(pool,p,async c=>{await acceso(c,p,lineaId);const [fotos]=await c.execute('SELECT id,mime,nota,creado_en FROM ims_cm_evidencia WHERE linea_id=? ORDER BY creado_en,id LIMIT 100',[lineaId]);return {fotos};});}
-export async function leerEvidencia(pool,p,id){return transaccionOperativa(pool,p,async c=>{const [[r]]=await c.execute('SELECT * FROM ims_cm_evidencia WHERE id=?',[uuid(id)]);exigir(r,'SIN_PERMISO','Evidencia no autorizada.');await acceso(c,p,r.linea_id);return r;});}
+export async function listarEvidencias(pool,p,lineaId){return transaccionOperativa(pool,p,async c=>{const linea=await acceso(c,p,lineaId),pf=await perfilCentro(c,p);const [fotos]=await c.execute(`SELECT e.id,e.mime,e.nota,e.creado_en,(e.actor_id=?) propia,EXISTS(SELECT 1 FROM ims_cm_drive_objeto o WHERE o.clave=CONCAT('evidencia:',e.id) AND o.estado='SUBIDO') subido FROM ims_cm_evidencia e WHERE e.linea_id=? ORDER BY e.creado_en DESC,e.id LIMIT 100`,[p.actorId,lineaId]);return {fotos:fotos.map(f=>({...f,puedeEnviar:['ADMIN','LIDER'].includes(pf.rol)||!!(pf.rol==='OPERARIO'&&pf.permisos.contar&&linea.puede_contar&&f.propia)}))};});}
+export async function leerEvidencia(pool,p,id,paraDrive=false){return transaccionOperativa(pool,p,async c=>{const [[r]]=await c.execute('SELECT * FROM ims_cm_evidencia WHERE id=?',[uuid(id)]);exigir(r,'SIN_PERMISO','Evidencia no autorizada.');const linea=await acceso(c,p,r.linea_id);
+ if(paraDrive){
+  const pf=await perfilCentro(c,p);
+  exigir(['ADMIN','LIDER'].includes(pf.rol)||pf.rol==='OPERARIO'&&pf.permisos.contar&&linea.puede_contar&&r.actor_id===p.actorId,'SIN_PERMISO','Solo puedes enviar tus propias fotos.');
+ }
+ return r;});}

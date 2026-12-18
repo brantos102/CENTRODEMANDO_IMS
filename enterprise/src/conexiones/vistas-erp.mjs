@@ -105,6 +105,16 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
    return {...estado(j),...r,filas:r.filas.slice(0,15)};
   },
   paraCrear(actor,id,filtros){const j=buscar(actor,id),r=aplicar(j,filtros);exigir(r.filas.length>0,'ERP_SIN_STOCK','Revisa una consulta completa con stock antes de crear el inventario.',409);return {consultaId:j.id,sede:j.seleccion.sede,creadaEn:j.fecha,seleccion:filtros?{...j.seleccion,filtros}:j.seleccion,...r};},
-  consultar(actor,id,desde=0,conOpciones=false){const j=buscar(actor,id);exigir(Number.isInteger(desde)&&desde>=0&&desde<=maxFilas);const r=estado(j);if(j.resultado){if(conOpciones)r.opciones=opcionesAlcance(j.resultado.filas);r.filas=j.resultado.filas.slice(desde,desde+50);r.siguiente=desde+50<j.resultado.filas.length?desde+50:null;}return r;}
+  consultar(actor,id,desde=0,conOpciones=false){const j=buscar(actor,id);exigir(Number.isInteger(desde)&&desde>=0&&desde<=maxFilas);const r=estado(j);if(j.resultado){if(conOpciones==='saldos')return {...r,saldos:saldosSku(j.resultado.filas)};if(conOpciones)r.opciones=opcionesAlcance(j.resultado.filas);r.filas=j.resultado.filas.slice(desde,desde+50);r.siguiente=desde+50<j.resultado.filas.length?desde+50:null;}return r;}
  };
+}
+
+export function saldosSku(filas){
+ const mapa=new Map();
+ for(const f of filas){
+  const sku=canon(f.sku),clave=JSON.stringify([sku,f.unidad]);
+  const r=mapa.get(clave)??{sku,unidad:f.unidad,total:0n};
+  r.total+=decimal(f.depot);mapa.set(clave,r);
+ }
+ return [...mapa.values()].map(r=>({...r,total:textoDecimal(r.total)}));
 }

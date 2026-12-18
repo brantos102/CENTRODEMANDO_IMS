@@ -125,6 +125,14 @@ export async function consultarCentro(pool,p,recurso,query={}){
  }
  if(recurso==='contexto'){
   const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre');
+  if(pf.permisos.crear){
+   const [asociaciones]=await c.execute(`SELECT DISTINCT ic.cliente_id id,i.sede FROM ims_op_inventario_cliente ic JOIN ims_op_inventario i ON i.id=ic.inventario_id
+    UNION SELECT f.cliente_id,c.sede FROM ims_cm_catalogo_fila f JOIN ims_cm_catalogo c ON c.id=f.catalogo_id WHERE f.cliente_id IS NOT NULL
+    UNION SELECT cl.id,k.sede FROM ims_cm_codigo k JOIN ims_op_cliente cl ON cl.nombre COLLATE utf8mb4_0900_ai_ci=k.cliente COLLATE utf8mb4_0900_ai_ci`);
+   const mapa=new Map(clientes.map(x=>[x.id,x]));
+   for(const x of clientes)x.sedes=[];
+   for(const a of asociaciones)if(pf.sedes.includes(a.sede)&&mapa.has(a.id))mapa.get(a.id).sedes.push(a.sede);
+  }
   const [carpetas]=pf.sedes.length?await c.execute(`SELECT * FROM ims_cm_carpeta WHERE sede IN (${marcador(pf.sedes)}) ORDER BY nombre`,pf.sedes):[[]];
   const [fuentes]=await c.execute('SELECT clave,filas,metadatos,importado_en FROM ims_cm_fuente ORDER BY importado_en,clave');
   return {perfil:pf,clientes,carpetas,personas:pf.rol==='OPERARIO'?[]:await personas(c,pf),fuentes:fuentes.map(x=>({...x,metadatos:parse(x.metadatos)})),hoy:diaEcuador()};
