@@ -14,7 +14,7 @@ await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname,key=path.s
  return r.fulfill({json:{...body,ok:true,version:row.version}});
 }
 const params=new URL(r.request().url()).searchParams;
-if(params.get('lectura')==='AB123'&&params.has('posicion')===filtro)return r.fulfill({json:{datos:[{...row,serie:'S1'}],siguiente:id,acumulado:{...row,etapa:1,firmaGrupo:'a'.repeat(64)}}});
+if(params.get('lectura')==='AB123'&&params.has('posicion')===filtro)return r.fulfill({json:{datos:[{...row,serie:'S1'}],siguiente:id,acumulado:{...row,aviso:'Sin separar por atributos: lote',etapa:1,firmaGrupo:'a'.repeat(64)}}});
 if(params.has('rutaConteo'))return r.fulfill({json:{total:1,contadas:1,tareas:[{estado:'Recontar',posicion:row.posicion,cliente:row.cliente,sku:row.sku}]}});
 if(params.has('sugerir'))return r.fulfill({json:{sugerencias:[row]}});
 if(path==='/api/centro/evidencias'){
@@ -42,7 +42,7 @@ await p.goto('http://localhost/ims?inventario='+id);
  await codigo.fill('AB123');await codigo.press('Enter');
  const body=(await enviado).postDataJSON();
  assert.equal(body.sinSeries,true);assert.equal(Number(body.cantidad),500);
- assert.equal(body.serieEscaneada,undefined);assert.match(dialogos[1],/500 unidades/);
+ assert.equal(body.serieEscaneada,undefined);assert.match(dialogos[1],/500 unidades/);assert.match(dialogos[1],/Sin separar por atributos: lote/);
  assert.deepEqual(errores,[]);
 }finally{await b.close();}
 });

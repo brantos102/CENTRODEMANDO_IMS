@@ -721,8 +721,8 @@ async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento
   if(r.acumulado&&!series.length&&rs.length&&rs.every(l=>normalLectura(l.posicion)===normalLectura(r.acumulado.posicion)&&l.cliente_id===r.acumulado.cliente_id)){
    const g=r.acumulado;
    if(state.soloLectura||state.inv.estado!=='EN_PROCESO'||state.pendientes.length||borradores.size||edicionesCantidad.size)throw Error('Confirma los envíos y borradores antes de contar por cantidad en un inventario abierto.');
-   const encabezado=[state.inv.codigo_operativo,g.cliente,g.sku,g.posicion,g.lote&&'Lote '+g.lote,'C'+g.etapa].filter(Boolean).join(' · ');
-   const valorFisico=prompt(encabezado+'\nCantidad física total sin validar series. Para escanear serie por serie, cancela y lee cada serie.');
+   const encabezado=[state.inv.codigo_operativo,g.cliente,g.sku,g.posicion,g.lote&&'Lote '+g.lote,'C'+g.etapa,g.aviso].filter(Boolean).join(' · ');
+   const valorFisico=prompt(encabezado+'\nCantidad física total sin validar series. Para escanear serie por serie, cancela y lee cada serie.',Number(cantidadEntrada)>1?String(cantidadEntrada):'');
    if(valorFisico===null)return;
    if(!/^\d+$/.test(valorFisico.trim()))throw Error('Ingresa una cantidad entera de unidades.');
    const cantidad=cantidadCaptura(valorFisico.trim());

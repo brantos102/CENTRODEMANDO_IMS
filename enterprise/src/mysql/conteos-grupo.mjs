@@ -1,4 +1,4 @@
-import {permisoSeries,loteSeries} from './series-acumuladas.mjs';
+import {permisoSeries,loteSeries,totalAutorizado} from './series-acumuladas.mjs';
 import {pareceCodigoEnCantidad,avisoCodigoCantidad} from '../../public/modelo.mjs';
 import {normalizarSolicitud,ErrorConteo} from '../dominio/conteo.mjs';
 import {distribuirConteo} from '../dominio/grupos-conteo.mjs';
@@ -24,9 +24,12 @@ export async function guardarConteoGrupo({pool,principal:p,solicitud:s}){
   if(sinSeries){
    exigir(p.centroHabilitado&&sinSeries===true&&!n.serieEscaneada&&!n.observacion.cambiar&&!n.nuevaPosicion.cambiar&&/^\d+(?:\.0+)?$/.test(n.cantidad),'SOLICITUD_INVALIDA','Indica unidades enteras sin serie individual.');
    permiso=await permisoSeries(c,n.inventarioId);
-   g=loteSeries(grupos,g.vista,permiso);
+   const base=g.vista;
+   g=loteSeries(grupos,base,permiso);
+   if(g?.vista.firmaGrupo!==firmaGrupo)g=totalAutorizado(grupos,base,permiso);
    exigir(g&&g.vista.etapa===n.etapa&&g.vista.id===n.lineaId,'VERSION_DESACTUALIZADA','El permiso o las series cambiaron. Repite la lectura.');
    marca='SERIES NO VALIDADAS · C'+n.etapa+' · total del grupo '+Number(n.cantidad)+' unidades · distribución administrativa, identidad física sin verificar';
+   if(g.vista.aviso)marca+=' · '+g.vista.aviso+' · autorización '+permiso.operacion_id;
   }
   exigir(g.vista.version===n.versionEsperada&&g.vista.firmaGrupo===firmaGrupo,'VERSION_DESACTUALIZADA','El grupo cambió. Conserva el borrador y revisa sus capturas.');
   exigir(g.miembros.length<=1000,'SOLICITUD_INVALIDA','El grupo excede mil filas de origen; solicita revisión al administrador.');

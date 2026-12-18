@@ -1,4 +1,4 @@
-import {permisoSeries,loteSeries} from './series-acumuladas.mjs';
+import {permisoSeries,loteSeries,totalAutorizado} from './series-acumuladas.mjs';
 import {agruparConteo,ETAPAS} from '../dominio/grupos-conteo.mjs';
 import {politicaConteo} from './politica-conteo.mjs';
 import {decimal,textoDecimal,resultadoWms} from '../dominio/analisis-wms.mjs';
@@ -204,9 +204,10 @@ export async function resolverCantidadSeries(pool,id,grupos,filas,lectura){
  if(filas.length>1000)return {motivoLectura:'La posición supera el límite de 1000 series. Escanea cada serie.'};
  const permiso=await permisoSeries(pool,id);
  if(!permiso)return {motivoLectura:'El conteo por cantidad sin validar series no está autorizado en este inventario. Escanea cada serie o consulta al líder.'};
- const lote=loteSeries(grupos,filas[0],permiso);
  const ids=new Set(filas.map(r=>r.id));
- if(!lote||lote.miembros.length!==filas.length||!lote.miembros.every(r=>ids.has(r.id)))
-  return {motivoLectura:'Una sola posición, pero las líneas no forman un grupo compatible. Revisa cliente, lote, estado y etapa o escanea las series.'};
- return {acumulado:lote.vista};
+ const lote=loteSeries(grupos,filas[0],permiso);
+ if(lote&&lote.miembros.length===filas.length&&lote.miembros.every(r=>ids.has(r.id)))return {acumulado:lote.vista};
+ const total=totalAutorizado(grupos,filas[0],permiso);
+ if(total&&total.idsVista.length===ids.size&&total.idsVista.every(id=>ids.has(id)))return {acumulado:total.vista};
+ return {motivoLectura:'Revisa cliente, cuenta ERP, unidad y etapas disponibles. Si no hay series pendientes, consulta la tabla.'};
 }

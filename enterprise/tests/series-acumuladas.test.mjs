@@ -43,5 +43,22 @@ test('SKU sin filtro, se comprueba incluso la última serie fuera de la página'
  assert.equal((await leer()).acumulado.posicion,'A');
  assert.match((await leer({posicion:'B'})).motivoLectura,/ubicaciones/);
  assert.match((await leer({},false)).motivoLectura,/autorizado/);
- for(const cambio of [{lote:'X'},{cliente_id:'otro'},{conteo_1:'1'}])assert.equal((await leer(cambio)).acumulado,undefined);
+ assert.match((await leer({lote:'X'})).acumulado.aviso,/lote/);
+ assert.match((await leer({conteo_1:'1'})).acumulado.aviso,/previas/);
+ for(const cambio of [{unidad:'OTRA'},{cliente_id:'otro'},{codigo_cliente_erp:'otro'}])assert.equal((await leer(cambio)).acumulado,undefined);
+});
+import {totalAutorizado} from '../src/mysql/series-acumuladas.mjs';
+test('103 unidades con distintos lotes y etapa parcial: solo asigna las pendientes',()=>{
+ const datos=filas.slice(0,103).map((r,i)=>({...r,lote:i?'A':'B',estado_mercancia:i?'NUV':'DES',conteo_1:i===0?'1':null}));
+ const armar=(rs,p=permiso)=>totalAutorizado(agruparConteo(rs),rs[0],p);
+ const g=armar(datos);
+ assert.equal(g.vista.etapa,1);
+ assert.match(g.vista.aviso,/lote, estado/);
+ const a=distribuirConteo(g.miembros,1,'103');
+ assert.equal(a.length,102);
+ assert.ok(a.every(x=>x.linea.id!=='0'&&Number(x.cantidad)===1));
+ assert.throws(()=>distribuirConteo(g.miembros,1,'0'));
+ assert.equal(armar(datos,null),null);
+ assert.notEqual(armar(datos,{...permiso,operacion_id:'otra'}).vista.firmaGrupo,g.vista.firmaGrupo);
+ for(const cambio of [{puede_contar:false},{unidad:'KG'},{conteo_final:'1'}])assert.equal(armar([datos[0],{...datos[1],...cambio}]),null);
 });
