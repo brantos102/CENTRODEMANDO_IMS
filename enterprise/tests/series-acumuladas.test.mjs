@@ -33,3 +33,15 @@ test('el reporte recupera la advertencia tras editar una nota',()=>{
  marcarSeries(rs,[{resultado:JSON.stringify({marca:'SERIES NO VALIDADAS · 500 unidades'}),despues:JSON.stringify({asignaciones:[{lineaId:'1'}]})}]);
  assert.match(rs[0].observacion,/Revisar.*500 unidades/);assert.equal(rs[1].resultado_series,undefined);
 });
+import {resolverCantidadSeries,resolverLectura} from '../src/mysql/consultas.mjs';
+test('SKU sin filtro, se comprueba incluso la última serie fuera de la página',async()=>{
+ async function leer(cambio={},activo=true){
+  const grupos=agruparConteo([...filas.slice(0,-1),{...filas.at(-1),...cambio}]);
+  const rs=resolverLectura(grupos,{lectura:'ABC',buscar:'ABC'});
+  return resolverCantidadSeries({execute:async()=>[[{...permiso,resultado:JSON.stringify({activo})}]]},'GYE1',grupos,rs,'ABC');
+ }
+ assert.equal((await leer()).acumulado.posicion,'A');
+ assert.match((await leer({posicion:'B'})).motivoLectura,/ubicaciones/);
+ assert.match((await leer({},false)).motivoLectura,/autorizado/);
+ for(const cambio of [{lote:'X'},{cliente_id:'otro'},{conteo_1:'1'}])assert.equal((await leer(cambio)).acumulado,undefined);
+});

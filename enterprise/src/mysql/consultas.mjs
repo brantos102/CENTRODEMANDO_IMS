@@ -78,12 +78,9 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
  if(nativo&&opciones?.agrupar==='1'&&(opciones.lineaConteo||opciones.lectura)){
   const grupos=await gruposAutorizados(pool,principal,inventarioId,{visible});
   const filas=resolverLectura(grupos,{lineaConteo:opciones.lineaConteo,lectura:textoBusqueda(opciones.lectura),buscar,posicion,cliente});
-  let acumulado;
-  if(principal.centroHabilitado&&opciones.lectura&&posicion&&filas.length>1&&filas.length<=1000&&!filas.some(r=>r.serie?.trim().toUpperCase()===opciones.lectura.trim().toUpperCase())){
-   const lote=loteSeries(grupos,filas[0],await permisoSeries(pool,inventarioId));
-   if(lote&&lote.miembros.length===filas.length)acumulado=lote.vista;
-  }
-  return {acumulado,...resultado(filas.filter(r=>r.id>cursor),limite),...politica,agrupacion:true};
+  const grupo=principal.centroHabilitado&&opciones.lectura
+   ?await resolverCantidadSeries(pool,inventarioId,grupos,filas,opciones.lectura):{};
+  return {...grupo,...resultado(filas.filter(r=>r.id>cursor),limite),...politica,agrupacion:true};
  }
  const filtrarColumnas=filtrosPlanilla(opciones?.columnas,visible);
  if(nativo&&(opciones?.agrupar==='1'||opciones?.planilla==='1')){
@@ -196,4 +193,20 @@ export function resumenSku(grupos,cliente){
  return [...mapa.values()].map(({sku,corte,fisico,unidad,mixto})=>({sku,unidad,mixto,
   corte:mixto?null:textoDecimal(corte),fisico:mixto?null:textoDecimal(fisico),
   diferencia:mixto||fisico===null||corte===null?null:textoDecimal(fisico-corte)}));
+}
+
+export async function resolverCantidadSeries(pool,id,grupos,filas,lectura){
+ if(filas.length<2)return {};
+ const canon=v=>String(v??'').trim().toUpperCase();
+ if(filas.some(r=>!['','0','N/A'].includes(canon(r.serie))&&canon(r.serie)===canon(lectura)))return {motivoLectura:'La serie coincide con varias líneas. Revisa la serie y el cliente.'};
+ const posicion=canon(filas[0].posicion);
+ if(!posicion||filas.some(r=>canon(r.posicion)!==posicion))return {motivoLectura:'Hay varias ubicaciones o faltan posiciones. Selecciona una posición exacta.'};
+ if(filas.length>1000)return {motivoLectura:'La posición supera el límite de 1000 series. Escanea cada serie.'};
+ const permiso=await permisoSeries(pool,id);
+ if(!permiso)return {motivoLectura:'El conteo por cantidad sin validar series no está autorizado en este inventario. Escanea cada serie o consulta al líder.'};
+ const lote=loteSeries(grupos,filas[0],permiso);
+ const ids=new Set(filas.map(r=>r.id));
+ if(!lote||lote.miembros.length!==filas.length||!lote.miembros.every(r=>ids.has(r.id)))
+  return {motivoLectura:'Una sola posición, pero las líneas no forman un grupo compatible. Revisa cliente, lote, estado y etapa o escanea las series.'};
+ return {acumulado:lote.vista};
 }
