@@ -31,3 +31,21 @@ test('C1 de una fila pendiente no queda bloqueado por otra equivalente ya comple
  assert.deepEqual(distribuirConteo([completo,fila('b','2')],1,'3').map(r=>[r.linea.id,r.cantidad]),[['b','2.000000000']]);
  assert.throws(()=>distribuirConteo([fila('a','1',{conteo_1:'1',conteo_final:'1'}),fila('b','2',{conteo_1:'2'})],2,'3'),e=>e.codigo==='ETAPA_INVALIDA');
 });
+
+test('el lector prioriza serie exacta aun en otra posición y respeta cliente y permiso',async()=>{
+ const {resolverLectura}=await import('../src/mysql/consultas.mjs');
+ const grupos=agruparConteo([fila('a','1',{sku:'SN88'}),fila('b','1',{serie:'SN88',posicion:'B'}),fila('c','1',{serie:'SN88',cliente_id:'otro'}),fila('d','1',{serie:'SN88',puede_contar:0})]);
+ const q={lectura:'sn88',buscar:'SN88',posicion:'BM-D-72-3',cliente:'cliente'};
+ assert.deepEqual(resolverLectura(grupos,q).map(x=>x.id),['b']);
+ assert.deepEqual(resolverLectura(grupos,{...q,lectura:'ean'}).map(x=>x.id),['a']);
+ assert.deepEqual(resolverLectura(grupos,{...q,lectura:'ean',posicion:'B'}),[]);
+ assert.deepEqual(resolverLectura(grupos,{lineaConteo:'d'}),[]);
+});
+test('captura desde la segunda fila conserva grupo, versión de origen y conteo ciego',async()=>{
+ const {resolverLectura}=await import('../src/mysql/consultas.mjs');
+ const grupos=agruparConteo([fila('a','501',{version:'4'}),fila('b','402',{version:'2'})]);
+ const [r]=resolverLectura(grupos,{lineaConteo:'b'});
+ assert.equal(r.id,'a');assert.equal(r.version,'6');assert.equal(r.versionOrigen,'2');
+ assert.equal(r.firmaGrupo,grupos[0].vista.firmaGrupo);
+ assert.equal(r.filasOrigen,2);assert.ok(!Object.hasOwn(r,'depot'));
+});

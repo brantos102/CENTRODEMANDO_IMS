@@ -15,15 +15,48 @@ document.addEventListener('ims:solicitar-contexto',()=>{if(state.inv)document.di
 const borradorDesactualizado=(r,d)=>!!d&&(d.version!==r.version||d.firmaGrupo!==r.firmaGrupo);
 let filtrosTabla={},metaTabla=null,ultimaCaptura=null,vistaPlanilla=false,temporizadorTabla;
 const columnasPlanilla=[['numero','#'],['codigo_operativo','Inventario'],['fecha_inicio','Fecha inicio'],['fecha_entrega','Fecha entrega'],['cliente','Cliente'],['abc','ABC'],['sku','Producto'],['descripcion','Descripción del producto'],['serie','Serie'],['lote','Lote'],['despacho','N° despacho'],['partida','N° partida'],['categoria','Categoría lógica'],['estado_mercancia','Estado mercancía'],['posicion','Posición'],['unidad','Unidad'],['depot','Stock teórico'],['fisico','Conteo calculado'],['desfase','Desfase'],['resultado','Resultado unidades'],['conteo_1','Conteo No. 1'],['conteo_2','Conteo No. 2'],['conteo_final','Conteo final'],['ajuste','Ajuste'],['motivo','Motivo'],['justificacion','Justificación'],['observacion','Observación'],['nueva_posicion','Nueva posición'],['usuarios','Usuarios de capturas en IMS']];
+async function contarDesdeTabla(origen,boton,info){
+ if(state.soloLectura||state.formulario||state.scanOcupado||state.guardandoMasivo||state.bloquearScope||!state.almacen)return;
+ const c=contexto(),id=state.inv.id;
+ boton.disabled=true;info.textContent='Verificando línea…';
+ try{
+  const q=new URLSearchParams({agrupar:'1',lineaConteo:origen.id,limite:'1'});
+  const respuesta=await api('/api/inventarios/'+id+'/lineas?'+q);
+  if(!actual(c)||id!==state.inv?.id||!vistaPlanilla||!boton.isConnected)return;
+  validarPagina(respuesta,'lineas');
+  const [row]=respuesta.datos;
+  if(!row||row.inventario_id!==id||row.versionOrigen!==origen.version||!row.puede_contar||row.sku!==origen.sku||row.cliente_id!==origen.cliente_id||row.posicion!==origen.posicion)throw Error('La línea cambió o no está disponible. Actualiza la tabla.');
+  if(state.soloLectura||state.inv.estado!=='EN_PROCESO'||state.formulario||state.scanOcupado||state.bloquearScope)throw Error('Captura no disponible en este momento.');
+  if(!siguienteEtapa(row))throw Error('Etapas completas o pendientes de revisión.');
+  if(document.querySelector('#planilla-vista [data-editada]'))throw Error('Guarda las notas editadas antes de contar.');
+  if(state.pendientes.some(p=>p.lineaId===row.id))throw Error('Hay un envío pendiente. Revisa las capturas.');
+  if(borradorDesactualizado(row,borradores.get(row.id)))throw Error('El borrador cambió. Revísalo antes de registrar.');
+  info.textContent='';abrirConteo(row);
+ }catch(error){if(actual(c))info.textContent=error.message;}
+ finally{boton.disabled=false;}
+}
 function pintarPlanilla(){
  const box=$('planilla-vista');box.hidden=!vistaPlanilla;$('captura-tabla').hidden=vistaPlanilla;if(!vistaPlanilla)return;
  const cols=columnasPlanilla.filter(([k])=>state.mostrarTeorico||!['depot','fisico','desfase','resultado','ajuste'].includes(k)),firma=cols.map(c=>c[0]).join('|');let t=box.querySelector('table');
- if(!t||t.dataset.columnas!==firma){t=el('table');t.id='tabla-planilla';t.dataset.busquedaRemota='true';t.dataset.columnas=firma;const h=el('thead'),tr=el('tr');for(const[k,titulo]of cols){const th=el('th',titulo);if(!['numero','codigo_operativo','fecha_inicio','fecha_entrega'].includes(k))th.dataset.campo=k;tr.append(th);}h.append(tr);tr.append(el('th','Acción'));t.append(h,el('tbody'));box.replaceChildren(t);}
- t.tBodies[0].replaceChildren();for(const r of state.lineas){const tr=el('tr');tr.dataset.linea=r.id;for(const[k]of cols){const numerico=['conteo_1','conteo_2','conteo_final','depot','fisico','desfase','ajuste'].includes(k);tr.append(el('td',numerico?mostrarCantidad(r[k]):k.startsWith('fecha_')?(r[k]?.slice(0,10)||'—'):r[k]||'—'));}const td=el('td'),b=el('button','Ir a contar');b.type='button';b.onclick=()=>document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:state.inv.id,posicion:r.posicion||'',sku:r.sku}}));td.append(b);if(r.puede_contar&&!state.soloLectura&&state.inv?.estado==='EN_PROCESO'){
+ if(!t||t.dataset.columnas!==firma){t=el('table');t.id='tabla-planilla';t.dataset.busquedaRemota='true';t.dataset.columnas=firma;const h=el('thead'),tr=el('tr');for(const[k,titulo]of cols){const th=el('th',titulo);if(!['numero','codigo_operativo','fecha_inicio','fecha_entrega'].includes(k))th.dataset.campo=k;tr.append(th);}h.append(tr);tr.append(el('th','Acción'));t.append(h,el('tbody'));const alternar=el('button','Ver columnas y filtros','ims-alternar-tabla secundario');
+ alternar.type='button';alternar.setAttribute('aria-pressed',String(box.classList.contains('columnas')));
+ const rotulo=()=>{const completa=box.classList.contains('columnas');alternar.textContent=completa?'Ver tarjetas':'Ver columnas y filtros';alternar.setAttribute('aria-pressed',String(completa));};
+ alternar.onclick=()=>{box.classList.toggle('columnas');box.scrollLeft=0;rotulo();};
+ rotulo();box.replaceChildren(alternar,t);}
+ t.tBodies[0].replaceChildren();for(const r of state.lineas){const tr=el('tr');tr.dataset.linea=r.id;for(const[k]of cols){const numerico=['conteo_1','conteo_2','conteo_final','depot','fisico','desfase','ajuste'].includes(k);tr.append(el('td',numerico?mostrarCantidad(r[k]):k.startsWith('fecha_')?(r[k]?.slice(0,10)||'—'):r[k]||'—'));}cols.forEach(([k,titulo],i)=>{tr.cells[i].dataset.campo=k;tr.cells[i].dataset.etiqueta=titulo;if(!r[k]&&['serie','lote','estado_mercancia'].includes(k))tr.cells[i].classList.add('sin-atributo');});
+ const td=el('td'),b=el('button','Ir a contar');td.dataset.campo='accion';b.type='button';b.className='ir-ubicacion';b.title='Abrir el conteo por ubicación';b.onclick=()=>document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:state.inv.id,posicion:r.posicion||'',sku:r.sku}}));td.append(b);if(r.puede_contar&&!state.soloLectura&&state.inv?.estado==='EN_PROCESO'){
+ if(state.almacen&&siguienteEtapa(r)){
+  const capturar=el('button','Contar aquí','primario'),info=el('small');capturar.type='button';info.setAttribute('role','status');
+  capturar.disabled=state.bloquearScope;capturar.onclick=()=>contarDesdeTabla(r,capturar,info);td.prepend(capturar,info);
+ }
  for(const [k,n] of [['observacion','observacion'],['nueva_posicion','nuevaPosicion']]){
   const cell=tr.cells[cols.findIndex(([campo])=>campo===k)];if(!cell)continue;
   const input=el('input');input.dataset.nota=n;input.oninput=()=>input.dataset.editada='1';input.value=r[k]||'';input.maxLength=n==='observacion'?2000:255;input.setAttribute('aria-label',k+' '+r.sku);cell.replaceChildren(input);
  }botonNota(td,tr,r);
+ const notas=el('button','Notas y ubicación','ims-ver-notas secundario');notas.type='button';
+ notas.setAttribute('aria-expanded','false');
+ notas.onclick=()=>{const ver=tr.classList.toggle('ver-notas');notas.setAttribute('aria-expanded',String(ver));notas.textContent=ver?'Ocultar notas':'Notas y ubicación';};
+ td.append(notas);
  }tr.append(td);t.tBodies[0].append(tr);}
 }
 document.addEventListener('ims:vista-operativa',e=>{if(e.detail?.inventarioId===state.inv?.id&&e.detail.vista==='conteo'&&vistaPlanilla){vistaPlanilla=false;filtrosTabla.columnas='';void cargarLineas();}});
@@ -223,7 +256,7 @@ function pintarResumenTabla(){
  const ciego=!state.mostrarTeorico;$('ims-politica-conteo').textContent=ciego?'Conteo a ciegas · stock teórico y diferencias ocultos':'Cantidades habilitadas para tu perfil · resultados calculados con reglas IMS';$('ims-politica-conteo').classList.toggle('habilitado',!ciego);$('filtro-resultado-label').hidden=ciego;for(const h of document.querySelectorAll('th[data-teorico]'))h.hidden=ciego;
  resumenConteo($('ims-resumen-conteo'),metaTabla?.totales,{ciego});resumenConteo($('ims-avance-ciego'),metaTabla?.totales,{ciego:true});if(metaTabla)document.dispatchEvent(new CustomEvent('ims:tabla-resumen',{detail:{inventarioId:state.inv?.id,ciego,totales:metaTabla.totales}}));
 }
-function pintarUltimaCaptura(){if(!ultimaCaptura)return;const box=$('ims-resultado-captura'),r=state.lineas.find(l=>l.id===ultimaCaptura.lineaId&&BigInt(l.version)>=BigInt(ultimaCaptura.version));box.hidden=false;box.className='resultado-captura resultado-confirmado';box.replaceChildren(el('strong','Captura confirmada · '+ultimaCaptura.sku),el('p','C'+ultimaCaptura.etapa+': '+mostrarCantidad(ultimaCaptura.cantidad)));if(r)box.append(etiquetaEstado(r));else box.append(el('small','Estado pendiente de actualizar en esta vista.'));}
+function pintarUltimaCaptura(){if(!ultimaCaptura)return;const box=$('ims-resultado-captura'),r=state.lineas.find(l=>l.id===ultimaCaptura.lineaId&&BigInt(l.version)>=BigInt(ultimaCaptura.version));box.hidden=false;box.className='resultado-captura resultado-confirmado';box.replaceChildren(el('strong','Captura confirmada · '+ultimaCaptura.sku+(r?.posicion?' · '+r.posicion:'')),el('p','C'+ultimaCaptura.etapa+': '+mostrarCantidad(ultimaCaptura.cantidad)));if(r)box.append(etiquetaEstado(r));else box.append(el('small','Estado pendiente de actualizar en esta vista.'));}
 document.addEventListener('ims:tabla-total',e=>{if(!state.inv||e.detail?.inventarioId!==state.inv.id)return;state.cancelarEleccion?.();vistaPlanilla=true;state.posicionLineas='';filtrosTabla={};$('form-lineas').reset();document.querySelectorAll('#captura-tabla table,#planilla-vista table').forEach(t=>t.dispatchEvent(new Event('ims:limpiar-tabla')));$('ims-posicion-activa').hidden=true;void cargarLineas(false,'');});
 function pintarLineas(){
  pintarPlanilla();
@@ -265,12 +298,16 @@ function indicarLinea(row){
 }
 $('modal-conteo').addEventListener('close',()=>indicarLinea(null));
 function abrirConteo(row){
-  const etapa=siguienteEtapa(row);if(!etapa||!state.usuario||state.formulario||state.bloquearScope)return;
+  const etapa=siguienteEtapa(row),d=borradores.get(row.id);
+  if(!etapa||!state.usuario||state.soloLectura||state.formulario||state.bloquearScope||state.scanOcupado)return;
+  if(borradorDesactualizado(row,d)){aviso('El borrador cambió. Revísalo antes de registrar.',true);return;}
   indicarLinea(row);
   seleccion={row:{...row},inv:{...state.inv},contexto:contexto(),etapa};
   $('form-conteo').reset();$('conteo-error').textContent='';$('conteo-titulo').textContent=etapa===3?'Registrar conteo final':'Registrar conteo '+etapa;
   $('producto-conteo').textContent=row.sku+' · '+(row.posicion||'Sin posición')+' · '+row.cliente+(row.agrupada?' · '+row.filasOrigen+' filas equivalentes':'');document.querySelector('label[for=cantidad]').textContent=(row.agrupada?'Cantidad total de C':'Cantidad de C')+etapa+(row.agrupada?' · incluye lo ya confirmado':'');
-  $('observacion').value=row.observacion||'';$('nueva-posicion').value=row.nueva_posicion||'';
+  $('producto-conteo').textContent+=[row.serie&&'Serie '+row.serie,row.lote&&'Lote '+row.lote,row.agrupada&&'Indica el total del grupo, incluidas las unidades confirmadas'].filter(Boolean).map(v=>' · '+v).join('');
+  $('cantidad').value=edicionesCantidad.get(row.id)?.valor??d?.cantidad??'';
+  $('observacion').value=d?.observacion??row.observacion??'';$('nueva-posicion').value=d?.nuevaPosicion??row.nueva_posicion??'';
   $('modal-conteo').showModal();$('cantidad').focus();
 }
 async function enviar(record,c){
@@ -285,7 +322,7 @@ async function enviar(record,c){
     throw Error('IMS rechazó C'+record.solicitud.etapa+' de '+record.sku+' ('+mostrarCantidad(record.solicitud.cantidad)+'). La línea cambió. Revisa los conteos actuales antes de volver a registrar.');
   }
   if(!acuseValido(data,record.solicitud))throw Error('La respuesta no confirma esta captura. Conservamos el envío para revisión.');
-  await confirmarPendiente(record.actorId,record.operacionId);try{await retirarBorrador(record.actorId,record.solicitud.inventarioId,record.lineaId);}catch{if(actual(c))aviso('Captura confirmada. El borrador local requiere revisión al actualizar.');}if(actual(c)){borradores.delete(record.lineaId);elegidas.delete(record.lineaId);}document.dispatchEvent(new CustomEvent('ims:captura-confirmada',{detail:{id:record.solicitud.inventarioId}}));
+  await confirmarPendiente(record.actorId,record.operacionId);try{await retirarBorrador(record.actorId,record.solicitud.inventarioId,record.lineaId);}catch{if(actual(c))aviso('Captura confirmada. El borrador local requiere revisión al actualizar.');}if(actual(c)){borradores.delete(record.lineaId);elegidas.delete(record.lineaId);edicionesCantidad.delete(record.lineaId);}document.dispatchEvent(new CustomEvent('ims:captura-confirmada',{detail:{id:record.solicitud.inventarioId}}));
   if(actual(c)){ultimaCaptura={lineaId:record.lineaId,sku:record.sku,etapa:record.solicitud.etapa,cantidad:record.solicitud.cantidad,version:data.version};pintarUltimaCaptura();}
   if(actual(c))aviso(data.repetida?'La operación ya estaba guardada. Confirmación recuperada.':'Conteo guardado y confirmado.');
 }
@@ -301,7 +338,10 @@ $('form-conteo').addEventListener('submit',async e=>{
   let creado=false;
   try{
     const solicitud={operacionId:crypto.randomUUID(),inventarioId:s.inv.id,lineaId:s.row.id,etapa:s.etapa,versionEsperada:s.row.version,cantidad:cantidadCaptura($('cantidad').value)};
+    if(state.soloLectura||state.inv?.id!==s.inv.id||state.inv.estado!=='EN_PROCESO')throw Error('El inventario ya no está disponible para captura.');
     if(s.row.firmaGrupo)solicitud.firmaGrupo=s.row.firmaGrupo;
+    const serie=borradores.get(s.row.id)?.serieEscaneada;
+    if(serie)solicitud.serieEscaneada=serie;
     if($('observacion').value!==(s.row.observacion||''))solicitud.observacion=$('observacion').value;
     if($('nueva-posicion').value!==(s.row.nueva_posicion||''))solicitud.nuevaPosicion=$('nueva-posicion').value;
     const r=await guardarPendiente({operacionId:solicitud.operacionId,actorId:c.actorId,lineaId:s.row.id,solicitud,codigo:s.inv.codigo_operativo,sku:s.row.sku,creado:new Date().toISOString()});
@@ -358,10 +398,33 @@ async function actualizarWms(){
  try{const r=await api('/api/operacion/inventarios/'+id+'/avance');if(!actual(c)||state.inv?.id!==id||seq!==seqWms)return;if(r.conteoCiego&&state.mostrarTeorico){state.mostrarTeorico=false;for(const l of state.lineas)for(const k of ['depot','fisico','desfase','ajuste','resultado'])delete l[k];if(metaTabla){metaTabla.puedeVerTeorico=false;metaTabla.conteoCiego=true;for(const k of ['correctas','diferencias'])delete metaTabla.totales?.[k];}}document.dispatchEvent(new CustomEvent('ims:avance',{detail:r}));const a=r.totales;$('wms-avance').replaceChildren(...[['Líneas autorizadas',a.lineas],['Conteo 1',a.c1],['Conteo 2',a.c2],['Conteo final',a.c3]].map(([t,v])=>{const d=el('div');d.append(el('span',t),el('strong',mostrarEntero(v)));return d;}));$('wms-avance').hidden=false;$('wms-contexto').hidden=false;$('wms-contexto').textContent=r.borrador?'Stock pendiente de activar.':r.conteoCiego?'Conteo ciego: el stock teórico permanece oculto.':'Captura autorizada. Cada producto y ubicación conserva sus conteos independientes.';state.inv.estado=r.estado;for(const [k,h]of [['wms-series','#series'],['wms-analisis','#analisis'],['wms-supervision','']])$(k).href='/operacion?inventario='+id+h;$('wms-analisis').hidden=r.conteoCiego;$('wms-acciones').hidden=false;pintarLineas();}
  catch(e){if(!actual(c)||state.inv?.id!==id)return;if(e.status===403){$('wms-contexto').hidden=false;$('wms-contexto').textContent='Histórico consultable. Las capturas originales permanecen protegidas.';}else if(e.status===401)errorActual(e,c);}
 }
-let cerrarProducto;
-$('producto-escanear').onclick=async()=>{try{$('producto-camara').hidden=false;cerrarProducto=await iniciarCamara($('producto-video'),{alLeer:v=>{$('producto-camara').hidden=true;$('buscar-lineas').value=v;void buscarCodigo();},alFallar:e=>{$('producto-camara').hidden=true;aviso(e.message,true);}});}catch(e){$('producto-camara').hidden=true;aviso(e.message,true);}};
-$('producto-cerrar').onclick=()=>{cerrarProducto?.();$('producto-camara').hidden=true;};window.addEventListener('pagehide',()=>cerrarProducto?.());$('orden-lineas').onchange=pintarLineas;
-let filtroRapidoTimer;$('ims-filtro-rapido').oninput=()=>{clearTimeout(filtroRapidoTimer);filtroRapidoTimer=setTimeout(()=>{$('buscar-lineas').value=$('ims-filtro-rapido').value;void buscarCodigo();},350);};$('ims-camara-rapida').onclick=()=>$('producto-escanear').click();
+let cerrarProducto,turnoCamara=0,desdeCamara=false;
+function detenerProducto(){
+ turnoCamara++;cerrarProducto?.();cerrarProducto=null;$('producto-camara').hidden=true;
+}
+async function camaraProducto(contar){
+ detenerProducto();
+ const turno=turnoCamara,c=contexto(),id=state.inv?.id,posicion=posicionCaptura();
+ const fallo=e=>{if(turno===turnoCamara){detenerProducto();aviso(e.message,true);}};
+ try{
+  $('producto-camara').hidden=false;$('producto-camara').scrollIntoView({block:'nearest'});
+  const cerrar=await iniciarCamara($('producto-video'),{alLeer:v=>{
+   if(turno!==turnoCamara)return;
+   detenerProducto();
+   if(!actual(c)||state.inv?.id!==id||posicion!==posicionCaptura()){aviso('La ubicación cambió. Repite el escaneo.',true);return;}
+   if(contar&&!state.soloLectura&&state.inv?.estado==='EN_PROCESO'){
+    $('ims-scan-codigo').value=v;desdeCamara=true;try{$('ims-scan-form').requestSubmit();}finally{desdeCamara=false;}
+   }else{$('buscar-lineas').value=v;void buscarCodigo();}
+  },alFallar:fallo});
+  if(turno===turnoCamara)cerrarProducto=cerrar;else cerrar();
+ }catch(e){fallo(e);}
+}
+$('producto-escanear').onclick=()=>camaraProducto(false);
+$('producto-cerrar').onclick=detenerProducto;
+window.addEventListener('pagehide',detenerProducto);
+document.addEventListener('ims:sesion-cerrada',detenerProducto);
+$('orden-lineas').onchange=pintarLineas;
+let filtroRapidoTimer;$('ims-filtro-rapido').oninput=()=>{clearTimeout(filtroRapidoTimer);filtroRapidoTimer=setTimeout(()=>{$('buscar-lineas').value=$('ims-filtro-rapido').value;void buscarCodigo();},350);};$('ims-camara-rapida').onclick=()=>camaraProducto(pantallaLector.matches);
 
 async function buscarCodigo(){
  const valor=$('buscar-lineas').value.trim(),c=contexto(),id=state.inv?.id,seq=++seqBusqueda;$('ean-coincidencias').replaceChildren();
@@ -391,7 +454,7 @@ document.addEventListener('ims:buscar-producto',e=>{if(!state.inv||e.detail?.inv
 document.addEventListener('ims:actualizar-capturas',()=>{if(state.inv)void cargarLineas();});
 
 function botonNota(td,tr,row){
- const b=el('button','Guardar notas'),info=el('small');b.type='button';info.setAttribute('role','status');td.append(b,info);
+ const b=el('button','Guardar notas','guardar-notas'),info=el('small');b.type='button';info.setAttribute('role','status');td.append(b,info);
  b.onclick=async()=>{
   if(state.formulario||state.guardandoMasivo||state.scanOcupado)return;
   const c=contexto(),id=state.inv.id;
@@ -422,16 +485,67 @@ async function guardarCantidadFila(row,valor){
 $('ims-guardar-masivo').onclick=async()=>{if(state.formulario||state.guardandoMasivo||state.bloquearScope||state.soloLectura||!state.almacen||!state.inv)return;const c=contexto();state.guardandoMasivo=true;state.formulario=true;let confirmadas=0;try{await lecturas.terminar();await Promise.all([...escriturasBorrador.values()]);for(const [id,edicion]of [...edicionesCantidad]){if(!actual(c))break;await encolarBorrador(edicion.row,edicion.valor);if(edicionesCantidad.get(id)===edicion)edicionesCantidad.delete(id);}await Promise.all([...escriturasBorrador.values()]);for(const id of [...elegidas]){if(!actual(c))break;const d=borradores.get(id),row=state.lineas.find(r=>r.id===id)||d?.fila;if(!d||!row)continue;await enviarBorrador(row,d,c);confirmadas++;}if(actual(c)){aviso(confirmadas+' capturas confirmadas. Las demás conservan su borrador.');await cargarLineas();}}catch(e){errorActual(e,c);}finally{state.guardandoMasivo=false;state.formulario=false;if(actual(c))await actualizarPendientes();}};
 $('ims-todas-filas').onchange=()=>{for(const e of document.querySelectorAll('[data-elegir]')){if(e.disabled||!e.getClientRects().length)continue;e.checked=$('ims-todas-filas').checked;e.checked?elegidas.add(e.dataset.elegir):elegidas.delete(e.dataset.elegir);}};
 $('ims-info-extra').onchange=()=>{document.body.classList.toggle('ims-info-extra',$('ims-info-extra').checked);$('ims-ojo-info').setAttribute('aria-pressed',String($('ims-info-extra').checked));};$('ims-ojo-info').onclick=()=>{$('ims-info-extra').checked=!$('ims-info-extra').checked;$('ims-info-extra').onchange();};
-async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento,clienteIntento}){
+function posicionCaptura(){return state.posicionLineas||filtrosTabla.posicion||'';}
+const pantallaLector=matchMedia('(max-width:700px),(pointer:coarse)');
+const normalLectura=v=>String(v??'').trim().toUpperCase();
+function revisarLectura({row,etapa,politica,base,valor,posicion,otras}){
+ const d=el('dialog',undefined,'ims-confirmar-lectura'),conflicto=!!otras;
+ d.id='ims-revisar-lectura';d.setAttribute('aria-labelledby','ims-revisar-titulo');
+ const titulo=el('h2',conflicto?'Serie en otra posición':politica.serie?'Confirmar serie':'Confirmar conteo C'+etapa);
+ titulo.id='ims-revisar-titulo';titulo.tabIndex=-1;titulo.autofocus=true;
+ d.append(titulo);
+ if(conflicto){
+  d.append(el('p','Serie '+valor),el('strong','Estás en '+posicion),el('p','Posición registrada en IMS','ims-dato-lector'),el('strong',otras.join(' · '),'ims-total-lector'),el('p','Verifica la ubicación física antes de continuar. No se registró ninguna unidad.'));
+ }else{
+  d.append(el('strong',row.sku+' · '+(row.posicion||'Sin posición')),el('p',[row.cliente,row.descripcion,row.lote&&'Lote '+row.lote].filter(Boolean).join(' · ')));
+  if(politica.serie)d.append(el('p','Serie '+row.serie+' · C'+etapa));
+  if(row.agrupada)d.append(el('p','Total para '+row.filasOrigen+' filas equivalentes, incluidas las unidades ya confirmadas.'));
+  const calculo=politica.serie?'1 unidad':politica.guardar?mostrarCantidad(politica.cantidad):mostrarCantidad(base)+' + 1 = '+mostrarCantidad(politica.cantidad);
+  d.append(el('p',politica.serie?'Cantidad fija':politica.guardar?'Nuevo total digitado · sustituye el borrador':'Acumulado con esta lectura','ims-dato-lector'),el('strong',calculo,'ims-total-lector'));
+  if(politica.guardar&&!politica.serie)d.append(el('p','Total anterior · '+mostrarCantidad(base)));
+  if(!politica.serie)d.append(el('small','Para seguir sumando en C'+etapa+', conserva el borrador. Registrar confirma esta etapa.'));
+ }
+ return new Promise(resolve=>{
+  const accion=(texto,valor,clase)=>{const b=el('button',texto,clase);b.type='button';b.onclick=()=>d.close(valor);d.append(b);};
+  if(!conflicto){
+   accion('Registrar '+mostrarCantidad(politica.cantidad)+' en C'+etapa,'registrar','primario');
+   if(!politica.serie)accion('Conservar borrador y seguir','borrador','secundario');
+  }
+  accion(conflicto?'Volver al lector':'Cancelar','cancelar','secundario');
+  // El Enter final del lector nunca debe confirmar otra lectura.
+  d.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+  const cancelar=()=>d.close('cancelar');
+  state.cancelarEleccion=cancelar;
+  d.onclose=()=>{
+   if(state.cancelarEleccion===cancelar)state.cancelarEleccion=null;
+   d.remove();
+   // Chromium puede restaurar el foco visual sin reactivar la entrada del lector físico.
+   const lector=$('ims-scan-codigo');
+   if(document.activeElement===lector){lector.blur();lector.focus({preventScroll:true});}
+   resolve(d.returnValue||'cancelar');
+  };
+  document.body.append(d);d.showModal();
+ });
+}
+async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento,clienteIntento,forzarRevision}){
  if(!actual(c)||state.inv?.id!==id)throw Error('La lectura pertenece a otro inventario.');
- if(state.posicionLineas!==posicionIntento)throw Error('La ubicación cambió. Repite la lectura en la ubicación elegida.');
+ if(posicionCaptura()!==posicionIntento||filtrosTabla.cliente!==clienteIntento)throw Error('La ubicación cambió. Repite la lectura en la ubicación elegida.');
  state.scanOcupado=true;
  try{
   let sku=valor;if(state.centroDisponible){const r=await api('/api/centro/ean?'+new URLSearchParams({inventario:id,codigo:valor}));if(!actual(c))return;if(r.ambigua)throw Error('EAN con varios productos: elige el producto en la búsqueda antes de contar.');if(r.coincidencias.length)sku=r.coincidencias[0].sku;}
-  const q=new URLSearchParams({buscar:sku,limite:'100'});if(location.pathname==='/ims')q.set('agrupar','1');if(vistaPlanilla)q.set('planilla','1');if(posicionIntento)q.set('posicion',posicionIntento);if(clienteIntento)q.set('cliente',clienteIntento);
+  const q=new URLSearchParams({buscar:sku,limite:'100',lectura:valor,agrupar:'1'});
+  if(posicionIntento)q.set('posicion',posicionIntento);
+  if(clienteIntento)q.set('cliente',clienteIntento);
   const r=await api('/api/inventarios/'+id+'/lineas?'+q);if(!actual(c))return;validarPagina(r,'lineas');
-  const rs=r.datos.filter(l=>(l.sku.toUpperCase()===sku.toUpperCase()||l.serie?.toUpperCase()===valor.toUpperCase())&&l.puede_contar);
+  if(state.inv?.id!==id||posicionCaptura()!==posicionIntento||filtrosTabla.cliente!==clienteIntento)throw Error('La ubicación cambió. Repite la lectura.');
+  const autorizadas=r.datos.filter(l=>l.inventario_id===id&&l.puede_contar&&(!clienteIntento||l.cliente_id===clienteIntento));
+  const series=autorizadas.filter(l=>!['','0','N/A'].includes(normalLectura(l.serie))&&normalLectura(l.serie)===normalLectura(valor));
+  const rs=(series.length?series:autorizadas.filter(l=>normalLectura(l.sku)===normalLectura(sku))).filter(l=>!posicionIntento||normalLectura(l.posicion)===normalLectura(posicionIntento));
   if(r.siguiente)throw Error('Hay más coincidencias. Selecciona primero una ubicación exacta.');
+  if(series.length&&!rs.length){
+   await revisarLectura({valor,posicion:posicionIntento,otras:[...new Set(series.map(l=>l.posicion||'Sin posición'))]});
+   return;
+  }
   if(!rs.length)throw Error('No hay una línea autorizada para ese código en esta ubicación.');
   let row=rs[0];if(rs.length>1){
    row=await new Promise((resolve,reject)=>{state.cancelarEleccion=()=>{state.cancelarEleccion=null;$('ims-scan-coincidencias').replaceChildren();reject(Error('La selección cambió. Repite la lectura.'));};const box=$('ims-scan-coincidencias');box.replaceChildren(el('strong','Elige qué existencia estás contando. Las demás se conservan.'));
@@ -439,7 +553,7 @@ async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento
     const cancelar=el('button','Cancelar esta lectura');cancelar.type='button';cancelar.onclick=()=>{state.cancelarEleccion=null;box.replaceChildren();reject(Error('Lectura cancelada sin modificar capturas.'));};box.append(cancelar);
    });
   }
-  if(!actual(c)||state.inv?.id!==id||state.posicionLineas!==posicionIntento)throw Error('El inventario o la ubicación cambió. Repite la lectura.');
+  if(!actual(c)||state.inv?.id!==id||posicionCaptura()!==posicionIntento||filtrosTabla.cliente!==clienteIntento)throw Error('El inventario o la ubicación cambió. Repite la lectura.');
   const pendiente=siguienteEtapa(row);
   if(!pendiente){
    if([row.conteo_1,row.conteo_2,row.conteo_final].every(v=>v!==null)){document.dispatchEvent(new CustomEvent('ims:abrir-ajuste',{detail:{inventarioId:id,linea:row}}));aviso('C1, C2 y C3 completos. Revisa el ajuste e indica motivo y justificación; no se registró otra captura.');return;}
@@ -448,20 +562,32 @@ async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento
   etapa=pendiente;$('ims-scan-etapa').value=String(etapa);
 
 
-  const anterior=borradores.get(row.id);if(borradorDesactualizado(row,anterior))throw Error('La línea cambió. Revisa el borrador antes de seguir sumando.');
-  state.lineas=state.lineas.some(l=>l.id===row.id)?state.lineas.map(l=>l.id===row.id?row:l):[row,...state.lineas];
+  await escriturasBorrador.get(row.id);
+  const anterior=borradores.get(row.id);
+  if(borradorDesactualizado(row,anterior)||edicionesCantidad.has(row.id))throw Error('Revisa el borrador de la fila antes de seguir sumando.');
+  if(state.pendientes.some(p=>p.lineaId===row.id))throw Error('La línea tiene un envío pendiente. Revisa las capturas pendientes.');
+  const base=anterior?.cantidad||row['registrado_'+['conteo_1','conteo_2','conteo_final'][etapa-1]]||'0';
+  const politica=politicaLectura({serie:row.serie,cantidadEntrada,anterior:base}),cantidad=cantidadCaptura(politica.cantidad);
+  let registrar=politica.guardar;
+  if(pantallaLector.matches||forzarRevision){
+   const opcion=await revisarLectura({row,etapa,politica,base,valor});
+   if(opcion==='cancelar')return;
+   registrar=opcion==='registrar';
+  }
+  if(!actual(c)||state.inv?.id!==id||posicionCaptura()!==posicionIntento||filtrosTabla.cliente!==clienteIntento||state.soloLectura||state.inv.estado!=='EN_PROCESO'||state.bloquearScope||borradores.get(row.id)!==anterior)throw Error('La captura cambió. Revisa el inventario antes de continuar.');
+  if(!vistaPlanilla)state.lineas=state.lineas.some(l=>l.id===row.id)?state.lineas.map(l=>l.id===row.id?row:l):[row,...state.lineas];
   indicarLinea(row);
-  const politica=politicaLectura({serie:row.serie,cantidadEntrada,anterior:anterior?.cantidad??row['registrado_'+['conteo_1','conteo_2','conteo_final'][etapa-1]]??'0'}),cantidad=politica.cantidad;
   await encolarBorrador(row,cantidad,politica.serie&&String(row.serie).trim().toUpperCase()===valor.trim().toUpperCase()?{serieEscaneada:valor}:{});ultimaCaptura=null;
-  const box=$('ims-resultado-captura');box.hidden=false;box.className='resultado-captura resultado-borrador';box.replaceChildren(el('strong','Lectura preparada · '+row.sku),el('p','C'+etapa+': '+mostrarCantidad(cantidad)+' · '+row.posicion),el('p',politica.serie?'Serie identificada: se registra exactamente 1 unidad.':politica.guardar?'Registrando la cantidad total digitada…':'Acumulado por unidades sin confirmar. Guardar masivo confirma las capturas seleccionadas.'));
-  if(politica.guardar){state.formulario=true;try{await enviarBorrador(row,borradores.get(row.id),c);await cargarLineas();}finally{state.formulario=false;await actualizarPendientes();}}
- }finally{state.scanOcupado=false;}
+  const box=$('ims-resultado-captura');box.hidden=false;box.className='resultado-captura resultado-borrador';box.replaceChildren(el('strong','Lectura preparada · '+row.sku),el('p','C'+etapa+': '+mostrarCantidad(cantidad)+' · '+row.posicion),el('p',politica.serie?'Serie identificada: se registra exactamente 1 unidad.':registrar?'Registrando el total…':'Acumulado por unidades sin confirmar. Guardar masivo confirma las capturas seleccionadas.'));
+  if(registrar){state.formulario=true;try{await enviarBorrador(row,borradores.get(row.id),c);if(actual(c)&&state.inv?.id===id){if(pantallaLector.matches&&$('ims-scan-cantidad').value===cantidadEntrada)$('ims-scan-cantidad').value='1';await cargarLineas();}}finally{state.formulario=false;await actualizarPendientes();}}
+ }finally{state.scanOcupado=false;if(actual(c)&&state.inv?.id===id&&!document.querySelector('dialog[open]'))$('ims-scan-codigo').focus();}
 }
 $('ims-localizar-codigo').onclick=()=>{const codigo=$('ims-scan-codigo').value.trim()||$('ims-filtro-rapido').value.trim()||$('buscar-lineas').value.trim();if(!codigo){aviso('Escribe un SKU, EAN o serie para localizar sus ubicaciones.');return;}state.cancelarEleccion?.();document.dispatchEvent(new CustomEvent('ims:ver-localizacion',{detail:{inventarioId:state.inv?.id,codigo}}));};
 $('ims-scan-form').onsubmit=e=>{
- e.preventDefault();if((state.formulario&&!state.scanOcupado)||state.guardandoMasivo||state.bloquearScope||!state.almacen||!state.inv||state.soloLectura){aviso('Espera a que termine el guardado antes de registrar otra lectura.',true);return;}
+ e.preventDefault();if(state.cancelarEleccion||(state.formulario&&!state.scanOcupado)||state.guardandoMasivo||state.bloquearScope||!state.almacen||!state.inv||state.inv.estado!=='EN_PROCESO'||state.soloLectura){aviso('Espera a que termine el guardado antes de registrar otra lectura.',true);return;}
  const valor=$('ims-scan-codigo').value.trim();if(!valor)return;
- const lectura={c:contexto(),id:state.inv.id,valor,etapa:Number($('ims-scan-etapa').value),cantidadEntrada:$('ims-scan-cantidad').value,posicionIntento:state.posicionLineas,clienteIntento:filtrosTabla.cliente};
+ if(vistaPlanilla&&document.querySelector('#planilla-vista [data-editada]')){aviso('Guarda primero las notas de la tabla.',true);return;}
+ const lectura={forzarRevision:desdeCamara,c:contexto(),id:state.inv.id,valor,etapa:Number($('ims-scan-etapa').value),cantidadEntrada:$('ims-scan-cantidad').value,posicionIntento:posicionCaptura(),clienteIntento:filtrosTabla.cliente};
  $('ims-scan-codigo').value='';$('ims-scan-codigo').focus();void lecturas.agregar(()=>procesarLectura(lectura)).catch(e=>errorActual(e,lectura.c));
 };
 

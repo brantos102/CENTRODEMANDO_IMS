@@ -219,8 +219,20 @@ $('op-camara-abrir').addEventListener('click',async()=>{
  }catch(e){if(ep===camaraEpoch){cerrarCamara();aviso(e.message,true);}}
 });
 $('op-camara-cerrar').addEventListener('click',cerrarCamara);addEventListener('pagehide',cerrarCamara);document.addEventListener('visibilitychange',()=>{if(document.hidden)cerrarCamara();});
-$('op-serie-linea').addEventListener('change',()=>{$('op-serie-posicion').value=consultaSerie?.coincidencias.find(l=>l.id===$('op-serie-linea').value)?.posicion||'';});
-function limpiarSerie(){consultaSerie=null;$('op-serie-guardar').hidden=true;$('op-serie-informe').textContent='';$('op-serie-similar').checked=false;}
+function informarPosicionSerie(){
+ const informe=$('op-serie-informe'),actual=$('ims-series-dialog')?.dataset.posicion||'';
+ const lineas=consultaSerie.coincidencias.filter(l=>!$('op-serie-linea').value||l.id===$('op-serie-linea').value);
+ const posiciones=[...new Set(lineas.map(l=>l.posicion||'Sin posición'))];
+ const distinta=!!actual&&posiciones.length>0&&!posiciones.some(p=>p.trim().toUpperCase()===actual.trim().toUpperCase());
+ informe.classList.toggle('serie-otra',distinta);
+ $('op-serie-verificar').hidden=!distinta;
+ $('op-serie-verificada').checked=false;
+ if(distinta)$('op-serie-posicion').value='';
+ informe.textContent=[distinta?'Atención, estás en '+actual+'. La serie corresponde a otra posición.':'',posiciones.length?'Ubicación en IMS · '+posiciones.join(' / '):'',consultaSerie.mensaje].filter(Boolean).join(' ');
+ if(distinta)informe.scrollIntoView({block:'nearest'});
+}
+$('op-serie-linea').addEventListener('change',()=>{$('op-serie-posicion').value=consultaSerie?.coincidencias.find(l=>l.id===$('op-serie-linea').value)?.posicion||'';if(consultaSerie)informarPosicionSerie();});
+function limpiarSerie(){consultaSerie=null;$('op-serie-informe').classList.remove('serie-otra');$('op-serie-guardar').hidden=true;$('op-serie-informe').textContent='';$('op-serie-similar').checked=false;}
 function actualizarSeries(){
  const anterior=$('op-series-cliente').value;
  $('op-series-cliente').replaceChildren(...state.inv.perfiles.map(p=>new Option(state.contexto.clientes.find(c=>c.id===p.cliente_id)?.nombre||p.nombre||p.cliente_id,p.cliente_id)));
@@ -240,15 +252,17 @@ formulario('op-serie-consultar',async()=>{
  if(state.inv?.id!==id||$('op-series-cliente').value!==clienteId||$('op-serie').value!==serie)return;
  if(typeof r.duplicada!=='boolean'||!Array.isArray(r.coincidencias)||!Array.isArray(r.parecidas)||typeof r.serie!=='string')throw Error('Consulta de serie incompleta.');
  consultaSerie={...r,inventarioId:id,clienteId};
- $('op-serie-informe').textContent=r.duplicada?'La serie ya fue registrada.':r.coincidenciasTruncadas?'Hay demasiadas coincidencias; solicita revisar el stock.':(r.coincidencias.length?'Coincide con stock. Selecciona la línea y etapa correctas.':'Serie sin coincidencia: completa el hallazgo.')+(r.parecidas.length?' Series parecidas registradas: '+r.parecidas.join(', '):'');
+ consultaSerie.mensaje=r.duplicada?'La serie ya fue registrada.':r.coincidenciasTruncadas?'Hay demasiadas coincidencias; solicita revisar el stock.':(r.coincidencias.length?'Coincide con stock. Selecciona la línea y etapa correctas.':'Serie sin coincidencia: completa el hallazgo.')+(r.parecidas.length?' Series parecidas registradas: '+r.parecidas.join(', '):'');
  $('op-serie-guardar').hidden=r.duplicada||r.coincidenciasTruncadas;
  $('op-serie-posicion').value=r.coincidencias.length===1?(r.coincidencias[0]?.posicion||''):'';$('op-serie-nueva').value='';$('op-serie-nueva-panel').hidden=!r.coincidencias.length;
  $('op-serie-conocida').hidden=!r.coincidencias.length;$('op-serie-hallazgo').hidden=!!r.coincidencias.length;
  $('op-serie-similar-panel').hidden=!r.parecidas.length;
  $('op-serie-linea').replaceChildren(...(r.coincidencias.length>1?[new Option('Selecciona la línea y ubicación exactas','')]:[]),...r.coincidencias.map(l=>new Option(l.sku+' · '+(l.posicion||'Sin posición')+' · C1/C2/C3: '+[l.conteo_1,l.conteo_2,l.conteo_final].map(formatearCantidad).join(' / '),l.id)));
+ informarPosicionSerie();
 });
 formulario('op-serie-guardar',async()=>{
  const q=consultaSerie;if(!q||q.inventarioId!==state.inv?.id||q.clienteId!==$('op-series-cliente').value||q.serie!==$('op-serie').value.trim().toUpperCase())throw Error('Vuelve a consultar la serie.');
+ if(!$('op-serie-verificar').hidden&&(!$('op-serie-verificada').checked||!$('op-serie-posicion').value.trim()))throw Error('Confirma la diferencia e indica la posición física observada.');
  if(q.parecidas.length&&!$('op-serie-similar').checked)throw Error('Revisa las series parecidas y confirma antes de registrar.');
  const b={inventarioId:q.inventarioId,clienteId:q.clienteId,serie:q.serie,confirmarSimilar:$('op-serie-similar').checked,posicion:$('op-serie-posicion').value};
  if(q.coincidencias.length){

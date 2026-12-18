@@ -10,9 +10,13 @@ const id='11111111-1111-4111-8111-111111111111',inv={id,codigo_operativo:'261215
 const perfil={rol:'OPERARIO',sedes:['GYE'],permisos:{contar:true},modulos:{}};
 const api={'mapa-inventario':{posiciones:[{posicion:row.posicion,lineas:1,c1:0,c2:0,c3:0}]},ean:{coincidencias:[]},sesion:{usuario:{actorId:id,nombre:'Operario Demo',correo:'demo'},csrf:'abc',centroDisponible:true,operacionNativa:true,soloLectura:false},perfil:{perfil},inventario:{inventario:inv},inventarios:{datos:[inv],siguiente:null},lineas:{datos:[row],siguiente:null},resumen:{totales:{conteos:'0',lineas:'0',clientes:'0',sedes:'0'},clientes:[],consultado_en:new Date().toISOString()},avance:{conteoCiego:true},presencia:{usuarios:[]}};
 await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname,key=path.split('/').pop();if(path==='/api/conteos'){
- const body=r.request().postDataJSON();envios.push(body);row.conteo_1=body.cantidad;row.version='1';
- return r.fulfill({json:{...body,ok:true,version:'1'}});
+ const body=r.request().postDataJSON();envios.push(body);row[['conteo_1','conteo_2','conteo_final'][body.etapa-1]]=body.cantidad;row.version=String(+row.version+1);
+ return r.fulfill({json:{...body,ok:true,version:row.version}});
 }
+const params=new URL(r.request().url()).searchParams;
+if(params.has('lineaConteo'))return r.fulfill({json:{datos:[{...row,versionOrigen:row.version}],siguiente:null}});
+if(params.get('lectura')==='SN888')return r.fulfill({json:{datos:[{...row,serie:'SN888',posicion:'B2G6-G-77-1'}],siguiente:null}});
+if(params.get('lectura')==='SN555')return r.fulfill({json:{datos:[{...row,serie:'SN555'}],siguiente:null}});
 return path.startsWith('/api/')||path==='/salud'?r.fulfill({json:api[key]||{}}):r.fulfill({path:'public/'+(path==='/ims'?'index.html':path.slice(8))}).catch(()=>r.abort())});
 await p.goto('http://localhost/ims?inventario='+id);
 
@@ -33,12 +37,32 @@ await p.goto('http://localhost/ims?inventario='+id);
  await el('#ims-movil-mas').click();assert.ok(await el('#ims-tema').isHidden());
  await el('#ims-movil-hardware').click();
  assert.equal(await codigo.getAttribute('inputmode'),'none');
+ await p.keyboard.type('SN888');await p.keyboard.press('Enter');
+ const dialog=el('#ims-revisar-lectura');
+ await dialog.waitFor();assert.match(await dialog.innerText(),/B2G6-G-77-1/);
+ assert.match(await dialog.innerText(),/B2G6-G-56-2/);
+ assert.equal(await dialog.locator('button').count(),1);
+ await dialog.locator('button').click();await p.waitForFunction(()=>!document.querySelector('#ims-revisar-lectura'));
+ await p.keyboard.type('SN555');await p.keyboard.press('Enter');await dialog.waitFor();
+ assert.match(await dialog.innerText(),/1 unidad/);await p.keyboard.press('Enter');assert.ok(await dialog.isVisible());
+ await dialog.getByText('Cancelar',{exact:true}).click();await p.waitForFunction(()=>!document.querySelector('#ims-revisar-lectura'));
+ assert.equal(envios.length,0);
  for(const n of [1,2]){
   await p.keyboard.type('AB123');await p.keyboard.press('Enter');
+  await el('#ims-revisar-lectura').waitFor();
+  assert.ok((await el('.ims-total-lector').innerText()).includes('= '+n));
+  await p.getByText('Conservar borrador y seguir',{exact:true}).click();
   await p.waitForFunction(n=>document.querySelector('#ims-resultado-captura').innerText.includes('C1: '+n),n);
   assert.ok(await codigo.evaluate(e=>e===document.activeElement));
  }
  assert.equal(envios.length,0);
+ await el('#ims-scan-cantidad').fill('8');await codigo.fill('AB123');await codigo.press('Enter');
+ await dialog.waitFor();assert.equal(await dialog.locator('.ims-total-lector').innerText(),'8');
+ assert.match(await dialog.innerText(),/Total anterior · 2/);
+ await dialog.getByText('Cancelar',{exact:true}).click();
+ await p.waitForFunction(()=>!document.querySelector('#ims-revisar-lectura'));
+ assert.equal(await el('[data-borrador]').first().inputValue(),'2');assert.equal(envios.length,0);
+ await el('#ims-scan-cantidad').fill('1');
  await el('#ims-movil-hardware').click();
  assert.equal(await codigo.getAttribute('inputmode'),null);
  await el('#ims-movil-filas').click();
@@ -55,9 +79,54 @@ await p.goto('http://localhost/ims?inventario='+id);
  await el('#ims-tabs [data-vista=tabla]').click();
  await el('#planilla-vista').waitFor();
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),360);
+ const contar=el('#tabla-planilla').getByText('Contar aquí',{exact:true});await contar.waitFor();
+ await contar.scrollIntoViewIfNeeded();
+ await el('#tabla-planilla .ims-ver-notas').click();
+ assert.ok(await el('#tabla-planilla [data-nota=observacion]').isVisible());
+ await el('#tabla-planilla .ims-ver-notas').click();
+ assert.ok(await el('#tabla-planilla').evaluate(t=>t.scrollWidth<=t.clientWidth));
+ await el('.ims-alternar-tabla').click();assert.ok(await el('#tabla-planilla thead').isVisible());
+ await el('.ims-alternar-tabla').click();await contar.click();
+ await el('#modal-conteo').waitFor();
+ await el('#cantidad').fill('45');await el('#guardar-conteo').click();
+ await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura').innerText.includes('C2: 45'));
+ assert.equal(envios.length,2);assert.equal(envios[1].etapa,2);
+ await p.waitForFunction(()=>document.querySelector('#tabla-planilla td[data-campo=conteo_2]')?.textContent==='45');
+ await p.evaluate(()=>{
+  window.BarcodeDetector=class{async detect(){return [{rawValue:'SN555'}]}};
+  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>new MediaStream()}});
+  Object.defineProperties(document.querySelector('#producto-video'),{readyState:{value:3},play:{value:async()=>{}}});
+ });
+ await el('#ims-camara-rapida').click();await dialog.waitFor();
+
+ assert.equal(envios.length,2);await dialog.locator('.primario').click();
+ await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura.resultado-confirmado')?.innerText.includes('C3: 1'));
+ assert.equal(envios.length,3);assert.equal(envios[2].serieEscaneada,'SN555');
  await p.setViewportSize({width:1366,height:820});
  await el('#ims-movil-mas').waitFor({state:'hidden'});
  assert.ok(await el('#ims-tema').isVisible());
  assert.deepEqual(errores,[]);
 }finally{await b.close()}
+});
+
+test('series físicas advierte otra posición y exige comprobarla para registrar',async t=>{
+ const {readFile}=await import('node:fs/promises');
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:360,height:640}});
+ const html=await readFile('public/operacion.html','utf8'),js=await readFile('public/operacion.mjs','utf8');
+ const inicio=html.indexOf('<p id="op-serie-informe"');
+ await p.setContent('<div id="ims-series-dialog" data-posicion="A-01"></div><input id="op-series-cliente" value="c"><input id="op-serie" value="SN1">'+html.slice(inicio,html.indexOf('</form>',inicio)+7));
+ await p.addScriptTag({content:[
+  "const $=id=>document.getElementById(id),state={inv:{id:'i'}},formulario=(_,fn)=>window.enviar=fn,mutar=async(_,b)=>window.envio=b,detalle=async()=>{},cargarHistorial=async()=>{};let consultaSerie={mensaje:'Una unidad',clienteId:'c',inventarioId:'i',serie:'SN1',parecidas:[],coincidencias:[{id:'l',posicion:'B-02',version:'0'}]};",
+  js.slice(js.indexOf('function informarPosicionSerie'),js.indexOf('function limpiarSerie')),
+  js.slice(js.indexOf("formulario('op-serie-guardar'"),js.indexOf("formulario('op-hallazgo'")),
+  "$('op-serie-guardar').hidden=false;$('op-serie-linea').add(new Option('B-02','l'));$('op-serie-linea').dispatchEvent(new Event('change'));"
+ ].join('\n')});
+ assert.match(await p.innerText('#op-serie-informe'),/A-01.*B-02/);
+ assert.equal(await p.inputValue('#op-serie-posicion'),'');
+ await assert.rejects(p.evaluate(()=>window.enviar()),/Confirma la diferencia/);
+ await p.check('#op-serie-verificada');await p.fill('#op-serie-posicion','A-01');
+ await p.evaluate(()=>window.enviar());
+ assert.equal(await p.evaluate(()=>window.envio.posicion),'A-01');
 });

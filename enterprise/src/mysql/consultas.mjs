@@ -44,6 +44,12 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
  if(res&&!visible)throw new ErrorAuth('SIN_PERMISO','El conteo ciego no permite filtrar por diferencias contra el stock.',403);
  if(opciones?.agrupar!==undefined&&!['','0','1'].includes(opciones.agrupar))throw new ErrorAuth('SOLICITUD_INVALIDA','Agrupación inválida.',400);
  if(opciones?.planilla!==undefined&&!['','0','1'].includes(opciones.planilla))throw new ErrorAuth('SOLICITUD_INVALIDA','Vista inválida.',400);
+ // Resolver sobre los grupos autorizados antes de paginar, sin consultar usuarios ni exponer stock oculto.
+ if(nativo&&opciones?.agrupar==='1'&&(opciones.lineaConteo||opciones.lectura)){
+  const grupos=await gruposAutorizados(pool,principal,inventarioId,{visible});
+  const filas=resolverLectura(grupos,{lineaConteo:opciones.lineaConteo,lectura:textoBusqueda(opciones.lectura),buscar,posicion,cliente});
+  return {...resultado(filas.filter(r=>r.id>cursor),limite),...politica,agrupacion:true};
+ }
  const filtrarColumnas=filtrosPlanilla(opciones?.columnas,visible);
  if(nativo&&(opciones?.agrupar==='1'||opciones?.planilla==='1')){
   const grupos=await gruposAutorizados(pool,principal,inventarioId,{visible,sinAgrupar:opciones?.planilla==='1',usuarios:true}),todos=grupos.map(g=>g.vista),canon=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es'),incluye=(a,b)=>canon(a).includes(canon(b));
@@ -122,4 +128,19 @@ export async function gruposAutorizados(c,p,id,{visible=false,sinAgrupar=false,u
   for(const g of grupos)g.vista.usuarios=[...new Set(g.miembros.flatMap(m=>nombres.get(m.id)||[]))].join(' · ');
  }
  return grupos;
+}
+
+export function resolverLectura(grupos,{lineaConteo,lectura,buscar,posicion,cliente}){
+ if(lineaConteo){
+  for(const g of grupos){
+   const origen=g.miembros.find(m=>m.id===lineaConteo);
+   if(origen&&g.vista.puede_contar)return [{...g.vista,versionOrigen:String(origen.version)}];
+  }
+  return [];
+ }
+ const canon=v=>String(v??'').trim().toUpperCase();
+ const filas=grupos.map(g=>g.vista).filter(r=>r.puede_contar&&(!cliente||r.cliente_id===cliente));
+ const series=filas.filter(r=>!['','0','N/A'].includes(canon(r.serie))&&canon(r.serie)===canon(lectura));
+ if(series.length)return series;
+ return filas.filter(r=>canon(r.sku)===canon(buscar)&&(!posicion||canon(r.posicion)===canon(posicion)));
 }
