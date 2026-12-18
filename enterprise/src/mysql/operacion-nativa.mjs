@@ -117,7 +117,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
-  if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO',tipo==='depot'?'Solo el líder con supervisión del inventario puede cambiar el conteo ciego.':'Se requiere autorización para ajustar.');}
+  if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO',tipo==='depot'?'Solo administradores y líderes con supervisión del inventario pueden cambiar el conteo ciego.':'Se requiere autorización para ajustar.');}
   const [[prev]]=await c.execute('SELECT tipo,payload_sha256,resultado FROM ims_nat_evento WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   if(prev){
    exigir(prev.tipo===tipo&&prev.payload_sha256===digest,'OPERACION_REUTILIZADA','El identificador ya pertenece a otra solicitud.');
