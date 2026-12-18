@@ -303,3 +303,4 @@ dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;
  }
  body.suite-ims #detalle #captura-tabla #lineas td:nth-child(6)::before{content:'Estado · ';font-weight:600}
 }
+.manual-handheld{display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:85px;padding:0 6px;background:#e7f1ff;color:#123967!important;border-radius:10px;font-size:13px;font-weight:700;text-align:center}

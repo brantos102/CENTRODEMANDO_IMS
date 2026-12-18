@@ -243,3 +243,25 @@ test('Análisis identifica cada cantidad en móvil y conserva encabezados en esc
   for(const [i,k]of ['C1','C2','C3','Stock teórico','Físico','Diferencia'].entries())assert.ok(datos[i].toLowerCase().includes(k.toLowerCase()),datos[i]);
  }
 });
+
+test('manual móvil accesible desde la terminal, con siete capturas y práctica',async t=>{
+ const {readFile}=await import('node:fs/promises');
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>b.close());
+ const p=await b.newPage({viewport:{width:320,height:600},isMobile:true});
+ const html=await readFile('public/index.html','utf8');
+ assert.match(html,/href="\/manual-usuario.html#movil" target="_blank"/);
+ await p.route('http://localhost/manual-usuario.html',r=>r.fulfill({path:'public/manual-usuario.html'}));await p.goto('http://localhost/manual-usuario.html#movil');
+ const guia=p.locator('#movil');
+ await guia.waitFor({timeout:2500});
+ assert.equal(await guia.locator('img').count(),7);
+ for(const item of await guia.locator('details').all()){
+  if(!await item.evaluate(d=>d.open))await item.locator('summary').click();
+  const foto=item.locator('img');
+  if(await foto.count()){
+   await foto.scrollIntoViewIfNeeded();
+   await foto.evaluate(e=>e.decode());
+   assert.ok(await foto.evaluate(e=>e.getBoundingClientRect().right<=innerWidth));
+  }
+ }
+});
