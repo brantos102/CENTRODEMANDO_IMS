@@ -1,3 +1,4 @@
+import {permisoSeries} from './series-acumuladas.mjs';
 import {encolarAsignaciones} from '../centro/asignaciones.mjs';
 import {insertarFilas} from './lineas-legado.mjs';
 import {evidenciaEntrega} from '../centro/dominio.mjs';
@@ -85,6 +86,7 @@ const CAMPOS={
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
  estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
+ modo_series:['inventarioId','versionEsperada','activo'],
  depot:['inventarioId','versionEsperada','visible'],
  ajustar:['inventarioId','versionEsperada','lineaId','versionLinea','ajuste','motivo','justificacion'],
  usuario:['sede','correo','nombre','contrasena'],
@@ -117,6 +119,11 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
+  if(tipo==='modo_series'){
+   exigir((await politicaConteo(c,p,n)).puedeAutorizarSeries,'SIN_PERMISO','Solo el líder asignado puede autorizar esta excepción.');
+   const [[sede]]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,n.sede]);
+   exigir(sede,'SIN_PERMISO','Sede no autorizada.');
+  }
   if(['depot','ajustar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(tipo==='depot'?permisos.puedeConfigurarCantidades:permisos.puedeAjustar,'SIN_PERMISO',tipo==='depot'?'Solo administradores y líderes con supervisión del inventario pueden cambiar el conteo ciego.':'Se requiere autorización para ajustar.');}
   const [[prev]]=await c.execute('SELECT tipo,payload_sha256,resultado FROM ims_nat_evento WHERE actor_id=? AND operacion_id=? FOR SHARE',[p.actorId,s.operacionId]);
   if(prev){
@@ -228,6 +235,9 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    await c.execute('INSERT INTO ims_nat_perfil VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE rol=?',[s.actorId,n.id,s.clienteId,s.rol,s.rol]);
    }
    result={inventarioId:n.id,actorId:s.actorId,clienteId:s.clienteId,rol:s.rol,version:await nuevaVersion(c,n)};
+  }else if(tipo==='modo_series'){
+   exigir(typeof s.activo==='boolean'&&n.estado==='EN_PROCESO'&&!Number(n.borrador),'SOLICITUD_INVALIDA','Selecciona un inventario en proceso.');
+   result={inventarioId:n.id,activo:s.activo,version:await nuevaVersion(c,n)};
   }else if(tipo==='depot'){
    exigir(typeof s.visible==='boolean');
    await c.execute('UPDATE ims_nat_inventario SET mostrar_depot=? WHERE inventario_id=?',[s.visible?1:0,n.id]);
@@ -345,6 +355,7 @@ export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='
   const [[adm]]=await c.execute('SELECT rol FROM ims_nat_ambito WHERE actor_id=? AND sede=?',[p.actorId,n.sede]);
   return {inventario:{puedeCerrarSinConsolidar:adm?.rol==='ADMIN',id,estado:n.estado,sede:n.sede,codigo:n.codigo_operativo,version:n.version,borrador:!!n.borrador,
    fechaInicio:n.fecha_inicio,fechaEntrega:n.fecha_entrega,fechaProgramada:n.fecha_programada,responsable:n.responsable,
+   acumulado:politica.puedeAutorizarSeries?!!(await permisoSeries(c,id)):false,
    mostrarDepot:!!n.mostrar_depot,perfiles:n.perfiles,...politica},
    lineas:lineas.slice(0,50).map(r=>({...r,version:String(r.version),...(!ciego?resultadoWms(r):{})})),siguiente};
  });

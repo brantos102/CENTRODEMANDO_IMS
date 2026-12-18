@@ -44,12 +44,28 @@ export async function hojasInventario(c,p,n,filas,t,{ciego=false}={}){
  }
  return hojas;
 }
+export function marcarSeries(filas,eventos){
+ const porId=new Map(filas.map(f=>[f.id,f]));
+ for(const e of eventos){
+  const {marca}=JSON.parse(e.resultado);
+  for(const a of JSON.parse(e.despues).asignaciones){
+   const f=porId.get(a.lineaId);
+   if(!f)continue;
+   f.resultado_series='SERIES NO VALIDADAS';
+   if(!f.observacion?.includes(marca))f.observacion=[f.observacion,'Histórico · '+marca].filter(Boolean).join(' | ');
+  }
+ }
+}
 export async function datosReporteAutorizado(c,p,id,{soloAcceso=false}={}){
  const pf=await perfilCentro(c,p);exigir(pf.modulos.reportes!==false,'SIN_PERMISO','Reportes deshabilitados para tu cuenta.');const {inventario:n,filas}=await filasInventario(c,p,id,{soloAcceso});exigir(pf.sedes.includes(n.sede),'SIN_PERMISO','Sede no autorizada.');let ciego=false;
  if(n.version!==null&&n.version!==undefined){const [perfiles]=await c.execute('SELECT rol FROM ims_nat_perfil WHERE inventario_id=? AND actor_id=?',[id,p.actorId]);ciego=(await politicaConteo(c,{...p,centroHabilitado:true},{perfiles,mostrar_depot:n.mostrar_depot,esNativo:true})).conteoCiego;}
  else ciego=!pf.permisos.exportar;
  if(soloAcceso)return {inventario:n,ciego};
  if(ciego)for(const f of filas){f.depot=null;f.ajuste=null;f.motivo='';f.justificacion='';f.resultado={fisico:null,desfase:null,resultado:'CONTEO CIEGO'};}
+ if(n.version!=null){
+  const [eventos]=await c.execute("SELECT resultado,despues FROM ims_nat_evento WHERE inventario_id=? AND tipo='conteo_grupo' AND JSON_EXTRACT(resultado,'$.sinSeries')=true ORDER BY creado_en",[id]);
+  marcarSeries(filas,eventos);
+ }
  return {inventario:n,filas,tabla:tablaInventario(n,filas),ciego};
 }
 export async function reporteInventario(pool,p,id,formato='csv'){

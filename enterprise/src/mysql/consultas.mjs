@@ -1,3 +1,4 @@
+import {permisoSeries,loteSeries} from './series-acumuladas.mjs';
 import {agruparConteo,ETAPAS} from '../dominio/grupos-conteo.mjs';
 import {politicaConteo} from './politica-conteo.mjs';
 import {decimal,textoDecimal,resultadoWms} from '../dominio/analisis-wms.mjs';
@@ -77,7 +78,12 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
  if(nativo&&opciones?.agrupar==='1'&&(opciones.lineaConteo||opciones.lectura)){
   const grupos=await gruposAutorizados(pool,principal,inventarioId,{visible});
   const filas=resolverLectura(grupos,{lineaConteo:opciones.lineaConteo,lectura:textoBusqueda(opciones.lectura),buscar,posicion,cliente});
-  return {...resultado(filas.filter(r=>r.id>cursor),limite),...politica,agrupacion:true};
+  let acumulado;
+  if(principal.centroHabilitado&&opciones.lectura&&posicion&&filas.length>1&&filas.length<=1000&&!filas.some(r=>r.serie?.trim().toUpperCase()===opciones.lectura.trim().toUpperCase())){
+   const lote=loteSeries(grupos,filas[0],await permisoSeries(pool,inventarioId));
+   if(lote&&lote.miembros.length===filas.length)acumulado=lote.vista;
+  }
+  return {acumulado,...resultado(filas.filter(r=>r.id>cursor),limite),...politica,agrupacion:true};
  }
  const filtrarColumnas=filtrosPlanilla(opciones?.columnas,visible);
  if(nativo&&(opciones?.agrupar==='1'||opciones?.planilla==='1')){

@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loteSeries,permisoSeries} from '../src/mysql/series-acumuladas.mjs';
+import {politicaConteo} from '../src/mysql/politica-conteo.mjs';
+import {agruparConteo,distribuirConteo} from '../src/dominio/grupos-conteo.mjs';
+import {marcarSeries} from '../src/centro/reportes.mjs';
+const permiso={actor_id:'lider',operacion_id:'1'};
+const filas=Array.from({length:500},(_,i)=>({id:String(i),cliente_id:'MIRGOR',inventario_id:'GYE1',sku:'ABC',posicion:'A',serie:'S'+i,version:'0',puede_contar:1,depot:'1',conteo_1:null,conteo_2:null,conteo_final:null}));
+const grupo=(rs,p=permiso)=>loteSeries(agruparConteo(rs),rs[0],p);
+test('500 series por posición, total físico independiente del teórico',()=>{
+ const g=grupo([...filas,...['posicion','lote','cliente_id','inventario_id','estado_mercancia'].map(k=>({...filas[0],[k]:'otro',id:k,serie:k}))]);
+ assert.equal(g.miembros.length,500);
+ assert.equal(g.vista.depot,undefined);
+ for(const n of [0,499,500,501])assert.equal(distribuirConteo(g.miembros,1,String(n)).reduce((a,b)=>a+Number(b.cantidad),0),n);
+});
+test('sin autorización, duplicados o etapas parciales impiden la excepción',()=>{
+ assert.equal(grupo(filas,null),null);
+ for(const cambio of [{serie:'s1'},{serie:''},{puede_contar:0},{conteo_1:'1'}])assert.equal(grupo([{...filas[0],...cambio},filas[1]]),null);
+ const a=grupo(filas).vista.firmaGrupo;
+ assert.notEqual(a,grupo(filas,{...permiso,operacion_id:'2'}).vista.firmaGrupo);
+ assert.notEqual(a,grupo([{...filas[0],version:'1'},...filas.slice(1)]).vista.firmaGrupo);
+});
+test('solo líder supervisor, autorización aislada por inventario',async()=>{
+ for(const rol of ['ADMIN','OPERARIO','COORDINADOR','LIDER']){
+  const p=await politicaConteo({execute:async()=>[[{rol}]]},{centroHabilitado:true},{perfiles:[{rol:'SUPERVISOR'}]});
+  assert.equal(!!p.puedeAutorizarSeries,rol==='LIDER');
+ }
+ const c={execute:async(sql,[id])=>[[{...permiso,resultado:JSON.stringify({activo:id==='GYE1'})}]]};
+ assert.ok(await permisoSeries(c,'GYE1'));assert.equal(await permisoSeries(c,'UIO1'),null);
+});
+test('el reporte recupera la advertencia tras editar una nota',()=>{
+ const rs=[{id:'1',observacion:'Revisar'},{id:'2'}];
+ marcarSeries(rs,[{resultado:JSON.stringify({marca:'SERIES NO VALIDADAS · 500 unidades'}),despues:JSON.stringify({asignaciones:[{lineaId:'1'}]})}]);
+ assert.match(rs[0].observacion,/Revisar.*500 unidades/);assert.equal(rs[1].resultado_series,undefined);
+});

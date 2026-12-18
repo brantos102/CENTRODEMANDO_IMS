@@ -72,6 +72,8 @@ async function detalle(mas=false,conservarAnalisis=false){if(ajusteDialog.open)a
  actualizarSeries();
  const n=state.inv,supervisor=n.perfiles.length&&n.perfiles.every(p=>p.rol==='SUPERVISOR');
  $('op-supervision').hidden=!supervisor;$('op-cargar').hidden=!n.borrador;$('op-activar').hidden=!n.borrador;
+ $('op-modo-series').hidden=!n.puedeAutorizarSeries||n.estado!=='EN_PROCESO'||n.borrador;
+ $('op-series-modo-guardar').textContent=n.acumulado?'Desactivar y volver a exigir series':'Habilitar conteo por cantidad';
  $('op-visibilidad').hidden=!n.puedeConfigurarCantidades;$('op-depot').checked=n.mostrarDepot;for(const e of [$('op-depot').closest('label'),$('op-depot-guardar')])e.hidden=!n.puedeConfigurarCantidades;ajusteAncla.parentElement.hidden=!n.puedeAjustar;$('op-retirar').closest('details').hidden=!n.puedeReiniciar;
  $('op-estado').hidden=n.estado==='CERRADO_SIN_CONSOLIDAR'&&!n.puedeCerrarSinConsolidar;for(const o of $('op-destino').options)o.hidden=o.value==='CERRADO_SIN_CONSOLIDAR'&&!n.puedeCerrarSinConsolidar;sincronizarCierre();
  $('op-detalle').textContent=n.codigo+' · '+n.estado+' · versión '+n.version+(n.borrador?' · Stock por activar':'');
@@ -157,6 +159,12 @@ formulario('op-usuario-crear',async()=>{
  const body={sede:$('op-sede-cuenta').value,correo:$('op-correo-nuevo').value,nombre:$('op-nombre-nuevo').value,contrasena:$('op-clave-nueva').value};$('op-clave-nueva').value='';
  const r=await mutar('usuario',body);$('op-cuenta-resultado').textContent=r.correo+' · ID: '+r.actorId+' · Sin permisos hasta asignar.';
 });
+$('op-series-modo-guardar').onclick=()=>{
+ const activo=!state.inv.acumulado;
+ if(confirm(state.inv.codigo+' · '+(activo?'¿Permitir a los operarios contar por cantidad sin comprobar las series?':'¿Desactivar el conteo por cantidad para las siguientes capturas?')))void tarea(async()=>{
+  await mutar('modo_series',{...solicitud(),activo});await detalle();
+ });
+};
 $('op-depot-guardar').addEventListener('click',()=>tarea(async()=>{const visible=$('op-depot').checked;
  await mutar('depot',{...solicitud(),visible});await detalle();
  document.dispatchEvent(new CustomEvent('ims:modo-guardado',{detail:{id:state.inv.id,visible:state.inv.mostrarDepot}}));}));

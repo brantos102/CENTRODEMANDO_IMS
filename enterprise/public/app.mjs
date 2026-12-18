@@ -136,7 +136,7 @@ function aviso(text='',fallo=false){$('aviso').textContent=text;$('aviso').hidde
 function contexto(){return {epoch:state.epoch,actorId:state.usuario?.actorId};}
 function actual(c){return c.epoch===state.epoch&&c.actorId===state.usuario?.actorId;}
 async function api(path,{method='GET',body,csrf=state.csrf}={}){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),/^\/api\/centro\/evidencias\/[a-f0-9-]+\/drive$/.test(path)?120000:12000);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),/^\/api\/centro\/evidencias\/[a-f0-9-]+\/drive$/.test(path)||body?.sinSeries?120000:12000);
   try{
     const response=await fetch(path,{method,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,
       headers:{...(body!==undefined?{'Content-Type':'application/json'}:{}),...(method==='POST'&&csrf?{'X-IMS-CSRF':csrf}:{})},
@@ -718,6 +718,24 @@ async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento
   const autorizadas=r.datos.filter(l=>l.inventario_id===id&&l.puede_contar&&(!clienteIntento||l.cliente_id===clienteIntento));
   const series=autorizadas.filter(l=>!['','0','N/A'].includes(normalLectura(l.serie))&&normalLectura(l.serie)===normalLectura(valor));
   const rs=(series.length?series:autorizadas.filter(l=>normalLectura(l.sku)===normalLectura(sku))).filter(l=>!posicionIntento||normalLectura(l.posicion)===normalLectura(posicionIntento));
+  if(r.acumulado&&posicionIntento&&!series.length&&rs.length){
+   const g=r.acumulado;
+   if(state.soloLectura||state.inv.estado!=='EN_PROCESO'||state.pendientes.length||borradores.size||edicionesCantidad.size)throw Error('Confirma los envíos y borradores antes de contar por cantidad en un inventario abierto.');
+   const encabezado=[state.inv.codigo_operativo,g.cliente,g.sku,g.posicion,g.lote&&'Lote '+g.lote,'C'+g.etapa].filter(Boolean).join(' · ');
+   const valorFisico=prompt(encabezado+'\nCantidad física total sin validar series. Para escanear serie por serie, cancela y lee cada serie.');
+   if(valorFisico===null)return;
+   if(!/^\d+$/.test(valorFisico.trim()))throw Error('Ingresa una cantidad entera de unidades.');
+   const cantidad=cantidadCaptura(valorFisico.trim());
+   if(!confirm(encabezado+'\n¿Registrar '+mostrarCantidad(cantidad)+' unidades sin validar series? El informe indicará que no se comprobó la identidad de cada unidad.'))return;
+   if(!actual(c)||state.inv?.id!==id||posicionCaptura()!==posicionIntento||filtrosTabla.cliente!==clienteIntento)throw Error('Cambió la selección. Repite la lectura.');
+   const solicitud={operacionId:crypto.randomUUID(),inventarioId:id,lineaId:g.id,etapa:g.etapa,versionEsperada:g.version,cantidad,firmaGrupo:g.firmaGrupo,sinSeries:true};
+   const pendiente=await guardarPendiente({operacionId:solicitud.operacionId,actorId:c.actorId,lineaId:g.id,solicitud,codigo:state.inv.codigo_operativo,sku:g.sku,creado:new Date().toISOString()});
+   if(!pendiente.nuevo)throw Error('Hay una captura pendiente. Revisa los envíos.');
+   aviso('Registrando el grupo. Espera la confirmación.');
+   await enviar(pendiente.registro,c);
+   if(actual(c)&&state.inv?.id===id)await cargarLineas();
+   return;
+  }
   if(r.siguiente)throw Error('Hay más coincidencias. Selecciona primero una ubicación exacta.');
   if(series.length&&!rs.length){
    tono('error');

@@ -328,7 +328,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           return json(res,200,await contextoOperacion(pool,principal));
         }
-        const op=/^\/api\/operacion\/(crear|ampliar|lineas|activar|asignar|estado|depot|ajustar|nota|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
+        const op=/^\/api\/operacion\/(crear|ampliar|lineas|activar|asignar|estado|depot|modo_series|ajustar|nota|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
         if(req.method==='POST'&&op){
           if(!tokensIguales(req.headers['x-ims-csrf'],principal.csrf))throw new ErrorAuth('CSRF_INVALIDO','Consulta tu sesión.',403);
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
