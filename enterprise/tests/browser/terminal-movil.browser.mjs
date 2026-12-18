@@ -41,6 +41,12 @@ await p.goto('http://localhost/ims?inventario='+id);
   assert.equal(await el('#ims-scan-form').evaluate(e=>getComputedStyle(e).position),'static');
  }
  await p.setViewportSize({width:360,height:640});
+ const selector=el('#captura-tabla .ims-columnas'),panel=el('.ims-columnas-panel');
+ await selector.click();
+ assert.equal(await panel.getByText('Stock teórico').count(),0);
+ await panel.getByText('Conteo 2',{exact:true}).click();
+ await panel.getByText('Aplicar').click();
+ assert.ok(await el('#lineas tr td').nth(3).isHidden());
  assert.ok(await el('#captura-tabla thead').isHidden());
  assert.equal(await el('#lineas .cantidad-comparativa').count(),0);
  api.lineas.puedeVerTeorico=true;api.avance.conteoCiego=false;
@@ -48,6 +54,9 @@ await p.goto('http://localhost/ims?inventario='+id);
  await el('#ims-tabs [data-vista=conteo]').click();
  const valores=el('#lineas .cantidad-comparativa');
  await valores.first().waitFor();
+ assert.ok(await el('#lineas tr td').nth(3).isHidden());
+ await selector.click();await panel.getByText('Mostrar todas').click();await panel.getByText('Aplicar').click();
+ assert.ok(await el('#lineas tr td').nth(3).isVisible());
  assert.deepEqual(await valores.allTextContents(),['324','318','-6']);
  assert.equal(await valores.first().evaluate(e=>getComputedStyle(e,'::before').content),'"Stock teórico"');
  api.lineas.puedeVerTeorico=false;api.avance.conteoCiego=true;
@@ -101,6 +110,9 @@ await p.goto('http://localhost/ims?inventario='+id);
  await el('#planilla-vista').waitFor();
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),360);
  const contar=el('#tabla-planilla').getByText('Contar aquí',{exact:true});await contar.waitFor();
+ await el('#planilla-vista .ims-columnas').click();
+ await panel.getByText('Lote',{exact:true}).click();await panel.getByText('Aplicar').click();
+ assert.ok(await el('#tabla-planilla td[data-campo=lote]').isHidden());
  await contar.scrollIntoViewIfNeeded();
  await el('#tabla-planilla .foto-linea').click();
  const foto=el('.evidencias-dialogo');
@@ -139,6 +151,14 @@ await p.goto('http://localhost/ims?inventario='+id);
  await p.setViewportSize({width:1366,height:820});
  await el('#ims-movil-mas').waitFor({state:'hidden'});
  assert.ok(await el('#ims-tema').isVisible());
+ for(const actorId of [id,'22222222-2222-4222-8222-222222222222']){
+  api.sesion.usuario.actorId=actorId;
+  await p.reload();
+  await el('#ims-tabs [data-vista=tabla]').click();
+  const lote=el('#tabla-planilla td[data-campo=lote]');
+  await lote.waitFor({state:'attached'});
+  assert.equal(await lote.isHidden(),actorId===id);
+ }
  assert.deepEqual(errores,[]);
 }finally{await b.close()}
 });

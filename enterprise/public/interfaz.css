@@ -139,3 +139,13 @@ dialog.ims-plazo{box-sizing:border-box;padding:20px;max-width:95vw}
 .ims-plazo input,.ims-plazo textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;font-size:16px}
 .ims-plazo button{flex:1 1 auto;min-height:44px}
 .ims-plazo button[type=submit]{background:#174ed4;color:white}
+body.suite-ims table tr>:is(td,th).ims-col-oculta{display:none!important}
+.suite-ims .ims-columnas{min-height:42px;padding:6px 14px;margin:4px 0;border-radius:10px}
+.suite-ims dialog.ims-columnas-panel[open]{box-sizing:border-box;width:min(94vw,400px);max-height:88dvh;display:flex;flex-direction:column;gap:8px;padding:16px;border-radius:16px;background:white;color:#17365a;white-space:normal}
+.ims-columnas-panel>div{overflow-y:auto;min-height:0}
+.ims-columnas-panel>div label{display:flex;align-items:center;gap:12px;min-height:44px;border-bottom:1px solid #dae5f3;color:#17365a;font-size:15px;overflow-wrap:anywhere}
+.ims-columnas-panel>div input[type=checkbox]{width:21px;height:21px;min-width:21px;accent-color:#135cd8}
+.ims-columnas-panel footer{display:flex;gap:10px;position:static;padding:0}
+.ims-columnas-panel button{min-height:42px;flex:1}
+.ims-columnas-panel footer button:last-child{background:#1455da;color:white}
+.ims-columnas-panel p:empty{display:none}
