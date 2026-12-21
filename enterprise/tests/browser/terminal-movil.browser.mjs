@@ -1,9 +1,7 @@
 import {chromium} from 'playwright-core';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-test('terminal móvil con lector, teclado reducido, captura manual y giro',async()=>{
-const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
-try{
+async function terminalDemo(b){
 const p=await b.newPage({viewport:{width:360,height:640},isMobile:true,hasTouch:true});p.setDefaultTimeout(12000);
 const errores=[],envios=[],fotos=[];let drive=0;p.on('pageerror',e=>errores.push(e.message));
 const id='11111111-1111-4111-8111-111111111111',inv={id,codigo_operativo:'261215_DEMO',sede:'GYE',estado:'EN_PROCESO'},row={id,cliente_id:id,inventario_id:id,cliente:'CLIENTE DEMO',sku:'AB123',descripcion:'Producto de prueba',version:'0',puede_contar:true,posicion:'B2G6-G-56-2',lote:'BTC',conteo_1:null,conteo_2:null,conteo_final:null};
@@ -30,6 +28,12 @@ await p.goto('http://localhost/ims?inventario='+id);
 
  const el=s=>p.locator(s);
  const codigo=el('#ims-scan-codigo');
+ return {p,id,row,api,errores,envios,codigo,el,fotos,vecesDrive:()=>drive};
+}
+test('terminal móvil con lector, teclado reducido, captura manual y giro',async()=>{
+const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+try{
+ const {p,id,row,api,errores,envios,codigo,el,fotos,vecesDrive}=await terminalDemo(b);
  await el('#ims-posiciones button').first().click();
  assert.equal(await el('#ims-ubicacion-nombre').innerText(),row.posicion);
  await el('[data-borrador]').first().waitFor({state:'attached'});
@@ -79,9 +83,7 @@ await p.goto('http://localhost/ims?inventario='+id);
  assert.equal(envios.length,0);
  for(const n of [1,2]){
   await p.keyboard.type('AB123');await p.keyboard.press('Enter');
-  await el('#ims-revisar-lectura').waitFor();
-  assert.ok((await el('.ims-total-lector').innerText()).includes('= '+n));
-  await p.getByText('Conservar borrador y seguir',{exact:true}).click();
+  assert.equal(await dialog.count(),0);
   await p.waitForFunction(n=>document.querySelector('#ims-resultado-captura').innerText.includes('C1: '+n),n);
   assert.ok(await codigo.evaluate(e=>e===document.activeElement));
  }
@@ -123,7 +125,7 @@ await p.goto('http://localhost/ims?inventario='+id);
  await foto.getByText('Guardar foto',{exact:true}).click();
  await foto.getByText('Enviar a Drive',{exact:true}).click();
  await foto.getByText('En Drive ✓',{exact:true}).waitFor();
- assert.equal(fotos.length,1);assert.equal(drive,2);assert.equal(envios.length,1);
+ assert.equal(fotos.length,1);assert.equal(vecesDrive(),2);assert.equal(envios.length,1);
  await foto.getByText('Cerrar',{exact:true}).click();
  await el('#tabla-planilla .ims-ver-notas').click();
  assert.ok(await el('#tabla-planilla [data-nota=observacion]').isVisible());
@@ -305,4 +307,61 @@ test('manual móvil accesible desde la terminal, con siete capturas y práctica'
    assert.ok(await foto.evaluate(e=>e.getBoundingClientRect().right<=innerWidth));
   }
  }
+});
+test('EAN en móvil y escritorio separa partidas, conserva el cliente y acumula hasta el masivo',async t=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>b.close());
+ const {p,id,row,api,errores,envios,codigo,el}=await terminalDemo(b);
+ const serie='0000123456789',otra='22222222-2222-4222-8222-222222222222';
+ const filas=[{...row,partida:'P-01'},{...row,id:otra,partida:'P-02',despacho:'D-08',pallet:'0005'},
+  {...row,id:'33333333-3333-4333-8333-333333333333',posicion:'B-OTRA'},
+  {...row,id:'44444444-4444-4444-8444-444444444444',cliente_id:otra,partida:'NO-AUTORIZADA'}];
+ api.ean={coincidencias:[{clienteId:id,sku:row.sku}]};
+ await p.route('**/lineas?*',async r=>{
+  const params=new URL(r.request().url()).searchParams;
+  if(params.get('lectura')!==serie)return r.fallback();
+  assert.equal(params.get('buscar'),row.sku);
+  assert.equal(params.get('cliente'),id);
+  return r.fulfill({json:params.has('cursor')?{datos:filas.slice(1),siguiente:null}:{datos:[filas[0]],siguiente:id}});
+ });
+ await el('#ims-tabs [data-vista=conteo]').click();
+ await el('[data-borrador]').first().waitFor({state:'attached'});
+ await codigo.fill(serie);await codigo.press('Enter');
+ await el('.ims-filas-lectura').waitFor();
+ assert.equal(await el('.ims-filas-lectura [data-linea]').count(),3);
+ assert.match(await el('.ims-filas-lectura').innerText(),/B-OTRA/);
+ await el('.ims-filas-lectura').getByText('Cancelar lectura').click();
+ await el('#ims-tabs [data-vista=inicio]').click();
+ await el('#ims-posiciones button').first().click();
+ await el('[data-borrador]').first().waitFor({state:'attached'});
+ const leer=async()=>{
+  await codigo.fill(serie);await codigo.press('Enter');
+  await el('.ims-filas-lectura').waitFor();
+  assert.equal(await el('dialog[open]').count(),0);
+ };
+ for(const n of [1,2]){
+  await leer();
+  assert.equal(await el('.ims-filas-lectura [data-linea]').count(),2);
+  assert.doesNotMatch(await el('.ims-filas-lectura').innerText(),/NO-AUTORIZADA|B-OTRA/);
+  const fila=el('.ims-filas-lectura [data-linea]').filter({hasText:'P-02'});
+  assert.match(await fila.innerText(),/Pallet 0005/);await fila.locator('strong').tap();assert.ok(await fila.evaluate(x=>x.classList.contains('elegida')));
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),360);
+  await fila.getByText('C1 · Sumar 1').tap();
+  await p.waitForFunction(n=>document.querySelector('#ims-resultado-captura').textContent.includes('C1: '+n),n);
+  assert.equal(envios.length,0);
+ }
+ await el('#ims-guardar-masivo').click();
+ await p.waitForFunction(()=>document.querySelector('#aviso').textContent.includes('1 capturas confirmadas'));
+ assert.equal(envios.length,1);assert.equal(envios[0].lineaId,otra);assert.equal(Number(envios[0].cantidad),2);
+ await p.setViewportSize({width:1366,height:820});
+ await el('#ims-tabs [data-vista=tabla]').click();await el('#tabla-planilla').waitFor();
+ await el('#ims-scan-cantidad').fill('7');
+ await leer();
+ await el('.ims-filas-lectura').getByText('Cancelar lectura').click();
+ await el('#tabla-planilla').waitFor();assert.equal(envios.length,1);
+ await leer();
+ await el('.ims-filas-lectura [data-linea]').filter({hasText:'P-01'}).locator('button').click();
+ await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura.resultado-confirmado')?.textContent.includes('C1: 7'));
+ assert.equal(envios.length,2);assert.equal(envios[1].lineaId,id);assert.equal(Number(envios[1].cantidad),7);
+ assert.deepEqual(errores,[]);
 });

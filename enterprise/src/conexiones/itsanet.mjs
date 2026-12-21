@@ -1,5 +1,5 @@
 // Conector de lectura. Los destinos y métodos son fijos: no acepta URLs del navegador.
-import {exigirOperacion as exigir,filaStock} from '../dominio/operacion.mjs';
+import {exigirOperacion as exigir,filaStock,texto} from '../dominio/operacion.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
 import {ErrorConteo} from '../dominio/conteo.mjs';
 import {cantidadERP} from './cantidad-erp.mjs';
@@ -65,12 +65,15 @@ export function normalizarStockERP(rows,{clienteId,codigosCliente}){
   const cantidad=cantidadERP(r.CANTIDAD);
   const row=filaStock(camposFilaERP(r,clienteId,conSerie?'1':cantidad));
   if(conSerie&&decimal(cantidad)!==1000000000n)informe.seriesAjustadas++;
-  const key=JSON.stringify([cli,row.sku,row.lote,row.despacho,row.partida,row.categoria,row.estadoMercancia,row.posicion,row.unidad,conSerie?row.serie.toUpperCase():null]);
+  const identificadores=['NRO. PALLET','NRO PALLET','NUMERO PALLET','PALLET','NRO. PALET','PALET'].map(k=>texto(String(r[k]??''))).filter(x=>x&&x!=='N/A');
+  exigir(new Set(identificadores).size<=1,'CONEXION_INVALIDA','El ERP devolvió identificadores de pallet distintos para una misma fila.');
+  const pallet=identificadores[0]||'';
+  const key=JSON.stringify([cli,pallet,row.sku,row.lote,row.despacho,row.partida,row.categoria,row.estadoMercancia,row.posicion,row.unidad,conSerie?row.serie.toUpperCase():null]);
   const previo=grupos.get(key);
   if(previo){
    if(conSerie){informe.seriesDuplicadas++;continue;}
-   previo.depot=textoDecimal(decimal(previo.depot)+decimal(row.depot));filaStock(previo);informe.agrupadas++;
-  }else grupos.set(key,row);
+   previo.depot=textoDecimal(decimal(previo.depot)+decimal(row.depot));const {pallet:omitido,...stock}=previo;filaStock(stock);informe.agrupadas++;
+  }else grupos.set(key,pallet?{...row,pallet}:row);
  }
  const filas=[...grupos.values()].map((r,i)=>({...r,numero:i+1}));informe.incluidas=filas.length;
  return {filas,informe};

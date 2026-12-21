@@ -108,3 +108,13 @@ test('stock lento dispone de 90 segundos y autenticación conserva 20 segundos',
 test('tiempo agotado ERP se distingue de credenciales sin exponer mensajes internos',async()=>{
  await assert.rejects(()=>consultarERP({sede:'GYE',clienteId,userid:'sintetico',password:'sintetica',codigosCliente:['C']},{fetchImpl:async()=>{throw new DOMException('secreto-interno','TimeoutError');}}),e=>e.message.includes('agotó el tiempo')&&!e.message.includes('secreto-interno'));
 });
+
+test('el pallet separa filas del mismo SKU y partida en la misma posición sin perder ceros',async()=>{
+ const {agruparConteo}=await import('../src/dominio/grupos-conteo.mjs');
+ const base={...row,CANTIDAD:'1','NRO. PARTIDA':'A'};
+ const {filas}=normalizarStockERP([{...base,'NRO. PALLET':'007'},{...base,PALLET:'008'},{...base,PALLET:'007'}],{clienteId,codigosCliente:['C']});
+ assert.deepEqual(filas.map(r=>[r.pallet,Number(r.depot)]),[['007',2],['008',1]]);
+ const grupos=agruparConteo(filas.map((r,i)=>({...r,id:String(i),version:'0',conteo_1:null,conteo_2:null,conteo_final:null,puede_contar:true})));
+ assert.equal(grupos.length,2);
+ assert.throws(()=>normalizarStockERP([{...base,PALLET:'007','NRO. PALLET':'008'}],{clienteId,codigosCliente:['C']}));
+});

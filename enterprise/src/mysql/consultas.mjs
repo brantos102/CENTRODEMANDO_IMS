@@ -155,6 +155,11 @@ export async function gruposAutorizados(c,p,id,{visible=false,sinAgrupar=false,u
  LEFT JOIN ims_erp_linea e ON e.linea_id=l.id AND e.inventario_id=l.inventario_id
  WHERE l.inventario_id=? ORDER BY l.id LIMIT 100001`,[p.actorId,id]);
  if(rs.length>100000)throw new ErrorAuth('SOLICITUD_INVALIDA','Este inventario requiere una revisión del límite de líneas antes de agrupar.',400);
+ if(rs.some(r=>r.codigo_cliente_erp!=null)){
+  const [[origen]]=await c.execute("SELECT JSON_EXTRACT(seleccion,'$.pallets') pallets FROM ims_erp_inventario WHERE inventario_id=?",[id]);
+  const pallets=typeof origen?.pallets==='string'?JSON.parse(origen.pallets):origen?.pallets;
+  if(pallets)for(const r of rs)if(Object.hasOwn(pallets,r.id))r.pallet=pallets[r.id];
+ }
  const grupos=sinAgrupar?rs.flatMap(r=>agruparConteo([{...r,version:String(r.version)}],{visible})):agruparConteo(rs.map(r=>({...r,version:String(r.version)})),{visible});
  if(usuarios){
   const [autores]=await c.execute(`SELECT DISTINCT o.linea_id,u.nombre FROM ims_op_operacion o JOIN ims_auth_usuario u ON u.actor_id=o.actor_id JOIN ims_op_linea l ON l.id=o.linea_id AND l.inventario_id=o.inventario_id JOIN ims_op_permiso p ON p.actor_id=? AND p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id WHERE o.inventario_id=? ORDER BY u.nombre`,[p.actorId,id]);

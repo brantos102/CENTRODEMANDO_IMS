@@ -40,7 +40,10 @@ export async function crearInventarioERP({pool,principal:p,solicitud,obtenerVist
   const preparadas=v.filas.map((f,i)=>({id:randomUUID(),origen:{referencia:f.referencia,etiqueta:f.cuenta,codigo:f.codigoClienteERP,cliente:f.clienteNombre},fila:filaStock(Object.fromEntries(['numero','clienteId','sku','descripcion','posicion','serie','lote','unidad','depot','abc','despacho','partida','categoria','estadoMercancia'].map(k=>[k,k==='numero'?i+1:k==='clienteId'?clientes.get(JSON.stringify([f.clienteId,f.clienteNombre])):f[k]??''])))}));
   const suma=preparadas.reduce((a,r)=>a+decimal(r.fila.depot),0n);exigir(textoDecimal(suma)===s.unidadesEsperadas,'SOLICITUD_INVALIDA','Las unidades de la extracción no coinciden.');
   if(prepararSinActivar||p.centroHabilitado)await completarABC(c,v.sede,preparadas.map(r=>r.fila));
-  const contenido=hash({seleccion:v.seleccion,cuentas:v.cuentas,filas:preparadas.map(r=>({origen:r.origen,fila:r.fila}))}),id=randomUUID();
+  // La selección ERP conserva el pallet por UUID de línea sin alterar el lote ni la partida.
+  const pallets=Object.fromEntries(preparadas.flatMap((r,i)=>v.filas[i].pallet?[[r.id,v.filas[i].pallet]]:[]));
+  const seleccion=Object.keys(pallets).length?{...v.seleccion,pallets}:v.seleccion;
+  const contenido=hash({seleccion,cuentas:v.cuentas,filas:preparadas.map(r=>({origen:r.origen,fila:r.fila}))}),id=randomUUID();
   await c.execute("INSERT INTO ims_op_inventario(id,sede,codigo_operativo,estado) VALUES (?,?,?,'EN_PROCESO')",[id,v.sede,s.codigo]);
   await c.execute('INSERT INTO ims_nat_inventario(inventario_id,creador_id,fecha_inicio,fecha_programada,responsable) VALUES (?,?,?,?,?)',[id,p.actorId,s.fechaInicio,s.fechaProgramada,s.responsable]);
   for(const cli of new Set(clientes.values())){
@@ -48,7 +51,7 @@ export async function crearInventarioERP({pool,principal:p,solicitud,obtenerVist
   }
   const result={ok:true,operacionId:s.operacionId,consultaId:s.consultaId,inventarioId:id,sede:v.sede,codigo:s.codigo,filas:s.filasEsperadas,unidades:s.unidadesEsperadas,borrador:prepararSinActivar,version:prepararSinActivar?'0':'1',publicacionKpi:false,contenidoSha256:contenido};
   await c.execute('INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,?,?,?,?,?,?)',[p.actorId,s.operacionId,'crear_erp',id,digest,JSON.stringify(result),'null',JSON.stringify(result)]);
-  await c.execute('INSERT INTO ims_erp_inventario(inventario_id,actor_id,operacion_id,consulta_id,payload_sha256,contenido_sha256,consulta_en,filas,unidades,seleccion,cuentas) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[id,p.actorId,s.operacionId,s.consultaId,digest,contenido,new Date(v.creadaEn).toISOString().slice(0,23).replace('T',' '),s.filasEsperadas,s.unidadesEsperadas,JSON.stringify(v.seleccion),JSON.stringify(v.cuentas)]);
+  await c.execute('INSERT INTO ims_erp_inventario(inventario_id,actor_id,operacion_id,consulta_id,payload_sha256,contenido_sha256,consulta_en,filas,unidades,seleccion,cuentas) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[id,p.actorId,s.operacionId,s.consultaId,digest,contenido,new Date(v.creadaEn).toISOString().slice(0,23).replace('T',' '),s.filasEsperadas,s.unidadesEsperadas,JSON.stringify(seleccion),JSON.stringify(v.cuentas)]);
   // Lotes limitados también por bytes; una descripción larga no excede max_allowed_packet.
   let lote=[],bytes=0;
   async function guardar(){

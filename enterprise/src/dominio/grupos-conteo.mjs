@@ -4,7 +4,7 @@ import {cantidadExacta,ErrorConteo} from './conteo.mjs';
 export const ETAPAS=['conteo_1','conteo_2','conteo_final'];
 // El stock y las capturas no forman parte de la identidad comercial.
 const ATRIBUTOS=['cliente_id','codigo_cliente_erp','sku','posicion','descripcion','serie','lote','unidad','abc','despacho','partida','categoria','estado_mercancia'];
-export const identidadConteo=r=>JSON.stringify(ATRIBUTOS.map(k=>r[k]??''));
+export const identidadConteo=r=>JSON.stringify([...ATRIBUTOS.map(k=>r[k]??''),...(r.pallet?[r.pallet]:[])]);
 const suma=(rs,k)=>textoDecimal(rs.reduce((a,r)=>a+(decimal(r[k])??0n),0n));
 export function agruparConteo(filas,{visible=false}={}){
  const mapa=new Map();
