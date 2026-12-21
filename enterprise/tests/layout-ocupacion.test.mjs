@@ -75,9 +75,9 @@ test('rack de inventario conserva niveles inferiores y columnas intermedias sin 
  const {marcosParaInventario,layoutLineal}=await import('../public/layout-fisico.mjs'),rows=[];
  for(let c=4;c<=11;c++)for(let n=1;n<=7;n++)rows.push({POSICION_COD:'BM-G-'+String(c).padStart(2,'0')+'-'+n,BODEGA:'BM',CALLE:'G',COLUMNA:String(c).padStart(2,'0'),NIVEL:String(n),TIPO_POS:'RACK',LARGO:'120',ANCHO:'100',ALTO:'135'});
  const m=aplicarLayoutFisico(modelo(rows)),antes=JSON.stringify(m),ps=m.posiciones.filter(p=>['BM-G-04-5','BM-G-11-4'].includes(p.posicion)),[rack]=marcosParaInventario(m,ps);
- assert.equal(rack.columnas.length,8);assert.equal(rack.columnas[0].alto,6.75);assert.deepEqual(rack.columnas[0].niveles,[0,1.35,2.7,4.050000000000001,5.4]);assert.equal(rack.columnas.at(-1).alto,5.4);assert.ok(rack.columnas.slice(1,-1).every(c=>c.contextual&&c.alto===5.4&&c.niveles.length===4));assert.equal(JSON.stringify(m),antes);
+ assert.equal(rack.columnas.length,8);assert.equal(rack.columnas.at(-1).alto,6.75);assert.deepEqual(rack.columnas.at(-1).niveles,[0,1.35,2.7,4.050000000000001,5.4]);assert.equal(rack.columnas[0].alto,5.4);assert.ok(rack.columnas.slice(1,-1).every(c=>c.contextual&&c.alto===5.4&&c.niveles.length===4));assert.equal(JSON.stringify(m),antes);
  const l=layoutLineal(m,ps);assert.ok(l.marcos.every(m=>m.eje==='X'&&m.y===0));assert.ok(l.posiciones.filter(p=>ps.some(s=>s.id===p.id)).every(p=>p.y===0));assert.deepEqual(l.posiciones.filter(p=>ps.some(s=>s.id===p.id)).map(p=>[p.posicion,p.z,p.dz]),ps.map(p=>[p.posicion,p.z,p.dz]));assert.equal(JSON.stringify(m),antes);assert.equal(l.plano,null);
- const compacto=layoutLineal(m,ps,{compacto:true});assert.equal(compacto.marcos[0].columnas.length,2);assert.equal(compacto.posiciones.length,2);assert.ok(Math.abs(compacto.posiciones[1].x-compacto.posiciones[0].x-1.2)<1e-8);assert.deepEqual(compacto.posiciones.map(p=>[p.posicion,p.z,p.dz]),ps.map(p=>[p.posicion,p.z,p.dz]));assert.equal(JSON.stringify(m),antes);
+ const compacto=layoutLineal(m,ps,{compacto:true});assert.equal(compacto.marcos[0].columnas.length,2);assert.equal(compacto.posiciones.length,2);assert.ok(Math.abs(compacto.posiciones[0].x-compacto.posiciones[1].x-1.2)<1e-8);assert.deepEqual(compacto.posiciones.map(p=>[p.posicion,p.z,p.dz]),ps.map(p=>[p.posicion,p.z,p.dz]));assert.equal(JSON.stringify(m),antes);
 
 });
 test('vista lineal une columnas separadas por calles y conserva alturas y códigos en eje Y',async()=>{
@@ -120,4 +120,10 @@ test('corrección de mezzanine conserva BM y no inventa pasillos cuando las dime
  const plano={...perfil,racks:[{nave:'BM',literal:'A',piso:1,x:3,y:4,eje:'Y'},{nave:'MZ',literal:'A',piso:1,x:5,y:8,eje:'X'},{nave:'MZ',literal:'B',piso:1,x:5,y:8.4,eje:'X'}]};
  const m=aplicarLayoutFisico(modelo(filas),plano),bm=m.posiciones.find(p=>p.nave==='BM');assert.equal(bm.x,3);assert.equal(bm.y,4);assert.equal(bm.distribucionMezzanine,undefined);
  assert.equal(m.posiciones.find(p=>p.literalBase==='B').y,8.4);assert.ok(m.avisos.some(a=>a.codigo==='MEZZANINE_SIN_ESPACIO_PARA_PASILLOS'));
+});
+test('BM Quito sitúa las primeras columnas al fondo y las finales junto a empaquetado',()=>{
+ const rs=['01','02','70'].map(n=>({POSICION_COD:'BM-F-'+n+'-1',BODEGA:'BM',CALLE:'F',COLUMNA:n,TIPO_POS:'RACK',LARGO:'100',ANCHO:'120',ALTO:'140'}));
+ const ps=aplicarLayoutFisico(modelo(rs),perfil).posiciones;
+ const y=n=>ps.find(p=>p.posicion==='BM-F-'+n+'-1').y;
+ assert.ok(y('01')>y('02')&&y('02')>y('70'));
 });

@@ -262,6 +262,17 @@ test('creación empieza vacía y limpia principal y adicionales al cambiar de se
   await p.fill('#crear-cliente-buscar','Cliente '+sede);
   assert.equal(await p.inputValue('#crear-cliente'),sede);
  }
+ let terminar,envios=0;
+ const espera=new Promise(resolve=>{terminar=resolve;});
+ await p.route('**/api/centro/inventarios',async r=>{
+  envios++;await espera;await r.fulfill({status:400,json:{mensaje:'Prueba de rechazo'}});
+ });
+ const enviar=()=>p.dispatchEvent('#crear-form','submit');
+ await enviar();await p.waitForSelector('#creacion-progreso[open]');
+ await enviar();await p.keyboard.press('Escape');
+ assert.ok(await p.isVisible('#creacion-progreso'));
+ terminar();await p.waitForSelector('#creacion-progreso',{state:'hidden'});
+ assert.equal(envios,1);assert.equal(await p.inputValue('#crear-cliente'),'GYE');
  assert.deepEqual(errores,[]);
 });
 

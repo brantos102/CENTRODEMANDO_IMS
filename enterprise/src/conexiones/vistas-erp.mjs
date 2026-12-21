@@ -32,7 +32,7 @@ export function filaSeleccionadaERP(r,s){
 }
 /** Caché temporal de consultas de solo lectura, ligada al actor y a su sede.
  * Una extracción a la vez; sin conexiones SQL retenidas durante peticiones ERP. */
-export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,ttlMs=600000,maxFilas=100000,maxBytes=16*1024*1024,presupuestoMs=240000}){
+export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,ttlMs=3600000,maxFilas=100000,maxBytes=16*1024*1024,presupuestoMs=240000}){
  const trabajos=new Map();let ejecutando=false;
  const limpiar=()=>{for(const [id,j] of trabajos)if(j.expira<=ahora())trabajos.delete(id);};
  const buscar=(actor,id)=>{exigir(UUID.test(id));limpiar();const j=trabajos.get(id);exigir(j&&j.actor===actor,'ERP_CONSULTA_VENCIDA','La consulta no está disponible. Extrae nuevamente el stock.',410);return j;};
@@ -63,7 +63,7 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
     j.progreso.completadas++;
    }
    await autorizar(j.seleccion.sede);
-   j.resultado={filas,cuentas,diagnostico,totales:{lineas:filas.length,unidades:textoDecimal(unidades),cuentas:cuentas.length}};j.estado='LISTA';
+   j.resultado={filas,cuentas,diagnostico,totales:{lineas:filas.length,unidades:textoDecimal(unidades),cuentas:cuentas.length}};j.estado='LISTA';j.expira=ahora()+ttlMs;j.bytes=bytes;
   }catch(e){
    j.resultado=null;j.estado='ERROR';
    j.error={codigo:['ERP_LIMITE_EXCEDIDO','ERP_CUENTA_CAMBIO','SIN_PERMISO','NO_AUTENTICADO'].includes(e.codigo)?e.codigo:'ERP_NO_DISPONIBLE',mensaje:'No se pudo completar la extracción. No se crearon inventarios ni se publicaron resultados parciales.'};
@@ -87,13 +87,15 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
  }
  return {
   actualizarConexiones(nuevas){conexiones=nuevas;},
+  liberar(actor,id){const j=trabajos.get(id);if(j?.actor===actor&&j.estado==="LISTA")trabajos.delete(id);},
   listar(sedes){return metadatosConexionesERP(conexiones.filter(c=>sedes.includes(c.sede)));},
   iniciar(actor,solicitud,autorizar){
    const seleccion=seleccionERP(solicitud,conexiones),digest=createHash('sha256').update(JSON.stringify(seleccion)).digest('hex');limpiar();
    const previa=trabajos.get(seleccion.consultaId);
    if(previa){exigir(previa.actor===actor&&previa.digest===digest,'OPERACION_REUTILIZADA','La consulta ya pertenece a otra selección.',409);return estado(previa);}
    exigir(!ejecutando,'ERP_OCUPADO','Hay una extracción ERP en curso. Intenta de nuevo al terminar.',429);
-   while(trabajos.size>=2){const id=[...trabajos].find(([,j])=>j.estado!=='CONSULTANDO')?.[0];exigir(id,'ERP_OCUPADO','Hay una extracción ERP en curso.',429);trabajos.delete(id);}
+   const reservados=[...trabajos.values()].reduce((s,j)=>s+(j.estado==='CONSULTANDO'?maxBytes:j.bytes||0),0);
+   exigir(trabajos.size<32&&reservados<=maxBytes,'ERP_OCUPADO','Hay consultas de stock reservadas. Reintenta más tarde.',429);
    const j={id:seleccion.consultaId,actor,digest,seleccion,fecha:new Date(ahora()).toISOString(),inicio:ahora(),expira:ahora()+ttlMs,estado:'CONSULTANDO',progreso:{completadas:0,total:seleccion.referencias.length,cuentaActual:null},resultado:null,error:null};
    trabajos.set(j.id,j);ejecutando=true;
    void Promise.resolve().then(()=>extraer(j,autorizar));

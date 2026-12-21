@@ -65,6 +65,8 @@ export function aplicarLayoutFisico(modelo,perfil=null){
  anclasMezzanine(plano,grupos,anclas,avisos);
  const provisionales=prepararProvisionales(grupos,plano,anclas);
  for(const [key,rows]of [...grupos].sort(([a],[b])=>cmp(a,b))){const ref=rows[0],tipos=rows.filter(r=>r.tipoVisual!=='GAVETA'),ligero=['MZ','MZJV'].includes(ref.nave)||rows.some(r=>r.tipoVisual==='RACK_LIVIANO'),est=rows.every(r=>r.tipoVisual==='ESTANTERIA'),baseSpan=max(tipos,r=>Math.max(...r.dimensionesCm.slice(0,2))/100)||(ligero?2.4:est?1:1.2),baseProf=max(tipos,r=>Math.min(...r.dimensionesCm.slice(0,2))/100)||(ligero?.6:est?.4:1),h=max(tipos,r=>r.dimensionesCm[2]/100)||(ligero?.6:est?.35:1.35),columnas=[...new Set(rows.map(claveCol))].sort(cmp),anchos=new Map(),cols=new Map();
+  // En BM la numeración desciende desde empaquetado hacia el fondo.
+  if(ref.sede==='UIO'&&ref.almacen==='CD_QUITO1'&&ref.nave==='BM'&&!ligero&&!est)columnas.reverse();
   for(const c of columnas){const rs=rows.filter(r=>claveCol(r)===c);anchos.set(c,max(rs.filter(r=>r.tipoVisual!=='GAVETA'),r=>Math.max(...r.dimensionesCm.slice(0,2))/100,baseSpan));}
   let total=0;for(const c of columnas){cols.set(c,total);total+=anchos.get(c);}
   let a=ref.sede==='UIO'&&ref.almacen==='CD_QUITO1'?anclas.get([ref.nave,ref.literalBase,ref.piso].join(':')):null;

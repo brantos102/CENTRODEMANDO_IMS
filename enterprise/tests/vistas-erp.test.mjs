@@ -54,7 +54,8 @@ test('sin resultados parciales: fallo, cuenta nueva o permiso revocado dejan ERR
 test('consulta ligada al actor: misma solicitud no repite extracción, otra selección no reutiliza ID y caduca',async()=>{
  let reloj=0,llamadas=0;const cs=registro().conexiones,g=crearGestorVistasERP({conexiones:cs,ahora:()=>reloj,fetchImpl:async url=>{llamadas++;return new Response(url.endsWith('gettoken')?'{"token":"t"}':'[]');}}),s=solicitud(cs[0]);
  g.iniciar('a',s,async()=>{});g.iniciar('a',s,async()=>{});await terminar(g,'a',s.consultaId);assert.equal(llamadas,2);
- assert.throws(()=>g.consultar('b',s.consultaId));assert.throws(()=>g.iniciar('a',{...s,skus:['X']},async()=>{}));reloj=600001;assert.throws(()=>g.consultar('a',s.consultaId));
+ for(const actor of ["b","c"]){const otra=solicitud(cs[0]);g.iniciar(actor,otra,async()=>{});await terminar(g,actor,otra.consultaId);}
+ assert.throws(()=>g.consultar('b',s.consultaId));assert.throws(()=>g.iniciar('a',{...s,skus:['X']},async()=>{}));reloj=600001;assert.equal(g.consultar('a',s.consultaId).estado,'LISTA');reloj=3600001;assert.throws(()=>g.consultar('a',s.consultaId));
 });
 test('una extracción a la vez y límite de selección: no se publican filas al exceder tamaño',async()=>{
  let liberar;const espera=new Promise(r=>liberar=r),cs=registro().conexiones,g=crearGestorVistasERP({conexiones:cs,maxFilas:1,fetchImpl:async url=>{await espera;return new Response(url.endsWith('gettoken')?'{"token":"t"}':JSON.stringify([stock('BELIA'),stock('BELIA','OTRO')]));}}),s=solicitud(cs[0]);

@@ -132,7 +132,7 @@ function sincronizarFinPlan(){
  const n=(Date.parse(fin.value)-Date.parse(inicio))/86400000+1;
  fin.setCustomValidity(n>3660?'La duración máxima es de 3660 días.':'');
  dias.readOnly=!!fin.value;
- if(n>=1&&n<=3660)dias.value=n;
+ if(n>=1&&n<=3660)dias.value=n;else if(!fin.value)dias.value=editar&&!editar.fecha_fin?editar.duracion||1:1;
 }
 $('evento-fin-plan').oninput=$('evento-inicio').oninput=sincronizarFinPlan;
 function nuevoEvento(e){

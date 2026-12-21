@@ -250,7 +250,10 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='POST'&&ruta==='resolver-creacion')return json(res,200,await resolverCreacion(pool,principal,await leerJson(req,4096)));
         if(req.method==='POST'&&ruta==='inventarios'){
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
-          return json(res,200,await crearDesdeCentro({pool,principal,claveCentro,solicitud:await leerJson(req,32*1024*1024),obtenerVista:gestorERP?(actor,id,filtros)=>gestorERP.paraCrear(actor,id,filtros):undefined}));
+          const solicitud=await leerJson(req,32*1024*1024);
+          const resultado=await crearDesdeCentro({pool,principal,claveCentro,solicitud,obtenerVista:gestorERP?(actor,id,filtros)=>gestorERP.paraCrear(actor,id,filtros):undefined});
+          if(solicitud.consultaId)gestorERP?.liberar?.(principal.actorId,solicitud.consultaId);
+          return json(res,200,resultado);
         }
         if(req.method==='POST'&&ruta==='consolidar')return json(res,200,await consolidarCentro(pool,principal,await leerJson(req)));
         if(req.method==='POST'&&ruta==='codigos/previsualizar')return json(res,200,await previsualizarCodigos(pool,principal,await leerJson(req,4*1024*1024)));

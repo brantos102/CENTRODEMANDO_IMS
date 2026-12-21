@@ -330,3 +330,16 @@ body.ims-terminal #lineas td.numero input[data-borrador]{width:100%;min-width:54
 .ims-filas-lectura small{display:block;font-size:14px;line-height:1.5}
 .ims-filas-lectura button{min-height:46px;white-space:normal;flex-shrink:0}
 @media(max-width:600px){.ims-filas-lectura>div{flex-direction:column;align-items:stretch}.ims-filas-lectura button{width:100%}}
+
+/* El lienzo tiene su propia fila, incluso con zoom o filtros en varias líneas. */
+body.ims-terminal.ims-seleccionado #ims-home :is(#ims-mapa-estado,#ims-ocupacion-sql,.ims-mapa>.wms-tools),
+body.ims-terminal.ims-seleccionado #ims-home #ims-mapa :is(.almacen-controles,.almacen-toolbar,.almacen-resumen,.almacen-orientacion,.mapa-detalle,.nota){
+ position:static;inset:auto;width:auto;max-width:100%;box-sizing:border-box;flex-wrap:wrap;transform:none
+}
+#ims-mapa .almacen-orientacion[hidden]{display:none!important}
+@media(min-width:1100px){
+ body.ims-terminal.ims-seleccionado #ims-home .ims-home-grid{display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px}
+ body.ims-terminal.ims-seleccionado[data-ims-vista=mapa] #ims-home .ims-home-grid{grid-template-columns:minmax(0,1fr)}
+ body.ims-terminal.ims-seleccionado #ims-home .ims-home-lateral{position:static;width:auto;max-height:80vh}
+ body.ims-terminal.ims-seleccionado #ims-home #ims-mapa .almacen-escena{height:62vh;min-height:370px}
+}
