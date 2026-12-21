@@ -3,7 +3,7 @@ import {publicarAuxiliaresGoogle} from './auxiliares-google.mjs';
 import {respuestaLecturaGoogle,ritmoCompartido} from './lectura-google.mjs';
 import {obtenerConector} from './conectores.mjs';
 import {datosReporteAutorizado} from './reportes.mjs';
-import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
+import {ejecutarOperacion,transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {guardarConteo} from '../mysql/conteos.mjs';
 import {interpretarPlanillaGoogle} from './google-hojas.mjs';
 import {compartirEquipoInventario} from './equipo-google.mjs';
@@ -22,7 +22,7 @@ export function planConteosGoogle(locales,remotas,{reiniciadas=new Set()}={}){
   if(ls.length!==1||gs.length!==1)motivo='EXISTENCIA_NO_UNIVOCA';
   else if(campos.some(c=>pareceCodigoEnCantidad(l[c])||pareceCodigoEnCantidad(g[c])))motivo='POSIBLE_EAN_EN_CANTIDAD';
   else if(reiniciadas.has(l.id)&&(![1,2].includes(reiniciadas.get?.(l.id))||(reiniciadas.get(l.id)===2&&l.conteo_1!==g.conteo_1)||campos.some(c=>g[c]!=null&&g[c]!==l[c])))motivo='CONTEO_REINICIADO_EN_IMS';
-  else if(campos.some((c,i)=>l[c]!=null&&g[c]==null&&g.formulas?.includes(21+i)))motivo='FORMULA_EN_CAPTURA';
+  else if(campos.some((c,i)=>l[c]!==g[c]&&g.formulas?.includes(21+i)))motivo='FORMULA_EN_CAPTURA';
   else if(!secuencia(l)||!secuencia(g))motivo='SECUENCIA_REQUIERE_REVISION';
   else if(String(l.ajuste??'0.000000000')!==String(g.ajuste??'0.000000000'))motivo='AJUSTE_DISTINTO';
   else if(campos.some(c=>l[c]!=null&&g[c]!=null&&l[c]!==g[c]))motivo='CAPTURAS_DISTINTAS';
@@ -149,6 +149,14 @@ export async function sincronizarConteosGoogle(pool,p,clave,{inventarioId=null,f
      await pool.execute("INSERT IGNORE INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES "+lote.confirmadas.map(()=>"(?,?,'correccion-hoja',?,?,'null',?)").join(','),lote.confirmadas.flatMap(id=>[p.actorId,id,hash(id),datos,datos]));
     }
    }
+   try{
+    await incorporarManuales({pool,p,inv,info,local,remotas,reiniciadas,eventos,meta,base,json,headers});
+   }catch(error){
+    // Un error de la pestaña auxiliar no debe detener la planilla física.
+    info.incidencias.push({motivo:error.codigo||'REVISION_MANUAL_PENDIENTE'});
+    local=await cargar();remotas=await leer();
+   }
+   if(info.seriesImportadas||info.notasImportadas){local=await cargar();remotas=await leer();}
    let plan=planConteosGoogle(local.filas,remotas,{reiniciadas});info.incidencias.push(...plan.incidencias);info.pendientesEntrada=plan.entradas.length;info.pendientesSalida=plan.salidas.length;
    const porId=new Map(local.filas.map(l=>[l.id,l]));for(const e of plan.entradas.slice(0,200)){const l=porId.get(e.lineaId);if(l[campos[e.etapa-1]]!=null)continue;const guardado=await guardar({pool,principal:p,soloNativos:true,solicitud:{operacionId:uuidEstable('conteo-google',[inv.archivo,l.id,e.etapa,e.cantidad,String(l.version)]),inventarioId:inv.id,lineaId:l.id,versionEsperada:String(l.version),etapa:e.etapa,cantidad:e.cantidad,observacion:l.observacion||'',nuevaPosicion:l.nueva_posicion||''}});l.version=guardado.version;l[campos[e.etapa-1]]=e.cantidad;info.importadas++;info.pendientesEntrada--;}
    // Revalidar antes de publicar nuevas capturas.
@@ -170,4 +178,93 @@ export async function sincronizarConteosGoogle(pool,p,clave,{inventarioId=null,f
   await pool.execute("INSERT INTO ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues) VALUES (?,?,'conteos-google',?,?,'null',?)",[p.actorId,op,hash(info),JSON.stringify(info),JSON.stringify(info)]);await onProgress(resultado);
  }
  return resultado;
+}
+// Una entrada manual nunca sustituye una nota de IMS ni un reinicio.
+export function entradasManuales(locales,remotas,reiniciadas=new Map(),bloqueadas=new Set()){
+ const plan=planConteosGoogle(locales,remotas,{reiniciadas});
+ const ignorar=new Set(plan.incidencias.map(i=>i.lineaId));
+ const indice=new Map(remotas.map(g=>[identidad(g),g]));
+ const notas=[],incidencias=[],series=new Map();
+ for(const l of locales){
+  const g=indice.get(identidad(l)),serie=String(l.serie||'').trim().toUpperCase();
+  const valida=g&&!ignorar.has(l.id)&&!reiniciadas.has(l.id)&&!bloqueadas.has(l.id);
+  if(serie)series.set(serie,series.has(serie)||!valida?null:{l,g});
+  if(!valida)continue;
+  const cambios={};
+  for(const [k,i,max] of [['observacion',27,2000],['nueva_posicion',28,255]]){
+   const valor=String(g[k]??'').trim();
+   if(!valor||valor===String(l[k]??'').trim())continue;
+   if(l[k]||valor.length>max||g.formulas?.includes(i)){
+    incidencias.push({lineaId:l.id,campo:k,motivo:'NOTA_REQUIERE_REVISION'});continue;
+   }
+   cambios[k]=valor;
+  }
+  if(Object.keys(cambios).length)notas.push({l,cambios});
+ }
+ return {notas,series,incidencias};
+}
+
+export function candidatasSerie(rows,marcadas,registradas,series){
+ const repetidas=new Map(),entradas=[],incidencias=[];
+ const valores=rows.map(r=>String(r?.values?.[0]?.userEnteredValue?.stringValue||'').trim().toUpperCase());
+ for(const v of valores)if(v)repetidas.set(v,(repetidas.get(v)||0)+1);
+ for(const [i,v] of valores.entries()){
+  if(marcadas.has(i+1)||registradas.has(v))continue;
+  const e=series.get(v);
+  if(!v&&!rows[i]?.values?.[0]?.userEnteredValue)continue;
+  if(!e||repetidas.get(v)!==1||e.l.conteo_1!=null||e.g.formulas?.includes(21)||
+    (e.g.conteo_1!=null&&Number(e.g.conteo_1)!==1)){
+   incidencias.push({fila:i+2,motivo:'SERIE_MANUAL_REQUIERE_REVISION'});continue;
+  }
+  entradas.push({serie:v,l:e.l,fila:i+2});
+ }
+ return {entradas,incidencias};
+}
+
+async function incorporarManuales({pool,p,inv,info,local,remotas,reiniciadas,eventos,meta,base,json,headers}){
+ const {notas,series,incidencias}=entradasManuales(local.filas,remotas,reiniciadas,new Set(eventos.keys()));
+ info.incidencias.push(...incidencias);
+ info.notasImportadas=0;info.seriesImportadas=0;
+ const registrar=(tipo,l,datos)=>ejecutarOperacion({pool,principal:p,tipo,legadoCentro:true,solicitud:{
+  operacionId:uuidEstable('google-'+tipo,[inv.archivo,l.id,String(l.version),hash(datos)]),
+  inventarioId:inv.id,lineaId:l.id,clienteId:l.cliente_id,versionLinea:String(l.version),...datos}});
+ if(notas.length>100)info.incidencias.push({motivo:'NOTAS_PENDIENTES_SIGUIENTE_CICLO'});
+ for(const {l,cambios} of notas.slice(0,100)){
+  const datos={observacion:cambios.observacion??l.observacion??'',nuevaPosicion:cambios.nueva_posicion??l.nueva_posicion??''};
+  if(datos.observacion.length>2000||datos.nuevaPosicion.length>255){
+   info.incidencias.push({lineaId:l.id,motivo:'NOTA_REQUIERE_REVISION'});continue;
+  }
+  const r=await registrar('nota',l,datos);
+  Object.assign(l,cambios,{version:r.versionLinea});info.notasImportadas++;
+ }
+ const hojas=meta.sheets.map(s=>s.properties).filter(s=>['PLANILLA DE SERIES FISICAS','PLANILLA SERIES'].includes(s.title));
+ if(!hojas.length)return;
+ if(hojas.length!==1||hojas[0].gridProperties.rowCount>100001){info.incidencias.push({motivo:'HOJA_SERIES_REQUIERE_REVISION'});return;}
+ const h=hojas[0];
+ const leer=async()=>{const data=await json(base+'?'+new URLSearchParams({ranges:"'"+h.title+"'!B1:B"+h.gridProperties.rowCount,includeGridData:'true',fields:'sheets(data(rowData(values(userEnteredValue,formattedValue))))'}),{headers});
+  const filas=data.sheets?.[0]?.data?.[0]?.rowData||[];
+  exigir(/^SERIE\s+F[IÍ]SICA$/i.test(filas[0]?.values?.[0]?.formattedValue?.trim()||''),'GOOGLE_CABECERA_DISTINTA','Verifica la columna de series.');
+  return filas.slice(1);};
+ const rows=await leer();
+ if(!rows.length)return;
+ const [previas]=await pool.execute('SELECT serie FROM ims_nat_serie WHERE inventario_id=?',[inv.id]);
+ const registradas=new Set(previas.map(x=>x.serie.trim().toUpperCase()));
+ const evaluar=(rs,marcas)=>candidatasSerie(rs,marcas,registradas,series);
+ const inicial=evaluar(rows,new Set());
+ info.incidencias.push(...inicial.incidencias);
+ if(!inicial.entradas.length)return;
+ const marcas=await json(base+'/developerMetadata:search',{method:'POST',headers,body:JSON.stringify({dataFilters:[{developerMetadataLookup:{metadataKey:'ims_aux_captura_v1'}}]})});
+ const indices=new Set((marcas.matchedDeveloperMetadata||[]).map(m=>m.developerMetadata.location?.dimensionRange).filter(d=>d?.sheetId===h.sheetId).map(d=>d.startIndex));
+ const verificadas=new Map(evaluar(await leer(),indices).entradas.map(x=>[x.fila,x.serie]));
+ if(inicial.entradas.length>50)info.incidencias.push({motivo:'SERIES_PENDIENTES_SIGUIENTE_CICLO'});
+ for(const {l,serie,fila} of inicial.entradas.slice(0,50)){
+  if(verificadas.get(fila)!==serie){info.incidencias.push({fila,motivo:'SERIE_CAMBIADA_O_MARCADA'});continue;}
+  try{
+   await registrar('serie',l,{serie,etapa:1,confirmarSimilar:false});
+   info.seriesImportadas++;
+  }catch(e){
+   if(!['SERIE_SIMILAR','SERIE_DUPLICADA','VERSION_DESACTUALIZADA'].includes(e.codigo))throw e;
+   info.incidencias.push({fila,lineaId:l.id,motivo:e.codigo});
+  }
+ }
 }

@@ -130,11 +130,14 @@ await p.goto('http://localhost/ims?inventario='+id);
  await el('#tabla-planilla .ims-ver-notas').click();
  assert.ok(await el('#tabla-planilla').evaluate(t=>t.scrollWidth<=t.clientWidth));
  await el('.ims-alternar-tabla').click();assert.ok(await el('#tabla-planilla thead').isVisible());
- await el('.ims-alternar-tabla').click();await el('.cantidad-tabla').fill('45');assert.ok(await el('tr.ims-fila-elegida [data-campo=conteo_2] .cantidad-tabla').isVisible());await contar.click();
- await el('#modal-conteo').waitFor();
- assert.equal(await el('#cantidad').inputValue(),'45');await el('#guardar-conteo').click();
+ await el('.ims-alternar-tabla').click();await el('.cantidad-tabla').fill('45');assert.ok(await el('tr.ims-fila-elegida [data-campo=conteo_2] .cantidad-tabla').isVisible());
+ await el('#tabla-planilla .ims-ver-notas').click();
+ await el('#tabla-planilla [data-nota=observacion]').fill('Caja abierta');
+ await el('.cantidad-tabla').press('Enter');
  await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura').innerText.includes('C2: 45'));
  assert.equal(envios.length,2);assert.equal(envios[1].etapa,2);
+ assert.equal(envios[1].observacion,'Caja abierta');
+ assert.ok(await el('#modal-conteo').isHidden());
  await p.waitForFunction(()=>document.querySelector('#tabla-planilla td[data-campo=conteo_2]')?.textContent==='45');
  assert.ok(await el('[data-campo=conteo_final] .cantidad-tabla').isVisible());assert.equal(await el('#tabla-planilla td[data-campo=abc]').textContent(),'C');
  await p.evaluate(()=>{

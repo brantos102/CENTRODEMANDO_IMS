@@ -211,7 +211,7 @@ dialog.ims-confirmar-lectura{
   display:none;min-width:0;width:auto;white-space:normal;overflow-wrap:anywhere;grid-column:1/-1;
   padding:2px 0;text-align:left;border:none;font-size:14px;line-height:1.35
  }
- #planilla-vista:not(.columnas) #tabla-planilla td:is([data-campo=sku],[data-campo=posicion],[data-campo=cliente],[data-campo=descripcion],[data-campo=serie],[data-campo=lote],[data-campo=estado_mercancia],[data-campo=observacion],[data-campo=nueva_posicion]){display:block}
+ #planilla-vista:not(.columnas) #tabla-planilla td:is([data-campo=abc],[data-campo=resultado],[data-campo=sku],[data-campo=posicion],[data-campo=cliente],[data-campo=descripcion],[data-campo=serie],[data-campo=lote],[data-campo=estado_mercancia],[data-campo=observacion],[data-campo=nueva_posicion]){display:block}
  #planilla-vista:not(.columnas) #tabla-planilla td:not([data-campo=accion])::before{content:attr(data-etiqueta) "  ";font-weight:500;font-size:12px;opacity:.85}
  #planilla-vista:not(.columnas) #tabla-planilla td:is([data-campo=sku],[data-campo=posicion]){font-weight:750;font-size:17px;order:-1}
  #planilla-vista:not(.columnas) #tabla-planilla td[data-campo^=conteo_]{
@@ -315,3 +315,9 @@ dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;
 #modo-dialogo button{flex:auto;min-height:46px;border-radius:12px}
 body.ims-terminal :is(#lineas,#tabla-planilla) tr.ims-fila-elegida>td{background:color-mix(in srgb,#348cff 19%,var(--s-field,white))!important;box-shadow:inset 0 2px #4388db,inset 0 -2px #4388db}
 body.ims-terminal #lineas td.numero input[data-borrador]{width:100%;min-width:54px;max-width:112px;min-height:44px;font-size:17px;text-align:center;padding:4px}
+#tabla-planilla .ims-marca{display:inline-flex;padding:5px 10px;border-radius:8px;font-size:13px;font-weight:800;line-height:1.35;background:#e5edff;color:#153c87}
+#tabla-planilla .ims-marca:is([data-valor="A"],[data-valor="CORRECTO"]){color:#075838;background:#c8f6df}
+#tabla-planilla .ims-marca:is([data-valor="B"],[data-valor="PENDIENTE"]){color:#744000;background:#fff0bf}
+#tabla-planilla .ims-marca[data-valor="FALTANTE"]{color:#9d142e;background:#ffe0e5}
+#tabla-planilla .ims-marca[data-valor="C"]{color:#502a90;background:#ede5ff}
+#tabla-planilla .cantidad-tabla{min-width:62px;font-weight:700;text-align:center;padding:5px}

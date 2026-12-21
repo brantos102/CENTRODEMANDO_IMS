@@ -64,3 +64,29 @@ test('varios filtros exactos y texto libre se combinan sin recortar ceros del SK
  assert.throws(()=>filtrosPlanilla('{"depot":["1"]}',false));
  assert.throws(()=>filtrosPlanilla('{"sku":[{}]}',true));
 });
+
+import {entradasManuales,candidatasSerie} from '../src/centro/conteos-google.mjs';
+test('notas de Sheets completan vacíos sin reemplazar notas, fórmulas o correcciones',()=>{
+ const g={...l,observacion:'Caja abierta',nueva_posicion:'P2'};
+ assert.deepEqual(entradasManuales([l],[g]).notas[0].cambios,{observacion:'Caja abierta',nueva_posicion:'P2'});
+ const r=entradasManuales([{...l,observacion:'Otra'}],[{...g,formulas:[28]}]);
+ assert.equal(r.incidencias.length,2);assert.equal(r.notas.length,0);
+ assert.equal(entradasManuales([l],[g],new Map(),new Set([l.id])).notas.length,0);
+ assert.equal(entradasManuales([l],[g,g]).notas.length,0);
+});
+test('serie manual requiere texto único sin marca, C1 pendiente y línea inequívoca',()=>{
+ const linea={...l,serie:'00123'},fila={values:[{userEnteredValue:{stringValue:'00123'}}]};
+ const serie=(rs=[fila],marcas=[],registradas=[],ls=[linea])=>candidatasSerie(rs,new Set(marcas),new Set(registradas),entradasManuales(ls,[linea]).series).entradas;
+ assert.equal(serie()[0].serie,'00123');
+ assert.equal(serie([fila,fila]).length,0);
+ assert.equal(serie([fila],[1]).length,0);
+ assert.equal(serie([fila],[],['00123']).length,0);
+ assert.equal(serie([fila],[],[],[linea,linea]).length,0);
+ assert.equal(serie([fila],[],[],[{...linea,conteo_1:'1'}]).length,0);
+ assert.equal(serie([{values:[{userEnteredValue:{formulaValue:'=A1'}}]}]).length,0);
+});
+test('una fórmula de Sheets no genera una captura manual',()=>{
+ const plan=planConteosGoogle([l],[{...l,conteo_1:'1.000000000',formulas:[21]}]);
+ assert.equal(plan.entradas.length,0);
+ assert.equal(plan.incidencias[0].motivo,'FORMULA_EN_CAPTURA');
+});
