@@ -1,3 +1,4 @@
+import {completarABC} from '../mysql/abc.mjs';
 import {asignarDirectos} from './asignaciones.mjs';
 import {guardarPlazo} from './plazos.mjs';
 import {validarSeleccionDrive} from './drive-carpetas.mjs';
@@ -45,6 +46,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
     exigir(Array.isArray(s.filas)&&s.filas.length>0&&s.filas.length<=100000);const fs=s.filas.map(filaStock);exigir(fs.every((r,i)=>r.numero===i+1&&s.clientes.includes(r.clienteId)),'SOLICITUD_INVALIDA','Revisa la numeración y los clientes del stock.');
     exigir(s.clientes.every(id=>fs.some(f=>f.clienteId===id)),'SOLICITUD_INVALIDA','Falta stock de un cliente seleccionado. Usa CSV complementarios en Stock ITSANET o prepara la carga manual.');
     const id=resultado.inventarioId,rs=fs.map(f=>({id:randomUUID(),f}));
+    await completarABC(c,s.sede,fs);
     await insertarFilas(c,'ims_op_linea',['id','inventario_id','cliente_id','sku','observacion'],rs.map(({id:lid,f})=>[lid,id,f.clienteId,f.sku,'']));
     await insertarFilas(c,'ims_op_detalle_linea',['linea_id','posicion','descripcion','serie','lote','unidad'],rs.map(({id,f})=>[id,...['posicion','descripcion','serie','lote','unidad'].map(k=>f[k])]));
     await insertarFilas(c,'ims_nat_linea',['linea_id','inventario_id','numero','depot','justificacion','abc','despacho','partida','categoria','estado_mercancia'],rs.map(({id:lid,f})=>[lid,id,f.numero,f.depot,'',...['abc','despacho','partida','categoria','estadoMercancia'].map(k=>f[k])]));
@@ -65,6 +67,7 @@ export async function crearDesdeCentro({pool,principal:p,solicitud:s,obtenerVist
     const fs=complementarias.map((f,i)=>filaStock({...f,numero:Number(num.n)+i+1}));
     exigir(fs.every(f=>s.clientes.includes(f.clienteId)&&!cubiertos.some(c=>c.cliente_id===f.clienteId)),'SOLICITUD_INVALIDA','El CSV complementario debe corresponder a un cliente seleccionado sin stock API.');
     const rs=fs.map(f=>({id:randomUUID(),f}));
+    await completarABC(c,s.sede,fs);
     await insertarFilas(c,'ims_op_linea',['id','inventario_id','cliente_id','sku','observacion'],rs.map(({id:lid,f})=>[lid,id,f.clienteId,f.sku,'']));
     await insertarFilas(c,'ims_op_detalle_linea',['linea_id','posicion','descripcion','serie','lote','unidad'],rs.map(({id,f})=>[id,...['posicion','descripcion','serie','lote','unidad'].map(k=>f[k])]));
     await insertarFilas(c,'ims_nat_linea',['linea_id','inventario_id','numero','depot','justificacion','abc','despacho','partida','categoria','estado_mercancia'],rs.map(({id:lid,f})=>[lid,id,f.numero,f.depot,'',...['abc','despacho','partida','categoria','estadoMercancia'].map(k=>f[k])]));

@@ -262,7 +262,7 @@ function invalidarCodigo(){vistaCodigo=null;$('codigo-guardar').disabled=true;$(
 
 async function iniciar(){const retornoGoogle=location.hash==='#conexiones',retornoCuenta=location.hash==='#configuracion-google',retornoCierre=location.hash==='#cierre',retornoValidacion=location.hash==='#validacion-google';await sesion();const p=await api('/api/centro/perfil');$('contenido').hidden=false;$('perfil-nombre').value=estado.sesion.usuario.nombre;$('perfil-telefono').value=p.perfil.telefono;if(esConsulta(p.perfil.rol)){
  $('navegacion').hidden=true;$('notificaciones').hidden=true;$('perfil-form').hidden=true;
- if(!p.perfil.cambiar_clave){aviso('');return panelLectura();}
+ if(!p.perfil.cambiar_clave){aviso('');return panelLectura(p);}
 }if(p.perfil.cambiar_clave){mostrarVista('perfil');aviso('Actualiza tu contraseña inicial antes de operar. Debe tener al menos 12 caracteres.');return;}ctx=await api('/api/centro/contexto');if(ctx.perfil.permisos.analitica&&!document.getElementById('abrir-consolidado-mysql')){const b=boton('Ver consolidado diario MySQL',()=>abrirConsolidadoMysql());b.id='abrir-consolidado-mysql';$('publicados').after(b);}document.dispatchEvent(new Event('ims:sesion'));estado.contexto=ctx;ancla=ctx.hoy;opciones($('sede'),ctx.perfil.sedes,'Todas las sedes');for(const id of ['evento-sede','nuevo-sedes','codigo-sede'])opciones($(id),ctx.perfil.sedes);for(const id of ['evento-responsable','evento-apoyos'])opciones($(id),ctx.personas.filter(x=>x.activo).map(x=>({id:x.actor_id,nombre:x.nombre})),id==='evento-responsable'?'Sin asignar':undefined);$('clientes').replaceChildren(...ctx.clientes.map(x=>new Option(x.nombre,x.nombre)));for(const [n,i]of ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'].map((x,i)=>[x,i]))$('codigo-mes').append(new Option(n,String(i+1)));for(const b of document.querySelectorAll('[data-vista]'))if(['usuarios','analitica','reportes'].includes(b.dataset.vista))b.hidden=!ctx.perfil.permisos[b.dataset.vista==='analitica'?'analitica':b.dataset.vista==='reportes'?'exportar':'usuarios'];for(const id of ['nuevo-evento','nuevo-evento-lateral','crear-nav','crear-lateral'])$(id).hidden=!ctx.perfil.permisos.crear;for(const id of ['administracion-ui','auditar','publicar','ver-auditoria','codigos-carga','conexiones','fuentes','calidad','reportes-google-publicar','revisar-centro','usuarios-migrar'])$(id).hidden=!ctx.perfil.permisos.administrar;$('auditar').hidden=$('consolidado-proceso').hidden=!ctx.perfil.permisos.consolidar;for(const id of ['descargar-zip','enviar-reporte'])$(id).hidden=!ctx.perfil.permisos.exportar||ctx.perfil.permisos.soloConsulta;$('enviar-reporte').hidden=!ctx.perfil.permisos.recordatorios||!ctx.perfil.permisos.exportar;$('google-sincronizar').hidden=!ctx.perfil.permisos.recordatorios;await actualizar();if(ctx.perfil.permisos.administrar&&ctx.perfil.sedes.length<2){
  for(const id of ['conexiones','fuentes','calidad','ver-auditoria','usuarios-migrar','revisar-centro','fuentes-actuales'])$(id).hidden=true;
 }else if(ctx.perfil.permisos.administrar){$('fuentes-actuales').hidden=false;void estadoFuentes();}mostrarVista(['perfil','usuarios','analitica','reportes'].includes(location.hash.slice(1))?location.hash.slice(1):'dashboard');aviso('');if(ctx.perfil.rol==='ADMIN'){if(retornoGoogle)await abrirConexiones('diagnostico');if(retornoCuenta)await abrirConexiones('cuenta');if(retornoValidacion)await abrirConexiones('inventarios');if(retornoCierre)$('fuentes-cierre').click();}}
@@ -616,7 +616,7 @@ function clientesDeLectura(rol,asignados=[],wms){
  return {caja,mostrar,valor:()=>esConsulta(rol.value)&&admin?[...ids]:[]};
 }
 let altaLectura,intervaloConsulta;
-async function panelLectura(){
+async function panelLectura(p){
  clearInterval(intervaloConsulta);
  $('perfil-form').hidden=true;$('notificaciones').hidden=true;$('navegacion').hidden=true;
  $('vista-lectura')?.remove();
@@ -625,6 +625,16 @@ async function panelLectura(){
  elegir.setAttribute('aria-label','Cliente autorizado');
  panel.append(nodo('h1','Inventarios por cliente'),nodo('p','Solo lectura · El avance indica las líneas con primer conteo de cada cliente.'),barra,info,tablaLista);
  let consulta=0;
+ async function redactar(i){
+  try{
+   const r=await api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente:i.cliente_id,inventario:i.id,resumenSKU:'1'}));
+   const d=nodo('div'),t=nodo('textarea'),estado=nodo('p');
+   t.rows=14;t.setAttribute('aria-label','Texto del correo');
+   t.value=['Asunto — Inventario '+i.codigo+' · '+i.cliente,'','Estimado equipo,','Compartimos el alcance de '+i.codigo+' en '+i.sede+'. Estado registrado en IMS: '+i.estado+'.','Códigos incluidos ('+r.incluidos.length+'): '+r.incluidos.join(', '),r.programados?'Programados del mes fuera de este inventario: '+(r.fuera.join(', ')||'Ninguno'):'No hay programación mensual para determinar exclusiones.','Avance del primer conteo: '+i.contadas+' de '+i.total+' líneas.','','Saludos cordiales.'].join('\n');
+   d.append(nodo('p','Revisa el alcance y los destinatarios antes de enviar desde tu correo corporativo.'),t,estado,boton('Copiar correo',async()=>{try{await navigator.clipboard.writeText(t.value);estado.textContent='Copiado.';}catch{t.select();estado.textContent='Copia el texto seleccionado.';}}));
+   detalle('Preparar correo',d);
+  }catch(e){info.textContent=e.message;}
+ }
  async function refrescar(){
   if(document.hidden||!panel.isConnected)return;
   const turno=++consulta,cliente=elegir.value;
@@ -634,7 +644,7 @@ async function panelLectura(){
    opciones(elegir,r.clientes,'Todos mis clientes');elegir.value=cliente;
    info.textContent=r.clientes.length?'Actualizado '+new Date().toLocaleTimeString('es-EC')+' · '+r.inventarios.length+' registros':'Sin clientes asignados. Solicita acceso a Administración.';
    tabla(tablaLista,['Cliente','Sede','Inventario','Inicio','Estado','Avance C1','Líneas C1','Reconteos','Finales','Detalle'],r.inventarios.map(i=>[
-    i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'').slice(0,10),i.estado,(100*i.contadas/i.total).toFixed(1)+' %',i.contadas+' / '+i.total,i.recontadas,i.finales,boton('Ver líneas',()=>lineasLectura(i))]));
+    i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'').slice(0,10),i.estado,(100*i.contadas/i.total).toFixed(1)+' %',i.contadas+' / '+i.total,i.recontadas,i.finales,(()=>{const d=nodo('div');d.append(boton('Ver líneas',()=>lineasLectura(i)));if(p.perfil.rol==='COORDINADOR')d.append(boton('Preparar correo',()=>redactar(i)));return d;})()]));
   }catch(e){
    if(turno!==consulta)return;
    tablaLista.replaceChildren();elegir.replaceChildren();info.textContent=e.message;
@@ -642,6 +652,24 @@ async function panelLectura(){
   }
  }
  elegir.onchange=refrescar;
+ barra.append(boton('Consolidado de entregados',()=>{
+  const cliente=elegir.value;
+  if(!cliente){info.textContent='Selecciona primero un cliente.';return;}
+  const d=nodo('div'),salida=nodo('div',undefined,'scroll'),pie=nodo('div'),paginas=[''];
+  d.append(nodo('p','Solo entregados · Corte diario de las 18:00 de Ecuador'),salida,pie);
+  detalle(elegir.selectedOptions[0].textContent,d);
+  async function consultar(){
+   salida.textContent='Consultando…';pie.replaceChildren();
+   try{
+    const r=await api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente,entregados:'1',cursor:paginas.at(-1)}));
+    if(!r.filas.length)salida.textContent='Sin entregas en este corte.';
+    else tabla(salida,['Sede','Ref. IMS','Fin','SKU','ABC','Teórico','Físico','Desfase','Resultado'],r.filas.map(f=>[f.sede,f.referencia,f.fecha,f.sku,f.abc,f.teorico,f.fisico,f.diferencia,f.resultado]));
+    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();void consultar();}));
+    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);void consultar();}));
+   }catch(e){salida.textContent=e.message;}
+  }
+  void consultar();
+ }));
  barra.append(elegir,boton('Actualizar',refrescar),boton('Cambiar contraseña',()=>{mostrarVista('perfil');}));
  const volver=boton('Volver a mis inventarios',()=>{mostrarVista('lectura');return refrescar();});
  $('volver-lectura')?.remove();volver.id='volver-lectura';$('vista-perfil').prepend(volver);
@@ -657,7 +685,7 @@ async function lineasLectura(i){
   salida.textContent='Consultando…';pie.replaceChildren();
   try{
    const r=await api('/api/centro/consulta-clientes?'+q);if(actual!==turno)return;
-   tabla(salida,['SKU','Descripción','Posición','Serie','Lote','Teórico','C1','C2','Final'],r.lineas.map(x=>[x.sku,x.descripcion,x.posicion,x.serie,x.lote,x.depot,x.conteo_1,x.conteo_2,x.conteo_final]));
+   tabla(salida,['SKU','ABC','Descripción','Posición','Serie','Lote','Teórico','C1','C2','Final'],r.lineas.map(x=>[x.sku,x.abc,x.descripcion,x.posicion,x.serie,x.lote,x.depot,x.conteo_1,x.conteo_2,x.conteo_final]));
    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();return cargar();}));
    pie.append(nodo('span',r.lineas.length?'Página '+paginas.length:'Sin coincidencias'));
    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);return cargar();}));

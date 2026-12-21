@@ -34,6 +34,18 @@ export async function consultarClientes(c,p,pf,q){
  const detalle=!!q.inventario;
  if(detalle){uuid(q.inventario);uuid(q.cliente);}
  if(q.cliente)exigir(ids.includes(q.cliente),'SIN_PERMISO','Cliente no autorizado.');
+ if(q.entregados==='1'){
+  exigir(q.cliente&&!detalle&&pf.modulos.analitica!==false,'SIN_PERMISO','Selecciona una cuenta autorizada.');
+  if(q.cursor)uuid(q.cursor);
+  const [rs]=await c.execute(`SELECT t.linea_id_ims,t.sede,t.consolidado_en,t.\`FECHA FINAL\` fecha,
+   LEFT(t.inventario_id_ims,8) referencia,t.PRODUCTO sku,t.ABC abc,t.DEPOT teorico,
+   t.\`CONTEO FISICO\` fisico,t.DESFASE diferencia,t.\`RESULTADO UNIDADES\` resultado
+   FROM ims_indicadores.inventarios_consolidado t
+   JOIN ims_op_inventario i ON i.id=t.inventario_id_ims AND i.sede=t.sede AND i.estado='ENTREGADO'
+   WHERE t.estado_inventario='ENTREGADO' AND t.cliente_id_ims=? AND t.sede IN (${pf.sedes.map(()=>'?').join(',')})
+   AND t.linea_id_ims>? ORDER BY t.linea_id_ims LIMIT 101`,[q.cliente,...pf.sedes,q.cursor||'']);
+  return {filas:rs.slice(0,100),siguiente:rs.length>100?rs[99].linea_id_ims:null};
+ }
  const clientes=q.cliente?[q.cliente]:ids;
  const valores=[...pf.sedes,...clientes];
  const base=`FROM ims_op_inventario i JOIN ims_op_inventario_cliente ic ON ic.inventario_id=i.id
@@ -42,10 +54,21 @@ export async function consultarClientes(c,p,pf,q){
  JOIN ims_op_linea l ON l.inventario_id=i.id AND l.cliente_id=ic.cliente_id`;
  const alcance=`i.sede IN (${pf.sedes.map(()=>'?').join(',')}) AND ic.cliente_id IN (${clientes.map(()=>'?').join(',')}) AND COALESCE(n.borrador,0)=0`;
  if(detalle){
+  if(q.resumenSKU==='1'){
+   exigir(pf.rol==='COORDINADOR','SIN_PERMISO','Solo coordinación.');
+   const [incluidos]=await c.execute(`SELECT DISTINCT l.sku,i.sede,cl.nombre,n.fecha_inicio ${base} WHERE ${alcance} AND i.id=? ORDER BY l.sku`,[...valores,q.inventario]);
+   exigir(incluidos.length,'SIN_PERMISO','Sin líneas autorizadas.');
+   const {sede,nombre,fecha_inicio}=incluidos[0];
+   const mes=Number(String(fecha_inicio).slice(5,7));
+   const [programados]=await c.execute('SELECT sku,meses FROM ims_cm_codigo WHERE sede=? AND cliente=? ORDER BY sku',[sede,nombre]);
+   const sku=new Set(incluidos.map(x=>x.sku));
+   const plan=programados.filter(x=>JSON.parse(x.meses).map(Number).includes(mes));
+   return {incluidos:[...sku],programados:plan.length,fuera:plan.filter(x=>!sku.has(x.sku)).map(x=>x.sku)};
+  }
   if(q.cursor)uuid(q.cursor);
   const buscar=(q.buscar||'').trim();
   exigir(buscar.length<=120);
-  const [rows]=await c.execute(`SELECT l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
+  const [rows]=await c.execute(`SELECT l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
    WHERE ${alcance} AND i.id=? AND l.id>? ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
    ORDER BY l.id LIMIT 101`,[...valores,q.inventario,q.cursor||'',...(buscar?[buscar,buscar,buscar]:[])]);

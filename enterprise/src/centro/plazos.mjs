@@ -89,6 +89,8 @@ export async function avisarPlazo(c,job,sedes,correo){
  SELECT 1 FROM ims_cm_vinculo v JOIN ims_cm_evento e ON e.id=v.evento_id WHERE v.inventario_id=? AND e.eliminado=0 AND e.sede=ac.sede AND e.responsable_id=a.id))`,[x.sede,x.autor,x.responsable_id,x.inventarioId]);
  exigir(us.length,'SIN_PERMISO','Sin destinatarios activos para el vencimiento.');
  const destinatarios=us.map(u=>u.correo);
- const r=await correo({id:job.id,destinatarios,asunto:'Plazo vencido · '+x.sede+' · '+x.titulo.replace(/[\r\n]/g,' ').slice(0,180),texto:[x.inventarioId?'Inventario':'Evento',x.titulo,x.sede,'Límite en Ecuador '+x.limite.replace('T',' '),'Revisa el avance en IMS.'].join('\n')});
+ const texto=['ITSANET IMS · Plazo vencido','',x.inventarioId?'Inventario '+x.titulo:'Evento '+x.titulo,'Sede '+x.sede,'Fecha límite en Ecuador '+x.limite.replace('T',' '),'','Acciones para el equipo','1. Revisa las capturas pendientes y los reconteos en Análisis.','2. Si el trabajo continúa, solicita al líder actualizar el plazo desde Avisos > Plazos abiertos.','3. Si terminó, comprueba la entrega del inventario y del evento vinculado.','','El vencimiento no cierra el inventario automáticamente.'].join('\n');
+ const html='<div lang="es" style="border-top:5px solid #1c58d7;padding:20px;font:15px Arial;color:#13294b">'+texto.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>')+'</div>';
+ const r=await correo({id:job.id,destinatarios,asunto:'Plazo vencido · '+x.sede+' · '+x.titulo.replace(/[\r\n]/g,' ').slice(0,180),texto,html});
  return {...r,...(r.enviado?{destinatariosConfirmados:destinatarios}:{})};
 }

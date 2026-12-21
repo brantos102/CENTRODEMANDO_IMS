@@ -191,6 +191,20 @@ function configurarAvisos(perfil,s){
   try{
    const datos=await consulta('avisos');if(!activo)return;
    asignadas.actualizar(datos.asignaciones||[]);
+   if(activo&&perfil.rol==='LIDER'&&!document.hidden&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('textarea,input,select,[contenteditable]')){
+    const proximos=(datos.plazos||[]).filter(x=>{
+     const ms=Date.parse(x.limite+'-05:00')-Date.now();
+     return x.plazo&&ms>0&&ms<=1800000&&!sessionStorage.getItem('aviso:'+s.usuario.actorId+x.plazo+x.limite);
+    });
+    if(proximos.length){
+     const aviso=make('dialog',null,'ims-bandeja');
+     aviso.append(make('h2','Vencen en los próximos 30 minutos'));
+     for(const x of proximos)aviso.append(make('p',[x.sede,x.titulo,x.limite.replace('T',' ')+' EC'].join(' · ')));
+     aviso.append(boton('Entendido',()=>aviso.close()));aviso.onclose=()=>aviso.remove();
+     document.body.append(aviso);aviso.showModal();
+     for(const x of proximos)sessionStorage.setItem('aviso:'+s.usuario.actorId+x.plazo+x.limite,'1');
+    }
+   }
    const firma=JSON.stringify(datos);
    if(firma!==anterior){
     lista.replaceChildren();

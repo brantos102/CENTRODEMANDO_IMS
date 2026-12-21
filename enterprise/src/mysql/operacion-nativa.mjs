@@ -1,3 +1,4 @@
+import {completarABC} from '../mysql/abc.mjs';
 import {permisoSeries} from './series-acumuladas.mjs';
 import {encolarAsignaciones} from '../centro/asignaciones.mjs';
 import {insertarFilas} from './lineas-legado.mjs';
@@ -167,6 +168,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    exigir(n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','La carga de stock ya está cerrada.');
    exigir(Array.isArray(s.filas)&&s.filas.length>0&&s.filas.length<=10);
    const filas=s.filas.map(filaStock),ids=[];
+   if(p.centroHabilitado)await completarABC(c,n.sede,filas);
    for(const f of filas){
     exigir(n.perfiles.some(r=>r.cliente_id===f.clienteId),'SIN_PERMISO','Cliente ajeno al inventario.');
     const [[existente]]=await c.execute(`SELECT l.id,l.sku,l.cliente_id,x.numero,x.depot,x.abc,x.despacho,x.partida,x.categoria,x.estado_mercancia,
@@ -195,6 +197,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    const [actuales]=await c.execute(`SELECT l.cliente_id clienteId,l.sku,x.numero,x.despacho,x.partida,x.categoria,x.estado_mercancia estadoMercancia,d.posicion,d.serie,d.lote,d.unidad
     FROM ims_nat_linea x JOIN ims_op_linea l ON l.id=x.linea_id JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE x.inventario_id=? FOR SHARE`,[n.id]);
    const filas=prepararAmpliacion(n,s,vista,actuales);
+   await completarABC(c,n.sede,filas);
    const ids=filas.map(()=>randomUUID());
    result={inventarioId:n.id,lineas:ids,motivo:s.motivo.trim(),consultaId:s.consultaId??null,unidades:s.unidades,version:await nuevaVersion(c,n)};
    // El evento y sus UUID se insertan antes de las filas en la misma transacción.

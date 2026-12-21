@@ -1,3 +1,4 @@
+import {completarABC} from '../mysql/abc.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {exigirOperacion as exigir,uuid,texto,fecha,campos,filaStock} from '../dominio/operacion.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
@@ -38,6 +39,7 @@ export async function crearInventarioERP({pool,principal:p,solicitud,obtenerVist
   }
   const preparadas=v.filas.map((f,i)=>({id:randomUUID(),origen:{referencia:f.referencia,etiqueta:f.cuenta,codigo:f.codigoClienteERP,cliente:f.clienteNombre},fila:filaStock(Object.fromEntries(['numero','clienteId','sku','descripcion','posicion','serie','lote','unidad','depot','abc','despacho','partida','categoria','estadoMercancia'].map(k=>[k,k==='numero'?i+1:k==='clienteId'?clientes.get(JSON.stringify([f.clienteId,f.clienteNombre])):f[k]??''])))}));
   const suma=preparadas.reduce((a,r)=>a+decimal(r.fila.depot),0n);exigir(textoDecimal(suma)===s.unidadesEsperadas,'SOLICITUD_INVALIDA','Las unidades de la extracción no coinciden.');
+  if(prepararSinActivar||p.centroHabilitado)await completarABC(c,v.sede,preparadas.map(r=>r.fila));
   const contenido=hash({seleccion:v.seleccion,cuentas:v.cuentas,filas:preparadas.map(r=>({origen:r.origen,fila:r.fila}))}),id=randomUUID();
   await c.execute("INSERT INTO ims_op_inventario(id,sede,codigo_operativo,estado) VALUES (?,?,?,'EN_PROCESO')",[id,v.sede,s.codigo]);
   await c.execute('INSERT INTO ims_nat_inventario(inventario_id,creador_id,fecha_inicio,fecha_programada,responsable) VALUES (?,?,?,?,?)',[id,p.actorId,s.fechaInicio,s.fechaProgramada,s.responsable]);
