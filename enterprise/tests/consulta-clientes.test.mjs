@@ -15,9 +15,10 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  const db=new DatabaseSync(':memory:');
  db.function('CONCAT',(a,b)=>a+b);
  db.function('LOCATE',(a,b)=>b?.indexOf(a)+1||0);
- const c={execute:(sql,args)=>[db.prepare(sql.replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)').replace('LEFT(i.id,8)','substr(i.id,1,8)')).all(...args)]};
+ const c={execute:(sql,args)=>[db.prepare(sql.replace(' COLLATE utf8mb4_0900_bin','').replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)').replace('LEFT(i.id,8)','substr(i.id,1,8)')).all(...args)]};
  const a=id(),b=id(),i=id(),j=id(),actorId=id();
  db.exec(`CREATE TABLE ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues,creado_en INTEGER PRIMARY KEY);
+ CREATE TABLE ims_cm_codigo(sku,meses,sede,cliente,abc);
  CREATE TABLE ims_op_cliente(id,nombre);
  INSERT INTO ims_op_cliente VALUES('${a}','A'),('${b}','B');
  CREATE TABLE ims_op_inventario(id,sede,estado,codigo_operativo);
@@ -44,8 +45,7 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  CREATE TABLE ims_indicadores.inventarios_consolidado(linea_id_ims,sede,consolidado_en,"FECHA FINAL",inventario_id_ims,PRODUCTO,ABC,DEPOT,"CONTEO FISICO",DESFASE,"RESULTADO UNIDADES",estado_inventario,cliente_id_ims);
  INSERT INTO ims_indicadores.inventarios_consolidado(linea_id_ims,sede,inventario_id_ims,PRODUCTO,estado_inventario,cliente_id_ims)
  VALUES('1','GYE','${i}','001','ENTREGADO','${a}'),('2','GYE','${i}','002','ENTREGADO','${b}'),('3','UIO','${j}','003','ENTREGADO','${a}');
- CREATE TABLE ims_cm_codigo(sku,meses,sede,cliente);
- INSERT INTO ims_cm_codigo VALUES('004','[12]','GYE','A');
+ INSERT INTO ims_cm_codigo VALUES('004','[12]','GYE','A','A');
  INSERT INTO ims_nat_inventario VALUES('${i}','2026-12-01',NULL,0);`);
  const filtro={cliente:a,entregados:'1'};
  assert.equal((await ver(filtro)).filas.length,0);

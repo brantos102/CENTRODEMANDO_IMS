@@ -1,3 +1,4 @@
+import {completarABC} from '../mysql/abc.mjs';
 import {construirPlanilla} from './planilla.mjs';
 import {cantidadExportable} from '../../public/cantidades.mjs';
 import {politicaConteo} from '../mysql/politica-conteo.mjs';
@@ -27,6 +28,7 @@ export async function filasInventario(c,p,id,{administrativo=false,soloAcceso=fa
    f.resultado=resultadoWms(f);rows.push(f);
   }desde=r.at(-1).id;exigir(rows.length<=200000,'SOLICITUD_INVALIDA','El inventario supera el límite del reporte.');
  }
+ await completarABC(c,n.sede,rows);
  return {inventario:n,filas:rows};
 }
 export function tablaInventario(n,filas){return [INV,...filas.map(f=>[f.legado_inicio||n.fecha_inicio,f.legado_fin||n.fecha_entrega,n.codigo_operativo,f.numero,f.cliente,f.abc,f.sku,f.descripcion,f.serie,f.lote,f.despacho,f.partida,f.categoria,f.estado_mercancia,f.posicion,f.unidad,cantidadExportable(f.depot),cantidadExportable(f.resultado.fisico),cantidadExportable(f.resultado.desfase),f.resultado.resultado,f.resultado_series||'',cantidadExportable(f.conteo_1),cantidadExportable(f.conteo_2),cantidadExportable(f.conteo_final),cantidadExportable(f.ajuste),f.motivo,f.justificacion,f.observacion,f.nueva_posicion,''])];}

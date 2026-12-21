@@ -1,3 +1,4 @@
+import {completarABC} from '../mysql/abc.mjs';
 import {exigir,uuid,hash} from './dominio.mjs';
 import {uuidEstable} from '../migracion/modelo.mjs';
 
@@ -44,6 +45,7 @@ export async function consultarClientes(c,p,pf,q){
    JOIN ims_op_inventario i ON i.id=t.inventario_id_ims AND i.sede=t.sede AND i.estado='ENTREGADO'
    WHERE t.estado_inventario='ENTREGADO' AND t.cliente_id_ims=? AND t.sede IN (${pf.sedes.map(()=>'?').join(',')})
    AND t.linea_id_ims>? ORDER BY t.linea_id_ims LIMIT 101`,[q.cliente,...pf.sedes,q.cursor||'']);
+  for(const sede of pf.sedes)await completarABC(c,sede,rs.filter(f=>f.sede===sede).map(f=>Object.assign(f,{cliente_id:q.cliente})));
   return {filas:rs.slice(0,100),siguiente:rs.length>100?rs[99].linea_id_ims:null};
  }
  const clientes=q.cliente?[q.cliente]:ids;
@@ -68,10 +70,11 @@ export async function consultarClientes(c,p,pf,q){
   if(q.cursor)uuid(q.cursor);
   const buscar=(q.buscar||'').trim();
   exigir(buscar.length<=120);
-  const [rows]=await c.execute(`SELECT l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
+  const [rows]=await c.execute(`SELECT i.sede,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
    WHERE ${alcance} AND i.id=? AND l.id>? ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
    ORDER BY l.id LIMIT 101`,[...valores,q.inventario,q.cursor||'',...(buscar?[buscar,buscar,buscar]:[])]);
+  if(rows.length)await completarABC(c,rows[0].sede,rows);
   return {lineas:rows.slice(0,100),siguiente:rows.length>100?rows[99].id:null};
  }
  // El código operativo de un documento mixto puede contener nombres ajenos.

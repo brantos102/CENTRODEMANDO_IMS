@@ -1,3 +1,4 @@
+import {letraABC} from '../mysql/abc.mjs';
 import {misAsignaciones} from './asignaciones.mjs';
 import {ambasSedes,administraCuenta} from './dominio.mjs';
 import {lector,guardarClientes,asignaciones,consultarClientes} from './consulta-clientes.mjs';
@@ -229,7 +230,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
   exigir(pf.sedes.includes(query.sede),'SIN_PERMISO','Sede no autorizada.');
   const q=texto(query.buscar??'',255),cli=texto(query.cliente??'',255),mes=query.mes?Number(query.mes):0;exigir(Number.isInteger(mes)&&mes>=0&&mes<=12);
   const [cs]=await c.execute('SELECT id,cliente,sku,abc,meses FROM ims_cm_codigo WHERE sede=? AND (?=\'\' OR cliente=?) AND (?=\'\' OR LOCATE(?,sku)>0) ORDER BY cliente,sku LIMIT 20001',[query.sede,cli,cli,q,q]);
-  exigir(cs.length<=20000,'SOLICITUD_INVALIDA','Hay más de 20.000 códigos; selecciona un cliente o filtra el SKU.');const datos=cs.map(x=>({...x,meses:parse(x.meses)}));return {datos:datos.filter(x=>!mes||x.meses.includes(mes)).slice(0,300),totalCoincidencias:datos.filter(x=>!mes||x.meses.includes(mes)).length,totalCodigos:datos.length,totalesPorMes:Array.from({length:12},(_,i)=>datos.filter(x=>x.meses.includes(i+1)).length),limite:300};
+  exigir(cs.length<=20000,'SOLICITUD_INVALIDA','Hay más de 20.000 códigos; selecciona un cliente o filtra el SKU.');const datos=cs.map(x=>({...x,abc:letraABC(x.abc)||'C',meses:parse(x.meses)}));return {datos:datos.filter(x=>!mes||x.meses.includes(mes)).slice(0,300),totalCoincidencias:datos.filter(x=>!mes||x.meses.includes(mes)).length,totalCodigos:datos.length,totalesPorMes:Array.from({length:12},(_,i)=>datos.filter(x=>x.meses.includes(i+1)).length),limite:300};
  }
  if(recurso==='archivo-legado'){const [[i]]=await c.execute('SELECT sede FROM ims_op_inventario WHERE id=?',[uuid(query.inventario)]);exigir(i&&pf.sedes.includes(i.sede),'SIN_PERMISO','Sede no autorizada.');return archivoLegado(c,p,query.inventario,query.hoja,Number(query.desde||0));}
  if(recurso==='legado'){

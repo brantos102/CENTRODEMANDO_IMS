@@ -1,3 +1,4 @@
+import {completarABC} from '../mysql/abc.mjs';
 import {permisoSeries,loteSeries,totalAutorizado} from './series-acumuladas.mjs';
 import {agruparConteo,ETAPAS} from '../dominio/grupos-conteo.mjs';
 import {politicaConteo} from './politica-conteo.mjs';
@@ -85,6 +86,7 @@ export async function listarLineas(pool,principal,inventarioId,opciones,{operaci
  const filtrarColumnas=filtrosPlanilla(opciones?.columnas,visible);
  if(nativo&&(opciones?.agrupar==='1'||opciones?.planilla==='1')){
   const grupos=await gruposAutorizados(pool,principal,inventarioId,{visible,sinAgrupar:opciones?.planilla==='1',usuarios:true}),todos=grupos.map(g=>g.vista),canon=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es'),incluye=(a,b)=>canon(a).includes(canon(b));
+  if(principal.centroHabilitado)await completarABC(pool,h.sede,todos);
   const ts={lineas:todos.length,filasOrigen:grupos.reduce((a,g)=>a+g.miembros.length,0),contadas:0,pendientes:0,c2:0,c3:0,recuentos:0,...(visible?{correctas:0,diferencias:0}:{})};
   for(const r of todos){ts[r.conteo_1===null?'pendientes':'contadas']++;if(r.conteo_2!==null)ts.c2++;if(r.conteo_final!==null)ts.c3++;if(r.conteo_1!==null&&r.conteo_2!==null&&r.conteo_1!==r.conteo_2&&r.conteo_final===null)ts.recuentos++;if(visible){if(r.resultado==='CORRECTO')ts.correctas++;if(['FALTANTE','SOBRANTE'].includes(r.resultado))ts.diferencias++;}}
   const filtrados=todos.filter(r=>filtrarColumnas(r)&&(!buscar||['sku','posicion','descripcion','serie','lote','cliente','usuarios'].some(k=>incluye(r[k],buscar)))&&(!sku||incluye(r.sku,sku))&&(!posicion||canon(r.posicion).trim()===canon(posicion))&&(!cliente||r.cliente_id===cliente)&&(!res||(res==='NOVEDADES'?r.resultado!=='CORRECTO':r.resultado===res))&&(!captura||({POR_CONTAR:r.conteo_1===null,CONTADO:r.conteo_1!==null,RECUENTO:r.conteo_1!==null&&r.conteo_2!==null&&r.conteo_1!==r.conteo_2&&r.conteo_final===null,HEREDADO:ETAPAS.some((k,i)=>r[k]===null&&ETAPAS.slice(i+1).some(p=>r[p]!==null))})[captura]));
