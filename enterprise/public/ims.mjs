@@ -129,27 +129,23 @@ document.addEventListener('ims:inventario',e=>{if(e.detail?.inventario&&e.detail
 document.addEventListener('ims:politica-ui',e=>{modulosUI=e.detail?.modulos||{};if(inv&&((['inicio','mapa'].includes(tab)&&modulosUI.mapa===false)||(tab==='conteo'&&modulosUI.conteo===false)))tablaTotal();});
 document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId!==inv?.id)return;const box=$('ims-politica-conteo');box.querySelector('.ims-icono')?.remove();box.prepend(icono(e.detail.conteoCiego===false?'ojo':'ciego'));box.title=e.detail.conteoCiego===false?'Cantidades autorizadas por supervisión para esta cuenta.':'Conteo ciego: registra la cantidad observada; IMS mantiene oculto el stock teórico.';});
 
-const stockVisibilidad=nodo('button');
-stockVisibilidad.id='ims-visibilidad-stock';stockVisibilidad.type='button';stockVisibilidad.hidden=true;
-tabs.after(stockVisibilidad);
 const ojoModo=nodo('button');ojoModo.id='ims-ojo-modo';ojoModo.type='button';ojoModo.hidden=true;
 $('ims-guardar-masivo').after(ojoModo);
 
 function rotuloModo(visible){
- ojoModo.hidden=stockVisibilidad.hidden;
- ojoModo.replaceChildren(icono(visible?'ojo':'ciego'),nodo('span',visible?'Stock visible':'Conteo ciego'));
+ ojoModo.replaceChildren(icono(visible?'ojo':'ciego'));
  ojoModo.dataset.visible=String(visible);
  ojoModo.title=visible?'Ocultar stock a los operarios':'Mostrar stock a los operarios';
- stockVisibilidad.textContent=(visible?'Stock teórico visible':'Conteo ciego activo')+' · Cambiar para operarios';
+ ojoModo.setAttribute('aria-label',ojoModo.title);ojoModo.setAttribute('aria-pressed',String(visible));
 }
 function mostrarModo(r){
  if(r.inventarioId!==inv?.id)return;
- stockVisibilidad.hidden=r.puedeConfigurarCantidades!==true||modulosUI.gestion===false;
+ ojoModo.hidden=r.puedeConfigurarCantidades!==true||modulosUI.gestion===false;
  rotuloModo(r.stockVisibleOperarios);
 }
 let popupModo;
-stockVisibilidad.onclick=ojoModo.onclick=async()=>{
- if(!inv||stockVisibilidad.hidden||popupModo?.open)return;
+ojoModo.onclick=async()=>{
+ if(!inv||ojoModo.hidden||popupModo?.open)return;
  const id=inv.id,d=popupModo=nodo('dialog'),nota=nodo('p','Consultando el estado del inventario…');
  d.id='modo-dialogo';d.setAttribute('aria-label','Visibilidad del stock');nota.setAttribute('role','status');
  const cerrar=nodo('button','Cancelar'),cambiar=nodo('button');cambiar.className='primario';cambiar.hidden=true;
@@ -183,7 +179,7 @@ stockVisibilidad.onclick=ojoModo.onclick=async()=>{
   };
  }catch(err){nota.textContent=err.message;cerrar.textContent='Cerrar';}
 };
-for(const tipo of ['ims:inventario','ims:sesion-cerrada'])document.addEventListener(tipo,()=>{stockVisibilidad.hidden=ojoModo.hidden=true;popupModo?.close();});
+for(const tipo of ['ims:inventario','ims:sesion-cerrada'])document.addEventListener(tipo,()=>{ojoModo.hidden=true;popupModo?.close();});
 document.addEventListener('ims:avance',e=>mostrarModo(e.detail));
 document.addEventListener('ims:modo-guardado',e=>{if(inv?.id===e.detail.id)rotuloModo(e.detail.visible);});
 

@@ -304,9 +304,7 @@ dialog.ims-revision-stock :is(select,textarea){width:100%;box-sizing:border-box;
  body.suite-ims #detalle #captura-tabla #lineas td:nth-child(6)::before{content:'Estado · ';font-weight:600}
 }
 .manual-handheld{display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:85px;padding:0 6px;background:#e7f1ff;color:#123967!important;border-radius:10px;font-size:13px;font-weight:700;text-align:center}
-body.ims-terminal #ims-visibilidad-stock:not([hidden]){display:block;min-height:44px;margin:8px auto;max-width:96%;white-space:normal;color:#123968;background:#e5f1ff;border:1px solid #6395cf;border-radius:12px;padding:9px 16px;font-weight:700}
-body.ims-terminal[data-ims-vista=conteo] #ims-visibilidad-stock{display:none!important}
-#ims-ojo-modo:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:8px 14px;border:1px solid #90baff;border-radius:24px;color:#114db3;background:#eef5ff;font-weight:700}
+#ims-ojo-modo:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;width:44px;padding:8px;border:1px solid #90baff;border-radius:24px;color:#114db3;background:#eef5ff;font-weight:700}
 #ims-ojo-modo[data-visible=true]{color:#026550;background:#ddf8ef;border-color:#86daba}
 #ims-ojo-modo svg{width:22px;height:22px}
 #modo-dialogo{width:min(92vw,410px);padding:22px;border:0;border-radius:22px;color:#163455;background:white;box-sizing:border-box}
@@ -315,4 +313,5 @@ body.ims-terminal[data-ims-vista=conteo] #ims-visibilidad-stock{display:none!imp
 #modo-dialogo p{line-height:1.6;color:#425776}
 #modo-dialogo>div{display:flex;gap:10px;flex-wrap:wrap}
 #modo-dialogo button{flex:auto;min-height:46px;border-radius:12px}
-@media(max-width:700px){#ims-ojo-modo{grid-column:1/-1}}
+body.ims-terminal :is(#lineas,#tabla-planilla) tr.ims-fila-elegida>td{background:color-mix(in srgb,#348cff 19%,var(--s-field,white))!important;box-shadow:inset 0 2px #4388db,inset 0 -2px #4388db}
+body.ims-terminal #lineas td.numero input[data-borrador]{width:100%;min-width:54px;max-width:112px;min-height:44px;font-size:17px;text-align:center;padding:4px}
