@@ -173,7 +173,7 @@ body.ims-terminal .ims-home-lateral .ims-ubicacion{background:color-mix(in srgb,
  body.ims-terminal.ims-seleccionado #ims-home input:not([type=checkbox]){min-height:44px;font-size:16px}
  body.ims-terminal.ims-seleccionado #ims-home .ims-ubicacion{min-height:48px}
  body.ims-terminal.ims-seleccionado #ims-panel-conteo .pie-tabla .nota{white-space:normal}
- body.ims-terminal.ims-seleccionado #ims-panel-conteo .ims-recorrido-conteo:has(#ims-pos-anterior:disabled):has(#ims-pos-siguiente:disabled){display:none}
+ body.ims-terminal.ims-seleccionado #ims-panel-conteo .ims-recorrido-conteo:has(#ims-pos-anterior:disabled):has(#ims-pos-siguiente:disabled):has(#ims-opcion-correctos[hidden]){display:none}
  body.ims-terminal.ims-seleccionado #ims-scan-form #ims-scan-cantidad{text-align:center}
  body.ims-terminal.ims-seleccionado #ims-scan-form .primario{font-size:12px}
  body.ims-terminal.ims-seleccionado #modal-conteo[open]{max-width:96vw;max-height:96dvh;overflow-y:auto}
@@ -343,3 +343,15 @@ body.ims-terminal.ims-seleccionado #ims-home #ims-mapa :is(.almacen-controles,.a
  body.ims-terminal.ims-seleccionado #ims-home .ims-home-lateral{position:static;width:auto;max-height:80vh}
  body.ims-terminal.ims-seleccionado #ims-home #ims-mapa .almacen-escena{height:62vh;min-height:370px}
 }
+.ims-recorrido-conteo{flex-wrap:wrap}
+.ims-recorrido-conteo label:not([hidden]){display:inline-flex;align-items:center;gap:6px;min-height:42px;cursor:pointer}
+.ims-recorrido-conteo input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#2054da}
+#ims-opcion-correctos[hidden]{display:none!important}
+#ims-pos-indice{text-align:center;overflow-wrap:anywhere}
+dialog.ims-revision-stock .ims-stock-detalle{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;margin:10px 0;font-size:13px;color:#183459;font-variant-numeric:tabular-nums}
+.ims-stock-detalle caption{text-align:left;font-weight:700;padding:6px 0}
+dialog.ims-revision-stock .ims-stock-detalle :is(td,th){position:static;white-space:normal;overflow-wrap:anywhere;min-width:0;padding:8px 4px;background:white;color:#183459;text-align:center;border-bottom:1px solid #dce6f4}
+dialog.ims-revision-stock .ims-stock-detalle th{background:#edf3ff}
+dialog.ims-revision-stock .ims-stock-detalle tfoot td{background:#dbf6ef;color:#065747;font-weight:700}
+dialog.ims-revision-stock .ims-stock-detalle:has(tfoot) :is(th,td):first-child{width:45%;text-align:left}
+@media(max-width:480px){dialog.ims-revision-stock{padding:10px}.ims-revision-stock article{padding:6px}dialog.ims-revision-stock .ims-stock-detalle{font-size:11px}#ims-pos-indice{order:-1;width:100%}}

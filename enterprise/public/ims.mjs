@@ -10,9 +10,17 @@ document.addEventListener('ims:ubicacion-completa',({detail})=>{
  if(!inv||inv.id!==detail.id||ubicacionActiva!==detail.posicion||conteoCiego||!$('ims-auto-posicion').checked)return;
  const ps=progreso.filter(p=>p.posicion),i=ps.findIndex(p=>p.posicion===ubicacionActiva);
  if(i>=0&&ps[i+1])contar(ps[i+1].posicion);
- else $('ims-pos-indice').textContent='Posición completa · Fin del recorrido';
+ else if(i>=0){pintarRecorrido();$('ims-pos-indice').textContent+=' · Fin del recorrido';}
 });
-function pintarRecorrido(){const ps=progreso.filter(p=>p.posicion),i=ps.findIndex(p=>p.posicion===ubicacionActiva);$('ims-pos-anterior').disabled=i<=0;$('ims-pos-siguiente').disabled=i<0||i>=ps.length-1;$('ims-pos-indice').textContent=i>=0?'Posición '+(i+1)+' de '+ps.length:'Selecciona una posición';}
+function pintarRecorrido(){
+ const ps=progreso.filter(p=>p.posicion),i=ps.findIndex(p=>p.posicion===ubicacionActiva);
+ const anterior=$('ims-pos-anterior'),siguiente=$('ims-pos-siguiente'),indice=$('ims-pos-indice');
+ anterior.disabled=i<=0;siguiente.disabled=i<0||i>=ps.length-1;
+ anterior.textContent=anterior.disabled?'← Anterior':'← Anterior · '+ps[i-1].posicion;
+ siguiente.textContent=siguiente.disabled?'Siguiente →':'Siguiente · '+ps[i+1].posicion+' →';
+ indice.setAttribute('aria-live','polite');
+ indice.textContent=i>=0?(i+1)+' de '+ps.length+' · '+ubicacionActiva+' · Orden alfanumérico ascendente':'Selecciona una posición';
+}
 function contar(posicion){lineaActiva=null;ubicacionActiva=posicion;$('ims-ubicacion-nombre').textContent=posicion;$('ims-etiqueta').href='/api/centro/inventarios/'+inv.id+'/etiqueta?'+new URLSearchParams({posicion});$('ims-etiqueta').hidden=false;pintarRecorrido();void latido();vista('conteo');document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:inv.id,posicion}}));}
 function lista(){pintarRecorrido();const q=$('ims-posicion-buscar').value.trim().toUpperCase(),rows=progreso.filter(p=>!q||p.posicion.toUpperCase().includes(q));$('ims-posiciones').replaceChildren(...rows.map(p=>{const b=nodo('button');b.type='button';b.className='ims-ubicacion';b.append(nodo('strong',p.posicion||'Sin ubicación'),nodo('span',p.c1+'/'+p.lineas+' líneas con C1 · C2 '+p.c2+' · C3 '+p.c3));b.disabled=!p.posicion;b.onclick=()=>contar(p.posicion);return b;}));mapa?.filtrarTexto(q);}
 async function cargarMapa(forzar=false){if(!inv||!centro||consultando||(!forzar&&!sucio&&cargado))return;consultando=true;const id=inv.id,e=epoca;$('ims-mapa-estado').textContent='Consultando el maestro y las capturas de este inventario…';$('ims-catalogo').hidden=true;

@@ -239,16 +239,16 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
  await p.getByText(/coincide la cantidad/).waitFor();
  await p.getByText('Usar estos códigos').click();
  await p.getByText('Consultar stock actual',{exact:true}).click();
- await p.getByText(/ERP actual · 2 UN/).waitFor();
+ await p.locator('.ims-stock-detalle tfoot').getByText('Total ERP').waitFor();
  const consultas=posts.filter(([path])=>path==='/api/erp/consultas');
  assert.equal(consultas.length,1);
  assert.deepEqual(consultas[0][1].referencias,['GYE']);
  assert.deepEqual(consultas[0][1].skus,['001','002']);
- await p.getByText('BM-F-02-1 · 2 UN').waitFor();
+ await p.locator('.ims-stock-detalle tbody').getByText('BM-F-02-1').waitFor();
  await p.getByLabel('Consultar por',{exact:true}).selectOption('POSICIONES');
  await p.fill('.ims-revision-stock textarea','BM-F-02-1');
  await p.getByText('Consultar stock actual',{exact:true}).click();
- await p.getByText('BM-F-02-1 · 2 UN').waitFor();
+ await p.locator('.ims-stock-detalle tbody').getByText('BM-F-02-1').waitFor();
  const body=posts.filter(([path])=>path==='/api/erp/consultas').at(-1)[1];
  assert.deepEqual(body.posiciones,['BM-F-02-1']);assert.deepEqual(body.skus,[]);
  assert.ok(!posts.some(([path])=>path.includes('/conteos')));
@@ -389,4 +389,22 @@ test('EAN en móvil y escritorio separa partidas, conserva el cliente y acumula 
  await p.waitForFunction(()=>document.querySelector('#ims-resultado-captura.resultado-confirmado')?.textContent.includes('C1: 7'));
  assert.equal(envios.length,2);assert.equal(envios[1].lineaId,id);assert.equal(Number(envios[1].cantidad),7);
  assert.deepEqual(errores,[]);
+});
+
+test('Mostrar correctos recupera la fila de la ubicación sin enviar capturas',async t=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>b.close());
+ const {p,api,row,el,envios,errores}=await terminalDemo(b);
+ await el('#ims-posiciones button').first().waitFor();
+ api.avance.conteoCiego=false;api.lineas.puedeVerTeorico=true;
+ Object.assign(row,{resultado:'CORRECTO',conteo_1:'2',depot:'2',fisico:'2',desfase:'0'});
+ await el('#ims-posiciones button').first().click();
+ await el('#ims-ver-correctos').waitFor({timeout:4000});
+ assert.match(await el('#ims-pos-indice').textContent(),/1 de 1/);
+ assert.equal(await el('#lineas tr').filter({hasText:row.sku}).count(),0);
+ await el('#ims-ver-correctos').check();
+ assert.equal(await el('#lineas tr').filter({hasText:row.sku}).count(),1);
+ await el('#ims-ver-correctos').uncheck();
+ assert.equal(await el('#lineas tr').filter({hasText:row.sku}).count(),0);
+ assert.deepEqual(envios,[]);assert.deepEqual(errores,[]);
 });
