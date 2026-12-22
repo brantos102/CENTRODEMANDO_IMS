@@ -431,3 +431,30 @@ test('Guardar C1 y C2 en la fila sin diálogo, móvil y escritorio',async t=>{
  assert.equal(envios[1].nuevaPosicion,'BM-F-01-1');
  assert.ok(await el('#modal-conteo').isHidden());assert.deepEqual(errores,[]);
 });
+
+test('detalle compacto y filtros por ruta sobreviven a recarga en móvil y escritorio',async()=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ try{
+  const {p,el,errores,row}=await terminalDemo(b);
+  await el('#ims-posiciones button').first().click();
+  const detalle=el('#lineas .conteo-posicion details');
+  await detalle.waitFor({state:'attached'});
+  assert.equal(await detalle.evaluate(d=>d.open),false);
+  await detalle.locator('summary').click();
+  assert.match(await detalle.innerText(),/BTC/);
+  const filtro=el('#ims-panel-conteo .ims-ruta-filtros');
+  await filtro.locator('summary').click();
+  assert.equal(await filtro.locator('fieldset').isVisible(),false);
+  const col=filtro.getByPlaceholder('53');
+  await col.fill('54');await col.press('Tab');
+  assert.equal(await el('#lineas tr[data-linea]').count(),0);
+  await col.fill('56');await col.press('Tab');
+  await p.setViewportSize({width:1366,height:850});
+  await p.reload();
+  await detalle.waitFor({state:'attached'});
+  assert.equal(await col.inputValue(),'56');
+  assert.equal(await el('#ims-ubicacion-nombre').innerText(),row.posicion);
+  assert.equal(await p.evaluate(()=>document.body.dataset.imsVista),'conteo');
+  assert.deepEqual(errores,[]);
+ }finally{await b.close();}
+});

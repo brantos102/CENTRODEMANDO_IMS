@@ -42,3 +42,44 @@ export function crucesSku(x,filas){
  }
  return candidatos.sort((a,b)=>Number(b.compensa)-Number(a.compensa)||a.cambios-b.cambios||a.sku.localeCompare(b.sku)).slice(0,3);
 }
+
+export function memoriaVista(actor,id,vista){
+ const clave='ims.vista.2.'+actor+'.'+id+'.'+vista;
+ return {
+  leer(){try{return JSON.parse(localStorage.getItem(clave))||{};}catch{return {};}},
+  guardar(datos){try{if(actor&&id)localStorage.setItem(clave,JSON.stringify(datos));}catch{}}
+ };
+}
+export function coincideRuta(posicion,f){
+ const partes=String(posicion||'').trim().toUpperCase().split('-');
+ return ['nave','literal','columna','nivel'].every((k,i)=>!f[k]||partes[i]===f[k]);
+}
+export function filtrosRuta(inicial,cambiar){
+ const caja=document.createElement('details'),titulo=document.createElement('summary'),grupo=document.createElement('div');
+ caja.className='ims-ruta-filtros';caja.append(titulo,grupo);
+ const entradas={},checks=[];
+ for(const [i,label] of ['Nave','Literal','Columna','Nivel'].entries()){
+  const l=document.createElement('label'),input=document.createElement('input'),k=label.toLowerCase();
+  input.maxLength=24;input.placeholder=['BM','I','53','1'][i];input.value=String(inicial[k]||'').slice(0,24);
+  entradas[k]=input;l.append(label,input);grupo.append(l);
+ }
+ const estados=document.createElement('fieldset'),leyenda=document.createElement('legend');
+ leyenda.textContent='Resultados · sin marcar incluye todos';estados.append(leyenda);grupo.append(estados);
+ for(const nombre of ['Pendiente','Correcto','Sobrante','Faltante']){
+  const l=document.createElement('label'),c=document.createElement('input');
+  c.type='checkbox';c.value=nombre.toUpperCase();c.checked=inicial.estados?.includes(c.value)||false;
+  checks.push(c);l.append(c,nombre);estados.append(l);
+ }
+ function leer(){
+  const f={};for(const [k,e] of Object.entries(entradas))if(e.value.trim())f[k]=e.value.trim().toUpperCase();
+  const marcados=checks.filter(c=>c.checked&&!estados.hidden).map(c=>c.value);
+  if(marcados.length)f.estados=marcados;
+  return f;
+ }
+ function mostrar(){titulo.textContent=['Filtrar ubicación y resultados',...Object.values(leer()).flat()].join(' · ');}
+ function aplicar(){mostrar();cambiar(leer());}
+ const limpiar=document.createElement('button');limpiar.type='button';limpiar.textContent='Quitar filtros';
+ limpiar.onclick=()=>{for(const e of Object.values(entradas))e.value='';for(const c of checks)c.checked=false;aplicar();};
+ grupo.append(limpiar);grupo.onchange=aplicar;grupo.onkeydown=e=>{if(e.key==='Enter'&&e.target.type==='text'){e.preventDefault();e.target.blur();}};
+ mostrar();return {caja,leer,desmarcar(){for(const c of checks)c.checked=false;mostrar();},visible(v){estados.hidden=!v;mostrar();},limpiar};
+}

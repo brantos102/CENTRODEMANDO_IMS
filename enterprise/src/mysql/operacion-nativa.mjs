@@ -87,6 +87,7 @@ const CAMPOS={
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
  estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
+ campos_fila:['inventarioId','versionEsperada','campos'],
  modo_series:['inventarioId','versionEsperada','activo'],
  depot:['inventarioId','versionEsperada','visible'],
  ajustar:['inventarioId','versionEsperada','lineaId','versionLinea','ajuste','motivo','justificacion'],
@@ -120,6 +121,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   if(tipo==='estado'&&p.centroHabilitado){const politica=await politicaConteo(c,p,n);exigir(politica.puedeAjustar,'SIN_PERMISO','Solo líderes y administración autorizados deciden el estado del inventario.');}
   if(tipo==='estado'&&s.estado==='CANCELADO'&&p.centroHabilitado)exigir(false,'SOLICITUD_INVALIDA','Utiliza Anular inventario con el código exacto y el motivo.');
   if(['reiniciar','retirar'].includes(tipo)){const permisos=await politicaConteo(c,p,n);exigir(permisos.puedeReiniciar,'SIN_PERMISO','El reinicio requiere un administrador o líder asignado al inventario.');}
+  if(tipo==='campos_fila')exigir((await politicaConteo(c,p,n)).puedeConfigurarCantidades,'SIN_PERMISO','Se requiere liderazgo o administración con supervisión.');
   if(tipo==='modo_series'){
    exigir((await politicaConteo(c,p,n)).puedeAutorizarSeries,'SIN_PERMISO','Solo el líder asignado puede autorizar esta excepción.');
    const [[sede]]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,n.sede]);
@@ -241,6 +243,10 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   }else if(tipo==='modo_series'){
    exigir(typeof s.activo==='boolean'&&n.estado==='EN_PROCESO'&&!Number(n.borrador),'SOLICITUD_INVALIDA','Selecciona un inventario en proceso.');
    result={inventarioId:n.id,activo:s.activo,version:await nuevaVersion(c,n)};
+  }else if(tipo==='campos_fila'){
+   exigir(Array.isArray(s.campos)&&s.campos.length<=3&&s.campos.every(k=>['serie','lote','partida'].includes(k))&&new Set(s.campos).size===s.campos.length);
+   exigir(n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','El inventario debe estar en proceso.');
+   result={inventarioId:n.id,campos:s.campos,version:await nuevaVersion(c,n)};
   }else if(tipo==='depot'){
    exigir(typeof s.visible==='boolean');
    await c.execute('UPDATE ims_nat_inventario SET mostrar_depot=? WHERE inventario_id=?',[s.visible?1:0,n.id]);
@@ -333,7 +339,17 @@ export async function contextoOperacion(pool,p){
  const [clientes]=ambitos.length?await pool.query('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre,id'): [[]];
  return {ambitos,inventarios,clientes};
 }
-export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='',resultado=''}={}){
+export function filtrarRuta(raw){
+ if(!raw)return ()=>true;
+ let f;try{f=JSON.parse(raw);}catch{exigir(false);}
+ const keys=['nave','literal','columna','nivel'];
+ exigir(f&&typeof f==='object'&&!Array.isArray(f)&&Object.entries(f).every(([k,v])=>k==='estados'?Array.isArray(v)&&v.length<=4&&v.every(x=>['CORRECTO','PENDIENTE','SOBRANTE','FALTANTE'].includes(x)):keys.includes(k)&&typeof v==='string'&&v.length<=24));
+ return (pos,res)=>{
+  const partes=String(pos||'').trim().toUpperCase().split('-');
+  return (!f.estados?.length||f.estados.includes(res))&&keys.every((k,i)=>!f[k]||f[k]===partes[i]);
+ };
+}
+export async function consultarOperacion(pool,p,id,{analisis=false,ruta='',cursor='',q='',resultado=''}={}){
  if(cursor)uuid(cursor);q=texto(q,120);exigir(['','NOVEDADES','FALTANTE','SOBRANTE','CORRECTO','PENDIENTE'].includes(resultado));
  return transaccion(pool,p,async c=>{
   const n=await acceso(c,p,id);
@@ -344,10 +360,10 @@ export async function consultarOperacion(pool,p,id,{analisis=false,cursor='',q='
    JOIN ims_op_cliente cli ON cli.id=l.cliente_id WHERE l.inventario_id=?`;
   if(analisis){
    exigir(!ciego,'SIN_PERMISO','El conteo ciego no revela existencias teóricas ni indicadores.');
-   const a=acumuladorWms(),resultados=[],discrepancias=[],categorias={motivos:new Map(),justificaciones:new Map()},criticos=new Map(),referenciasError=new Set();let coincidencias=0,restantes=0,discrepanciasTotal=0,faltantes=0,sobrantes=0,ultimo='';
+   const coincide=filtrarRuta(ruta),a=acumuladorWms(),resultados=[],discrepancias=[],categorias={motivos:new Map(),justificaciones:new Map()},criticos=new Map(),referenciasError=new Set();let coincidencias=0,restantes=0,discrepanciasTotal=0,faltantes=0,sobrantes=0,ultimo='';
    do{
     const [rows]=await c.execute(`SELECT l.id,l.version,l.cliente_id,l.sku,l.conteo_1,l.conteo_2,l.conteo_final,l.observacion,l.nueva_posicion,d.posicion,d.descripcion,x.depot,x.ajuste,x.categoria,x.motivo,x.justificacion,cli.nombre cliente ${base} AND l.id>? ORDER BY l.id LIMIT 500`,[...parametros,ultimo]);
-    for(const r of rows){a.agregar(r);for(const [campo,tipo,catalogo]of [['motivo','motivos',MOTIVOS],['justificacion','justificaciones',JUSTIFICACIONES]])if(r[campo]?.trim()){const nombre=categoriaAjuste(r[campo],catalogo)||'POR REVISAR';categorias[tipo].set(nombre,(categorias[tipo].get(nombre)||0)+1);}const out=resultadoWms(r);if((!resultado||(resultado==='NOVEDADES'?out.resultado!=='CORRECTO':out.resultado===resultado))&&(!q||[r.sku,r.posicion,r.descripcion].some(v=>String(v||'').toLocaleUpperCase('es').includes(q.toLocaleUpperCase('es'))))){coincidencias++;if(r.id>cursor){restantes++;if(resultados.length<1000)resultados.push({...r,version:String(r.version),...out});}}if(String(r.categoria||'').toUpperCase()==='DIF_INV'||!['FALTANTE','SOBRANTE'].includes(out.resultado))continue;discrepanciasTotal++;referenciasError.add(r.sku);out.resultado==='FALTANTE'?faltantes++:sobrantes++;const d=decimal(out.desfase);criticos.set(r.sku,(criticos.get(r.sku)||0n)+(d<0n?-d:d));if(discrepancias.length<1000)discrepancias.push({...r,version:String(r.version),...out});}ultimo=rows.length===500?rows.at(-1).id:'';
+    for(const r of rows){a.agregar(r);for(const [campo,tipo,catalogo]of [['motivo','motivos',MOTIVOS],['justificacion','justificaciones',JUSTIFICACIONES]])if(r[campo]?.trim()){const nombre=categoriaAjuste(r[campo],catalogo)||'POR REVISAR';categorias[tipo].set(nombre,(categorias[tipo].get(nombre)||0)+1);}const out=resultadoWms(r);if(coincide(r.posicion,out.resultado)&&(!resultado||(resultado==='NOVEDADES'?out.resultado!=='CORRECTO':out.resultado===resultado))&&(!q||[r.sku,r.posicion,r.descripcion].some(v=>String(v||'').toLocaleUpperCase('es').includes(q.toLocaleUpperCase('es'))))){coincidencias++;if(r.id>cursor){restantes++;if(resultados.length<1000)resultados.push({...r,version:String(r.version),...out});}}if(String(r.categoria||'').toUpperCase()==='DIF_INV'||!['FALTANTE','SOBRANTE'].includes(out.resultado))continue;discrepanciasTotal++;referenciasError.add(r.sku);out.resultado==='FALTANTE'?faltantes++:sobrantes++;const d=decimal(out.desfase);criticos.set(r.sku,(criticos.get(r.sku)||0n)+(d<0n?-d:d));if(discrepancias.length<1000)discrepancias.push({...r,version:String(r.version),...out});}ultimo=rows.length===500?rows.at(-1).id:'';
    }while(ultimo);
    return {...a.terminar(),inventarioId:id,estado:n.estado,publicacionKpi:false,categorias:Object.fromEntries(Object.entries(categorias).map(([tipo,map])=>{const total=[...map.values()].reduce((a,b)=>a+b,0);return [tipo,[...map].map(([nombre,lineas])=>({nombre,lineas,porcentaje:total?Math.round(lineas*10000/total)/100:0}))];})),coincidencias,siguienteResultados:restantes>1000?resultados.at(-1).id:null,resultados,discrepancias,discrepanciasTotal,referenciasConDiferencia:referenciasError.size,faltantes,sobrantes,topCriticos:[...criticos].sort((a,b)=>a[1]===b[1]?a[0].localeCompare(b[0]):a[1]>b[1]?-1:1).slice(0,5).map(([sku,cantidad])=>({sku,unidades:textoDecimal(cantidad)}))};
   }
@@ -386,7 +402,8 @@ export async function historialCapturas(pool,p,id,{clienteId,cursor='',tipo='ser
  });
 }
 
-export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,stockVisibleOperarios:[true,1,'1'].includes(n.mostrar_depot),puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
+export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[config]]=await c.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='campos_fila' ORDER BY CAST(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.version')) AS UNSIGNED) DESC LIMIT 1",[id]);
+ const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,versionCampos:String(n.version),camposFila:config?JSON.parse(config.resultado).campos:[],stockVisibleOperarios:[true,1,'1'].includes(n.mostrar_depot),puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
 
 export function prepararAmpliacion(n,s,vista,actuales){
  let datos=s.filas;

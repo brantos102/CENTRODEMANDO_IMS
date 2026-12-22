@@ -355,3 +355,14 @@ dialog.ims-revision-stock .ims-stock-detalle th{background:#edf3ff}
 dialog.ims-revision-stock .ims-stock-detalle tfoot td{background:#dbf6ef;color:#065747;font-weight:700}
 dialog.ims-revision-stock .ims-stock-detalle:has(tfoot) :is(th,td):first-child{width:45%;text-align:left}
 @media(max-width:480px){dialog.ims-revision-stock{padding:10px}.ims-revision-stock article{padding:6px}dialog.ims-revision-stock .ims-stock-detalle{font-size:11px}#ims-pos-indice{order:-1;width:100%}}
+
+.ims-ruta-filtros, .ims-campos-fila {margin:8px 0;border:1px solid #8296bd77;border-radius:12px;padding:8px 12px}
+.ims-ruta-filtros summary,.ims-campos-fila summary,.conteo-posicion summary{cursor:pointer;font-weight:650;padding:6px 0}
+.ims-ruta-filtros>div,.ims-ruta-filtros fieldset,.ims-campos-fila>div{display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:6px 0}
+.ims-ruta-filtros>div>label{flex:1 1 90px;min-width:0}
+.ims-ruta-filtros fieldset{border:0;min-width:0;flex:2 1 320px}
+.ims-ruta-filtros input[type=text]{width:100%;min-width:0}
+.ims-ruta-filtros input[type=checkbox],.ims-campos-fila input[type=checkbox]{width:18px;height:18px;margin-right:5px;vertical-align:middle}
+.ims-ruta-filtros fieldset[hidden],.ims-campos-fila[hidden]{display:none}
+.conteo-posicion details{font-size:.85rem;white-space:normal;overflow-wrap:anywhere}
+.ims-ruta-filtros summary[data-total]::after{content:" · " attr(data-total) " filas";font-weight:400}

@@ -333,7 +333,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           return json(res,200,await contextoOperacion(pool,principal));
         }
-        const op=/^\/api\/operacion\/(crear|ampliar|lineas|activar|asignar|estado|depot|modo_series|ajustar|nota|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
+        const op=/^\/api\/operacion\/(crear|ampliar|lineas|activar|asignar|estado|depot|campos_fila|modo_series|ajustar|nota|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
         if(req.method==='POST'&&op){
           if(!tokensIguales(req.headers['x-ims-csrf'],principal.csrf))throw new ErrorAuth('CSRF_INVALIDO','Consulta tu sesión.',403);
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
@@ -352,8 +352,8 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         const avance=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)\/avance$/.exec(url.pathname);if(req.method==='GET'&&avance)return json(res,200,await avanceOperacion(pool,principal,avance[1]));
         const inv=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)(\/analisis)?$/.exec(url.pathname);
         if(req.method==='GET'&&inv){
-          if([...url.searchParams.keys()].some(k=>!(inv[2]?['cursor','q','resultado']:['cursor','q']).includes(k))||['cursor','q','resultado'].some(k=>url.searchParams.getAll(k).length>1))throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
-          return json(res,200,await consultarOperacion(pool,principal,inv[1],{analisis:!!inv[2],cursor:url.searchParams.get('cursor')||'',q:url.searchParams.get('q')||'',resultado:url.searchParams.get('resultado')||''}));
+          if([...url.searchParams.keys()].some(k=>!(inv[2]?['cursor','q','resultado','ruta']:['cursor','q']).includes(k))||['cursor','q','resultado','ruta'].some(k=>url.searchParams.getAll(k).length>1))throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
+          return json(res,200,await consultarOperacion(pool,principal,inv[1],{analisis:!!inv[2],ruta:url.searchParams.get('ruta')||'',cursor:url.searchParams.get('cursor')||'',q:url.searchParams.get('q')||'',resultado:url.searchParams.get('resultado')||''}));
         }
       }
       if(req.method==='GET'&&url.pathname==='/api/resumen'){
