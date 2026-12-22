@@ -9,3 +9,15 @@ test('una diferencia de una milmillonésima o una procedencia faltante detienen 
  const base={filas:1,lineas_actuales:1,origenes_actuales:1,unidades:'9007199254740993.123456789',unidades_actuales:'9007199254740993.123456789'};
  for(const cambio of [{unidades_actuales:'9007199254740993.123456788'},{lineas_actuales:0},{origenes_actuales:0}])await assert.rejects(verificarUnidadesERP(pool([{...base,...cambio}])));
 });
+import {diagnostico} from '../tools/verificar-unidades-erp.mjs';
+test('diagnóstico separa causas y omite mensajes y datos de conexión',async()=>{
+ const fila={filas:1,lineas_actuales:1,origenes_actuales:0,unidades:'1',unidades_actuales:'2'};
+ await assert.rejects(verificarUnidadesERP(pool([fila,{...fila,unidades:'privado'}])),e=>{
+  const d=diagnostico(e);
+  assert.equal(d.total,2);
+  assert.deepEqual(d.primeros[0].motivos,['ORIGENES','UNIDADES']);
+  assert.ok(!JSON.stringify(d).includes('privado'));
+  return true;
+ });
+ assert.deepEqual(diagnostico(Error('privado')),{motivo:'CONSULTA_O_CONEXION'});
+});
