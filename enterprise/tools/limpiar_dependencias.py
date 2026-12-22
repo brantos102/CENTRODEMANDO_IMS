@@ -75,6 +75,9 @@ def opciones_lsof(montajes):
         ruta = linea.split()[4]
         tipo = linea.split(' - ', 1)[1].split()[0]
         if ((ruta == '/dev/mqueue' and tipo == 'mqueue') or
+                (tipo == 'nsfs' and re.fullmatch(r'/run/docker/netns/[a-f0-9]{7,64}', ruta)) or
+                (tipo == 'overlay' and re.fullmatch(
+                    r'/var/lib/docker/rootfs/overlayfs/[a-f0-9]{64}', ruta)) or
                 (re.fullmatch(r'/run/user/[0-9]+/(doc|gvfs)', ruta) and
                  tipo in ('fuse.portal', 'fuse.gvfsd-fuse'))):
             args.extend(['-e', ruta])
@@ -110,16 +113,22 @@ def main():
         unidad += refs.stdout
         montajes = Path('/proc/self/mountinfo').read_bytes()
         total = 0
+        antes = shutil.disk_usage(ROOT).free
+        omitidas = 0
         for p in candidatas(ROOT, activa):
             if p.name.encode() in unidad or os.fsencode(p) in montajes:
                 continue
             if len(sys.argv) > 1:
                 exigir(salud() == activa)
                 if not sin_uso(p, Path('/proc/self/mountinfo').read_bytes()):
+                    omitidas += 1
                     continue
             total += limpiar(p, len(sys.argv) > 1)
             time.sleep(1)
         exigir(salud() == activa)
+        despues = shutil.disk_usage(ROOT).free
+        print('Variación neta de espacio libre %+.2f GiB | Omitidas por lsof o montaje: %d' %
+              ((despues-antes)/2**30, omitidas))
         print('Dependencias evaluadas %.2f GiB | Libre %.2f GiB' %
               (total/2**30, shutil.disk_usage(ROOT).free/2**30))
 

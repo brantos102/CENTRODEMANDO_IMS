@@ -22,3 +22,14 @@ class DependenciasTest(unittest.TestCase):
             ejecutar.return_value = CompletedProcess([], codigo, datos, aviso)
             self.assertEqual(sin_uso(ruta, b''), libre)
         self.assertFalse(sin_uso(ruta, b'/home/apps/releases/demo/enterprise'))
+
+    def test_docker_solo_montajes_virtuales_conocidos(self):
+        overlay = '/var/lib/docker/rootfs/overlayfs/' + 'a'*64
+        red = '/run/docker/netns/3ab158b'
+        casos = [(overlay,'overlay'), (red,'nsfs'), (red,'ext4'),
+                 (overlay,'ext4'), (overlay+'/mas','overlay'),
+                 ('/home/enicolalde/bryan/centro_mando_ims_datos/releases','overlay'),
+                 ('/run/docker/netns/../../home','nsfs')]
+        montajes = ''.join(f'10 1 0:1 / {ruta} rw - {tipo} none rw\n'
+                           for ruta, tipo in casos).encode()
+        self.assertEqual(opciones_lsof(montajes), ['-e', overlay, '-e', red])
