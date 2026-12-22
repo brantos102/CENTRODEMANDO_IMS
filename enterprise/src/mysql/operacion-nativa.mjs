@@ -304,7 +304,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    const incompleto=Number(av.contadas)<Number(av.total)||Number(av.total)===0;
    if(s.estado==='ENTREGADO'){
     exigir(typeof s.confirmarIncompleto==='boolean');fecha(s.fechaEntrega);
-    exigir(!incompleto||s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','El conteo está incompleto. Revisa el avance y confirma expresamente para entregarlo.');evidenciaEntrega(s);
+    exigir(!incompleto||s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','Solo se contaron '+Number(av.contadas)+' de '+Number(av.total)+' líneas. Las pendientes no son auditables. Marca la confirmación para entregar de todos modos.');evidenciaEntrega(s);
    }else exigir(s.confirmarIncompleto===undefined&&s.fechaEntrega===undefined);
    await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?',[s.estado,n.id]);
    if(s.estado==='ENTREGADO')await c.execute('UPDATE ims_nat_inventario SET fecha_entrega=? WHERE inventario_id=?',[s.fechaEntrega,n.id]);
@@ -329,7 +329,7 @@ export async function contextoOperacion(pool,p){
   (SELECT COUNT(*) FROM ims_op_linea l JOIN ims_nat_perfil z ON z.inventario_id=l.inventario_id AND z.cliente_id=l.cliente_id AND z.actor_id=p.actor_id WHERE l.inventario_id=i.id) AS lineas FROM ims_nat_perfil p
   JOIN ims_op_permiso a ON a.actor_id=p.actor_id AND a.inventario_id=p.inventario_id AND a.cliente_id=p.cliente_id
   JOIN ims_op_inventario i ON i.id=p.inventario_id JOIN ims_nat_inventario n ON n.inventario_id=i.id
-  WHERE p.actor_id=? ORDER BY n.creado_en DESC,i.id LIMIT 500`,[p.actorId]);
+  WHERE p.actor_id=? ORDER BY n.creado_en DESC,i.id`,[p.actorId]);
  const [clientes]=ambitos.length?await pool.query('SELECT id,nombre FROM ims_op_cliente ORDER BY nombre,id'): [[]];
  return {ambitos,inventarios,clientes};
 }

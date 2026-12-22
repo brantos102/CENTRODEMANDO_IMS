@@ -210,7 +210,11 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
    return r.fulfill({json:{ok:true,operacionId,inventarioId,mostrarDepot:visible}});
   }
   if(q.has('revisionSku'))return r.fulfill({json:{codigos:['001','002'].map((sku,i)=>({sku,unidad:'UN',corte:'3',fisico:i?'4':'2',diferencia:i?'1':'-1'}))}});
-  if(q.has('saldos'))return r.fulfill({json:{sede:'GYE',consultaId:path.split('/').pop(),estado:'LISTA',saldos:[{sku:'001',total:'2',unidad:'UN'}]}});
+  if(path.endsWith('/lineas')&&q.has('planilla')&&!q.has('revisionSku')){
+   const primera=!q.has('cursor'),linea={id:primera?id:id.replace(/^1/,'2'),inventario_id:id,cliente_id:id,cliente:'Cliente',sku:'001',posicion:primera?'BM-F-10-1':'BM-F-02-1',version:'1',puede_contar:false,conteo_1:null,conteo_2:null,conteo_final:null};
+   return r.fulfill({json:{...api.lineas,datos:[linea],siguiente:primera?id:null}});
+  }
+  if(q.has('saldos'))return r.fulfill({json:{sede:'GYE',consultaId:path.split('/').pop(),estado:'LISTA',saldos:[{sku:'001',total:'2',unidad:'UN'}],ubicaciones:[{sku:'001',posicion:'BM-F-02-1',total:'2',unidad:'UN'}]}});
   return path.startsWith('/api/')||path==='/salud'?r.fulfill({json:api[path.split('/').pop()]||{}}):r.fulfill({path:'public/'+(path==='/ims'?'index.html':path.slice(8))}).catch(()=>r.abort());
  });
  await p.goto('http://localhost/ims?inventario='+id);
@@ -225,6 +229,9 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
  assert.equal(posts.filter(([path])=>path.endsWith('/depot')).length,1);
  await p.getByRole('button',{name:'Ocultar stock a los operarios'}).waitFor();
  await p.click('#ims-tabs [data-vista=tabla]');
+ await p.waitForSelector('#tabla-planilla tbody tr:nth-child(2)',{state:'attached'});
+ assert.match(await p.locator('#tabla-planilla tbody tr').first().textContent(),/BM-F-02-1/);
+ assert.equal(await p.isVisible('#mas-lineas'),false);
  await p.click('#ims-stock-vivo');
  await p.selectOption('.ims-revision-stock select',id);
  await p.getByText('Ver diferencias',{exact:true}).click();
@@ -237,6 +244,13 @@ test('líder consulta ERP por sede sin modificar el corte ni las capturas',async
  assert.equal(consultas.length,1);
  assert.deepEqual(consultas[0][1].referencias,['GYE']);
  assert.deepEqual(consultas[0][1].skus,['001','002']);
+ await p.getByText('BM-F-02-1 · 2 UN').waitFor();
+ await p.getByLabel('Consultar por',{exact:true}).selectOption('POSICIONES');
+ await p.fill('.ims-revision-stock textarea','BM-F-02-1');
+ await p.getByText('Consultar stock actual',{exact:true}).click();
+ await p.getByText('BM-F-02-1 · 2 UN').waitFor();
+ const body=posts.filter(([path])=>path==='/api/erp/consultas').at(-1)[1];
+ assert.deepEqual(body.posiciones,['BM-F-02-1']);assert.deepEqual(body.skus,[]);
  assert.ok(!posts.some(([path])=>path.includes('/conteos')));
  assert.deepEqual(errores,[]);
 });

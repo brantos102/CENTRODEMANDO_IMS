@@ -21,7 +21,7 @@ async function api(url,body){
  const response=await fetch(url,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000),
   headers:body?{'Content-Type':'application/json','X-IMS-CSRF':state.sesion.csrf}:{},body:body?JSON.stringify(body):undefined});
  let data;try{data=await response.json();}catch{throw Error('Respuesta incompleta. Recupera la confirmación antes de repetir.');}
- if(!response.ok)throw Object.assign(Error(data.mensaje||'No se completó la solicitud.'),{status:response.status});return data;
+ if(!response.ok)throw Object.assign(Error(data.mensaje||'No se completó la solicitud.'),{status:response.status,codigo:data.error});return data;
 }
 function pendiente(){const text=sessionStorage.getItem(outbox());if(!text)return null;const p=JSON.parse(text);return p.actor===state.sesion.usuario.actorId?p:null;}
 function controles(){if(!state.sesion)return;for(const id of ['op-inventario','op-series-cliente','op-historial-tipo','op-actualizar','op-camara-abrir'])$(id).disabled=state.ocupado;const existe=!!pendiente();$('op-pendiente').hidden=!existe;for(const b of document.querySelectorAll('form button, #op-depot-guardar'))b.disabled=state.ocupado||existe;}
@@ -152,7 +152,13 @@ formulario('op-activar',async()=>{await mutar('activar',{...solicitud(),filasEsp
 formulario('op-asignar',async()=>{await mutar('asignar',{...solicitud(),actorId:$('op-actor').value,clienteId:$('op-cli-permiso').value,rol:$('op-rol').value});await detalle();});
 function sincronizarCierre(){const cerrado=['CERRADO_SIN_CONSOLIDAR','ENTREGADO'].includes(state.inv?.estado),cierre=cerrado||$('op-destino').value==='CERRADO_SIN_CONSOLIDAR';$('op-cierre-label').hidden=!cierre;$('op-cierre-nota').hidden=!cierre;$('op-cierre-motivo').required=cierre;if(cerrado)$('op-destino').value='EN_PROCESO';}
 $('op-destino').onchange=sincronizarCierre;
-formulario('op-estado',async()=>{const b={...solicitud(),estado:$('op-destino').value};if(b.estado==='CERRADO_SIN_CONSOLIDAR'||['CERRADO_SIN_CONSOLIDAR','ENTREGADO'].includes(state.inv.estado))b.motivo=$('op-cierre-motivo').value;if(b.estado==='ENTREGADO'){b.asuntoEntrega=$('op-entrega-asunto').value;b.justificacionEntrega=$('op-entrega-justificacion').value;b.fechaEntrega=$('op-entrega').value;b.confirmarIncompleto=$('op-incompleto').checked;}await mutar('estado',b);$('op-estado').closest('dialog')?.close();await contexto();});
+formulario('op-estado',async()=>{const b={...solicitud(),estado:$('op-destino').value};if(b.estado==='CERRADO_SIN_CONSOLIDAR'||['CERRADO_SIN_CONSOLIDAR','ENTREGADO'].includes(state.inv.estado))b.motivo=$('op-cierre-motivo').value;if(b.estado==='ENTREGADO'){b.asuntoEntrega=$('op-entrega-asunto').value;b.justificacionEntrega=$('op-entrega-justificacion').value;b.fechaEntrega=$('op-entrega').value;b.confirmarIncompleto=$('op-incompleto').checked;}try{await mutar('estado',b);}catch(e){
+ if(e.codigo==='CONFIRMACION_REQUERIDA'){
+  $('op-incompleto').closest('label').hidden=false;
+  $('op-incompleto').focus();
+ }
+ throw e;
+}$('op-estado').closest('dialog')?.close();await contexto();});
 formulario('op-retirar',async()=>{await mutar('retirar',{...solicitud(),codigo:$('op-retirar-codigo').value,motivo:$('op-retirar-motivo').value});await detalle();});
 formulario('op-ajustar',async()=>{await mutar('ajustar',{...solicitud(),lineaId:$('op-linea-ajuste').value,versionLinea:$('op-version-ajuste').value,ajuste:$('op-cantidad-ajuste').value,motivo:$('op-motivo').value,justificacion:$('op-justificacion').value});await detalle();});
 formulario('op-usuario-crear',async()=>{
@@ -335,7 +341,16 @@ export function cerrarSesionIMS(){borrarRevision();$('amp-form').reset();$('ampl
 function abrirSelectorAjustes(id,buscar=''){const crear=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=String(t);return e;};const dlg=crear('dialog'),q=crear('input'),lista=crear('div'),cerrar=crear('button','Cerrar');dlg.className='ajuste-dialog';dlg.setAttribute('aria-label','Seleccionar código para ajuste');q.type='search';q.value=buscar;q.placeholder='SKU, posición o descripción';q.setAttribute('aria-label','Buscar código para ajuste');lista.className='ajuste-selector';cerrar.type='button';cerrar.onclick=()=>dlg.close();let secuencia=0,timer,cursor='',consulta='';const mas=crear('button','Cargar más coincidencias');mas.type='button';mas.hidden=true;const pintar=async(ampliar=false)=>{const seq=++secuencia;consulta=q.value.trim();if(!ampliar){cursor='';lista.replaceChildren(crear('p','Buscando…'));}try{const datos=await api('/api/operacion/inventarios/'+id+'?'+new URLSearchParams({q:consulta,cursor}));if(seq!==secuencia||!dlg.open)return;if(!ampliar)lista.replaceChildren();cursor=datos.siguiente||'';mas.hidden=!cursor;for(const f of datos.lineas){const n=[f.conteo_1,f.conteo_2,f.conteo_final].filter(v=>v!=null).length,b=crear('button',f.sku+' · '+f.posicion+' · '+f.resultado+' · '+n+'/3 conteos');b.type='button';b.disabled=n<3;b.onclick=()=>{dlg.close();if(location.pathname==='/ims')document.dispatchEvent(new CustomEvent('ims:abrir-ajuste',{detail:{inventarioId:id,linea:f}}));else seleccionarAjuste(f);};lista.append(b);}if(!lista.children.length)lista.append(crear('p','No hay coincidencias.'));}catch(e){if(seq===secuencia)lista.replaceChildren(crear('p',e.message));}};q.maxLength=120;q.oninput=()=>{clearTimeout(timer);secuencia++;timer=setTimeout(()=>void pintar(),250);};mas.onclick=()=>void pintar(true);dlg.append(crear('h2','Seleccionar línea'),q,lista,mas,crear('p','Busca en todo el inventario autorizado. Solo las líneas con C1, C2 y C3 permiten ajustes.'),cerrar);document.body.append(dlg);dlg.onclose=()=>{secuencia++;clearTimeout(timer);dlg.remove();};dlg.showModal();void pintar();q.focus();}
 
 export function abrirEstadoIMS(destino='ENTREGADO'){
- if(!state.inv)return;const form=$('op-estado'),ancla=document.createComment('estado del inventario'),d=document.createElement('dialog'),h=document.createElement('h2'),cerrar=document.createElement('button');h.textContent='Estado operativo · '+state.inv.codigo;cerrar.type='button';cerrar.textContent='Cerrar';d.className='ajuste-dialog';d.setAttribute('aria-label','Cambiar estado operativo');form.before(ancla);form.hidden=false;d.append(h,form,cerrar);document.body.append(d);cerrar.onclick=()=>d.close();d.onclose=()=>{ancla.replaceWith(form);d.remove();};$('op-destino').value=destino;sincronizarCierre();d.showModal();
+ if(!state.inv)return;const form=$('op-estado'),ancla=document.createComment('estado del inventario'),d=document.createElement('dialog'),h=document.createElement('h2'),cerrar=document.createElement('button');h.textContent='Estado operativo · '+state.inv.codigo;cerrar.type='button';cerrar.textContent='Cerrar';d.className='ajuste-dialog';d.setAttribute('aria-label','Cambiar estado operativo');form.before(ancla);form.hidden=false;d.append(h,form,cerrar);document.body.append(d);cerrar.onclick=()=>d.close();const directo=destino==='ENTREGADO'&&!['ENTREGADO','CERRADO_SIN_CONSOLIDAR'].includes(state.inv.estado);
+ const campos=[form.querySelector('label[for="op-destino"]'),$('op-destino')],guardar=form.querySelector('button.primario');
+ if(directo){
+  h.textContent='Entregar · '+state.inv.codigo;
+  campos.forEach(x=>x.hidden=true);guardar.textContent='Entregar inventario';
+  $('op-entrega').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil'}).format(new Date());
+  $('op-incompleto').checked=false;$('op-incompleto').closest('label').hidden=true;
+  $('op-entrega-asunto').value=$('op-entrega-justificacion').value='';
+ }
+ d.onclose=()=>{$('op-incompleto').checked=false;$('op-incompleto').closest('label').hidden=false;campos.forEach(x=>x.hidden=false);guardar.textContent='Guardar estado';ancla.replaceWith(form);d.remove();};$('op-destino').value=destino;sincronizarCierre();d.showModal();
 }
 export function abrirVisibilidadIMS(){const panel=$('op-visibilidad');panel.open=true;panel.scrollIntoView({block:'center'});$('op-depot').focus();}
 

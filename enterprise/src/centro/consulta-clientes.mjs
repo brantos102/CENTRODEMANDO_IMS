@@ -1,3 +1,4 @@
+import {destinoReporte} from './destinos-reportes.mjs';
 import {completarABC} from '../mysql/abc.mjs';
 import {exigir,uuid,hash} from './dominio.mjs';
 import {uuidEstable} from '../migracion/modelo.mjs';
@@ -74,7 +75,18 @@ export async function consultarClientes(c,p,pf,q){
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
    WHERE ${alcance} AND i.id=? AND l.id>? ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
    ORDER BY l.id LIMIT 101`,[...valores,q.inventario,q.cursor||'',...(buscar?[buscar,buscar,buscar]:[])]);
-  if(rows.length)await completarABC(c,rows[0].sede,rows);
+  if(rows.length){
+   await completarABC(c,rows[0].sede,rows);
+   const porId=new Map(rows.slice(0,100).map(l=>[l.id,l]));
+   const [acciones]=await c.execute(`SELECT o.linea_id,o.creado_en,u.nombre FROM ims_op_operacion o
+    LEFT JOIN ims_auth_usuario u ON u.actor_id=o.actor_id
+    WHERE o.inventario_id=? AND o.linea_id IN (${[...porId.keys()].map(()=>'?').join(',')})
+    ORDER BY o.creado_en DESC,o.operacion_id DESC`,[q.inventario,...porId.keys()]);
+   for(const a of acciones){
+    const l=porId.get(a.linea_id);
+    if(l&&!l.ultimaOperacion)l.ultimaOperacion={fecha:a.creado_en,usuario:a.nombre};
+   }
+  }
   return {lineas:rows.slice(0,100),siguiente:rows.length>100?rows[99].id:null};
  }
  // El código operativo de un documento mixto puede contener nombres ajenos.
@@ -85,5 +97,11 @@ export async function consultarClientes(c,p,pf,q){
  ${base} WHERE ${alcance} GROUP BY i.id,i.sede,i.estado,ic.cliente_id,cl.nombre,n.fecha_inicio,n.fecha_entrega,i.codigo_operativo
  ORDER BY n.fecha_inicio DESC,i.id,cl.nombre`,valores);
  const [catalogo]=await c.execute('SELECT id,nombre FROM ims_op_cliente WHERE id IN ('+ids.map(()=>'?').join(',')+') ORDER BY nombre',ids);
+ if(pf.sedes.includes('UIO')&&pf.modulos.analitica!==false){
+  for(const cliente of catalogo){
+   const destino=destinoReporte(cliente.nombre);
+   if(destino)cliente.hoja='https://docs.google.com/spreadsheets/d/'+destino.archivo+'/edit';
+  }
+ }
  return {inventarios,clientes:catalogo};
 }

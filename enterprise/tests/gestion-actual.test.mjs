@@ -13,8 +13,8 @@ test('Gmail permanece disponible cuando no hay SMTP configurado',async()=>{
  const k='a'.repeat(64),config={correo:true,cuenta:'test@sintetico.invalid'};
  const result=await cuentaCorreo({execute:async sql=>sql.includes("tipo='SMTP'")?[[]]:[[{cifrado:cifrar(config,k)}]]},k);assert.equal(result.tipo,'GOOGLE');
 });
-test('entrega manual exige evidencia y conserva asunto o justificación sin crear categorías',()=>{
- for(const s of [{},{asuntoEntrega:' '},{justificacionEntrega:'breve'}])assert.throws(()=>evidenciaEntrega(s));
+test('entrega manual admite evidencia opcional y conserva asunto o justificación sin crear categorías',()=>{
+ for(const s of [{},{asuntoEntrega:' '},{justificacionEntrega:'breve'}])assert.doesNotThrow(()=>evidenciaEntrega(s));
  assert.equal(evidenciaEntrega({asuntoEntrega:'  Entrega diciembre  '}).asuntoEntrega,'Entrega diciembre');
  assert.equal(evidenciaEntrega({justificacionEntrega:'Entrega presencial, revisión administrativa pendiente.'}).asuntoEntrega,'');
 });

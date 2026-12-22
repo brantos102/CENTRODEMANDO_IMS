@@ -91,7 +91,7 @@ function archivos(){
  const indicadores=['efectividadUnidades','efectividadRef','efectividadPos'];
  if(ctx.perfil.permisos.exportar)columnas.push('Efectividad unidades','Efectividad referencias','Efectividad posiciones');
  columnas.push('Observaciones / seguimiento');
- tabla($('panel-archivos'),columnas,panel.slice(0,panelLimite).map(p=>{
+ tabla($('panel-archivos'),columnas,(ctx.perfil.rol==='ADMIN'?panel:panel.slice(0,panelLimite)).map(p=>{
   const archivos=nodo('div'),orden=nodo('div'),equipo=new Map(),invs=p.inventarios||[];
   if(p.ordenOriginal)orden.append(nodo('div',p.ordenOriginal));
   for(const i of invs){
@@ -119,7 +119,7 @@ function archivos(){
  }));
  for(const [n,tr]of [...$('panel-archivos').querySelectorAll('tbody tr')].entries()){const p=panel[n],v=indicadores.map((k,j)=>p.inventarios?.find(i=>i.kpis?.[k]!=null)?.kpis[k]??p.efectividadPanel?.[j]);const ns=v.map(x=>x==null||x===''?null:Number(String(x).replace('%','').trim().replace(',','.')));tr.dataset.efectividad=ns.some(x=>x!==null&&Number.isFinite(x)&&x!==100)?'revision':ns.every(x=>x===100)?'completo':'sin-dato';}
  $('panel-archivos').querySelector('table').dataset.sinBusqueda='true';
- $('ver-mas-panel').hidden=panel.length<=panelLimite;
+ $('ver-mas-panel').hidden=ctx.perfil.rol==='ADMIN'||panel.length<=panelLimite;
 }
 function tendencia(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 170');svg.setAttribute('role','img');svg.setAttribute('aria-label','Inventarios entregados por mes');const max=Math.max(1,...datos.indicadores.tendencia.map(x=>x.entregados));for(const [i,r] of datos.indicadores.tendencia.entries()){const b=document.createElementNS(ns,'rect');b.setAttribute('x',String(i*59+12));b.setAttribute('y',String(140-r.entregados*110/max));b.setAttribute('width','35');b.setAttribute('height',String(r.entregados*110/max));const t=document.createElementNS(ns,'text');t.setAttribute('x',String(i*59+15));t.setAttribute('y','158');t.textContent=String(r.mes).padStart(2,'0');const v=document.createElementNS(ns,'text');v.setAttribute('x',String(i*59+15));v.setAttribute('y',String(133-r.entregados*110/max));v.textContent=r.entregados;svg.append(b,t,v);}$('tendencia').replaceChildren(svg);}
 
@@ -497,7 +497,7 @@ async function esperarSincronizacion(id){
   return pendientes;
 }
 
-function camposEntrega(){const form=nodo('div'),asunto=nodo('input'),justificacion=nodo('textarea');asunto.maxLength=500;justificacion.maxLength=2000;for(const [t,x] of [['Asunto del correo de entrega',asunto],['Justificación si no existe correo de entrega',justificacion]]){const l=nodo('label',t);l.append(x);form.append(l);}form.append(nodo('small','Se conservará en la auditoría. Registrar el asunto no envía un correo.'));return {form,valores:()=>({asuntoEntrega:asunto.value,justificacionEntrega:justificacion.value})};}
+function camposEntrega(){const form=nodo('div'),asunto=nodo('input'),justificacion=nodo('textarea');asunto.maxLength=500;justificacion.maxLength=2000;for(const [t,x] of [['Asunto del correo de entrega (opcional)',asunto],['Justificación sin correo (opcional)',justificacion]]){const l=nodo('label',t);l.append(x);form.append(l);}form.append(nodo('small','Se conservará en la auditoría. Registrar el asunto no envía un correo.'));return {form,valores:()=>({asuntoEntrega:asunto.value,justificacionEntrega:justificacion.value})};}
 async function gestionarEstadoInventario(i){
  const r=await api('/api/operacion/inventarios/'+i.id),inv=r.inventario,d=nodo('form'),destino=nodo('select'),fecha=nodo('input'),confirmacion=nodo('input'),ev=camposEntrega();
  const permitidos={EN_PROCESO:[['ENTREGADO','Entregado'],['EN_VALIDACION','Pendiente']],EN_VALIDACION:[['EN_PROCESO','En proceso'],['ENTREGADO','Entregado']],ENTREGADO:[['EN_PROCESO','Reabrir en proceso'],['EN_VALIDACION','Reabrir pendiente']]};
@@ -624,6 +624,8 @@ async function panelLectura(p){
  panel.id='vista-lectura';$('contenido').prepend(panel);mostrarVista('lectura');
  elegir.setAttribute('aria-label','Cliente autorizado');
  panel.append(nodo('h1','Inventarios por cliente'),nodo('p','Solo lectura · El avance indica las líneas con primer conteo de cada cliente.'),barra,info,tablaLista);
+ const indicadores=nodo('div',undefined,'resumen-lector'),hojas=nodo('div',undefined,'barra');
+ tablaLista.before(indicadores,hojas);
  let consulta=0;
  async function redactar(i){
   try{
@@ -643,11 +645,23 @@ async function panelLectura(p){
    if(turno!==consulta)return;
    opciones(elegir,r.clientes,'Todos mis clientes');elegir.value=cliente;
    info.textContent=r.clientes.length?'Actualizado '+new Date().toLocaleTimeString('es-EC')+' · '+r.inventarios.length+' registros':'Sin clientes asignados. Solicita acceso a Administración.';
+   indicadores.replaceChildren();hojas.replaceChildren();
+   const estados=new Map();
+   for(const i of r.inventarios){
+    if(!estados.has(i.estado))estados.set(i.estado,new Set());
+    estados.get(i.estado).add(i.id);
+   }
+   for(const [estado,ids] of estados){
+    const tarjeta=nodo('article');tarjeta.append(nodo('strong',String(ids.size)),nodo('span',estado.replaceAll('_',' ')));indicadores.append(tarjeta);
+   }
+   for(const c of r.clientes)if(c.hoja&&(!cliente||cliente===c.id)){
+    const a=enlace('Google Sheets · '+c.nombre,c.hoja);a.target='_blank';a.rel='noopener noreferrer';hojas.append(a);
+   }
    tabla(tablaLista,['Cliente','Sede','Inventario','Inicio','Estado','Avance C1','Líneas C1','Reconteos','Finales','Detalle'],r.inventarios.map(i=>[
-    i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'').slice(0,10),i.estado,(100*i.contadas/i.total).toFixed(1)+' %',i.contadas+' / '+i.total,i.recontadas,i.finales,(()=>{const d=nodo('div');d.append(boton('Ver líneas',()=>lineasLectura(i)));if(p.perfil.rol==='COORDINADOR')d.append(boton('Preparar correo',()=>redactar(i)));return d;})()]));
+    i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'').slice(0,10),i.estado,(()=>{const box=nodo('div'),bar=nodo('progress');bar.max=Number(i.total)||1;bar.value=Number(i.contadas);box.append(bar,nodo('small',(100*bar.value/bar.max).toFixed(1)+' %'));return box;})(),i.contadas+' / '+i.total,i.recontadas,i.finales,(()=>{const d=nodo('div');d.append(boton('Ver líneas',()=>lineasLectura(i)));if(p.perfil.rol==='COORDINADOR')d.append(boton('Preparar correo',()=>redactar(i)));return d;})()]));
   }catch(e){
    if(turno!==consulta)return;
-   tablaLista.replaceChildren();elegir.replaceChildren();info.textContent=e.message;
+   indicadores.replaceChildren();hojas.replaceChildren();tablaLista.replaceChildren();elegir.replaceChildren();info.textContent=e.message;
    if([401,403].includes(e.status)){clearInterval(intervaloConsulta);location.reload();}
   }
  }
@@ -685,7 +699,7 @@ async function lineasLectura(i){
   salida.textContent='Consultando…';pie.replaceChildren();
   try{
    const r=await api('/api/centro/consulta-clientes?'+q);if(actual!==turno)return;
-   tabla(salida,['SKU','ABC','Descripción','Posición','Serie','Lote','Teórico','C1','C2','Final'],r.lineas.map(x=>[x.sku,x.abc,x.descripcion,x.posicion,x.serie,x.lote,x.depot,x.conteo_1,x.conteo_2,x.conteo_final]));
+   tabla(salida,['SKU','ABC','Descripción','Posición','Serie','Lote','Teórico','C1','C2','Final','Última operación IMS','Usuario'],r.lineas.map(x=>[x.sku,x.abc,x.descripcion,x.posicion,x.serie,x.lote,x.depot,x.conteo_1,x.conteo_2,x.conteo_final,x.ultimaOperacion?.fecha||'Sin registro local',x.ultimaOperacion?.usuario||'—']));
    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();return cargar();}));
    pie.append(nodo('span',r.lineas.length?'Página '+paginas.length:'Sin coincidencias'));
    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);return cargar();}));

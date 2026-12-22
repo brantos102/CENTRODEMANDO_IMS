@@ -32,3 +32,27 @@ test('Editar un evento sin fin ni plazo mantiene al responsable sin asignar',asy
  assert.equal(await p.isVisible('#evento-inicio-limite'),false);
  assert.match(await p.textContent('#evento-plazo-actual'),/18:30/);
 });
+
+test('Entregar propone hoy en Ecuador, admite otra fecha y confirma pendientes sin exigir correo',async t=>{
+ const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>browser.close());
+ const p=await browser.newPage({viewport:{width:360,height:640}});
+ const js=await readFile('public/operacion.mjs','utf8'),html=await readFile('public/operacion.html','utf8');
+ await p.setContent(html.match(/<form id="op-estado">[\s\S]*?<\/form>/)[0]);
+ await p.evaluate(code=>{
+  const $=id=>document.getElementById(id),state={inv:{estado:'EN_PROCESO',codigo:'SG'}};
+  const formulario=(_,fn)=>window.enviar=fn,solicitud=()=>({}),contexto=()=>{};
+  const mutar=async(_,b)=>{
+   window.body=b;
+   if(!b.confirmarIncompleto)throw Object.assign(Error(),{codigo:'CONFIRMACION_REQUERIDA'});
+  };
+  eval(code);
+ },js.match(/function sincronizarCierre\(\).*$/m)[0]+js.slice(js.indexOf("formulario('op-estado'"),js.indexOf("formulario('op-retirar'"))+js.slice(js.indexOf('export function abrirEstadoIMS'),js.indexOf('export function abrirVisibilidadIMS')).replace('export ','')+';abrirEstadoIMS();');
+ assert.equal(await p.isVisible('#op-destino'),false);
+ assert.equal(await p.inputValue('#op-entrega'),new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil'}).format(new Date()));
+ await p.fill('#op-entrega','2026-12-23');
+ await p.evaluate(()=>window.enviar().catch(e=>e.codigo));
+ assert.ok(await p.isVisible('#op-incompleto'));
+ await p.check('#op-incompleto');await p.evaluate(()=>window.enviar());
+ assert.deepEqual(await p.evaluate(()=>window.body),{estado:'ENTREGADO',fechaEntrega:'2026-12-23',asuntoEntrega:'',justificacionEntrega:'',confirmarIncompleto:true});
+});

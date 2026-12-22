@@ -305,7 +305,9 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='GET'&&erp){
           if(url.search==='?saldos=1'){
             const sede=gestorERP.sede(principal.actorId,erp[1]);await autorizarSedeERP(pool,principal,sede);
-            return json(res,200,gestorERP.consultar(principal.actorId,erp[1],0,'saldos'));
+            const respuesta=gestorERP.consultar(principal.actorId,erp[1],0,'saldos');
+            if(respuesta.estado==='LISTA')gestorERP.liberar?.(principal.actorId,erp[1]);
+            return json(res,200,respuesta);
           }
           if(url.search==='?opciones=1'){
             const sede=gestorERP.sede(principal.actorId,erp[1]);await autorizarSedeERP(pool,principal,sede);
@@ -361,7 +363,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
       if(req.method==='GET'&&url.pathname==='/api/inventarios')return json(res,200,await listarInventarios(pool,principal,opciones(url,['buscar','sede','cliente'])));
       const m=/^\/api\/inventarios\/([a-f0-9-]+)\/lineas$/.exec(url.pathname);
       if(req.method==='GET'&&m){
-       const listado=await listarLineas(pool,principal,m[1],opciones(url,['buscar','posicion','cliente','sku','captura','resultado','agrupar','planilla','columnas','lectura','lineaConteo','sugerir','revisionSku','rutaConteo']),{operacionNativa});
+       const listado=await listarLineas(pool,principal,m[1],opciones(url,['buscar','posicion','cliente','sku','captura','resultado','agrupar','planilla','columnas','lectura','lineaConteo','sugerir','revisionSku','rutaConteo','completa']),{operacionNativa});
        if(principal.consulta)for(const l of listado.datos||[])l.puede_contar=false;
        return json(res,200,listado);
       }

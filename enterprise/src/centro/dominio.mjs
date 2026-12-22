@@ -75,7 +75,7 @@ export function indicadores(eventos,panel,hoy=diaEcuador()){
 
 export function evidenciaEntrega(s){
  const asunto=texto(s.asuntoEntrega??'',500),justificacion=texto(s.justificacionEntrega??'',2000);
- exigir(asunto.length>=3||justificacion.length>=10,'SOLICITUD_INVALIDA','Indica el asunto del correo de entrega o una justificación de al menos diez caracteres si no existe correo.');
+
  return {asuntoEntrega:asunto,justificacionEntrega:justificacion};
 }
 

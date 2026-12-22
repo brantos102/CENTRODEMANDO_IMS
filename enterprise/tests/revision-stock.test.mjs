@@ -25,3 +25,24 @@ test('la excepción del operario se limita al envío individual de evidencia',()
  assert.ok(!permiteEscritura('COORDINADOR',ruta));
  assert.ok(!permiteEscritura('OPERARIO','/api/centro/drive/carpetas'));
 });
+
+test('detalle de saldos agrupa partidas solo dentro de la misma posición, SKU y unidad',()=>{
+ const filas=['A','B','A'].map((posicion,i)=>({sku:'001',unidad:'UN',posicion,depot:String(i+1)}));
+ assert.deepEqual(saldosSku(filas,true).map(x=>[x.posicion,Number(x.total)]),[['A',4],['B',2]]);
+});
+
+import {monitorEnConexion} from '../src/centro/monitor.mjs';
+test('administración ve el monitor de sus sedes sin permiso individual de captura',async()=>{
+ for(const rol of ['ADMIN','LIDER']){
+  let n=0;
+  const c={execute(sql,args){
+   n++;
+   assert.equal(sql.includes('JOIN ims_op_permiso'),rol!=='ADMIN');
+   assert.equal((sql.match(/\?/g)||[]).length,args.length);
+   assert.match(sql,/i.sede IN/);assert.equal(args.at(-1),'UIO');
+   return [[]];
+  }};
+  await monitorEnConexion(c,{actorId:'usuario'},{rol,sedes:['UIO']},'2026-12-21');
+  assert.equal(n,2);
+ }
+});

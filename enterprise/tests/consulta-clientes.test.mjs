@@ -18,6 +18,8 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  const c={execute:(sql,args)=>[db.prepare(sql.replace(' COLLATE utf8mb4_0900_bin','').replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)').replace('LEFT(i.id,8)','substr(i.id,1,8)')).all(...args)]};
  const a=id(),b=id(),i=id(),j=id(),actorId=id();
  db.exec(`CREATE TABLE ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues,creado_en INTEGER PRIMARY KEY);
+ CREATE TABLE ims_op_operacion(linea_id,inventario_id,actor_id,operacion_id,creado_en);
+ CREATE TABLE ims_auth_usuario(actor_id,nombre);
  CREATE TABLE ims_cm_codigo(sku,meses,sede,cliente,abc);
  CREATE TABLE ims_op_cliente(id,nombre);
  INSERT INTO ims_op_cliente VALUES('${a}','A'),('${b}','B');
@@ -40,6 +42,9 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  await assert.rejects(ver({cliente:b,inventario:i}));
  assert.equal((await ver({cliente:a,inventario:j})).lineas.length,0);
  assert.deepEqual((await ver({cliente:a,inventario:i,buscar:'00'})).lineas.map(l=>l.sku),['001']);
+ db.exec(`INSERT INTO ims_auth_usuario VALUES('op','Operario');
+ INSERT INTO ims_op_operacion SELECT id,inventario_id,'op','1','2026-12-01' FROM ims_op_linea;`);
+ assert.equal((await ver({cliente:a,inventario:i})).lineas[0].ultimaOperacion.usuario,'Operario');
  await assert.rejects(ver({cliente:b,entregados:'1'}));
  db.exec(`ATTACH ':memory:' AS ims_indicadores;
  CREATE TABLE ims_indicadores.inventarios_consolidado(linea_id_ims,sede,consolidado_en,"FECHA FINAL",inventario_id_ims,PRODUCTO,ABC,DEPOT,"CONTEO FISICO",DESFASE,"RESULTADO UNIDADES",estado_inventario,cliente_id_ims);

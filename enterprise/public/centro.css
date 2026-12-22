@@ -139,3 +139,4 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
 #monitor-hoy #monitor-alertas:not(:empty)::before{content:'Pendientes de primer conteo';grid-column:1/-1;font-weight:700}
 #monitor-hoy #monitor-alertas p{min-width:0;background:none;color:inherit;overflow-wrap:anywhere;padding:4px 8px}
 #creacion-progreso{border:0;border-radius:18px;padding:24px;max-width:min(340px,85vw);color:#12365d;background:white}#creacion-progreso::backdrop{background:#10244480}#creacion-progreso progress{width:100%;accent-color:#2159dd}
+.resumen-lector{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}.resumen-lector article{flex:1 1 135px;border:1px solid #aac4eb;border-radius:14px;padding:14px}.resumen-lector strong{display:block;font-size:1.65rem}.resumen-lector span{font-size:.8rem}#vista-lectura progress{display:block;width:110px;accent-color:#059669}#op-estado input[type=checkbox]{width:auto;margin-right:8px}
