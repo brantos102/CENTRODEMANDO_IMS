@@ -408,3 +408,26 @@ test('Mostrar correctos recupera la fila de la ubicación sin enviar capturas',a
  assert.equal(await el('#lineas tr').filter({hasText:row.sku}).count(),0);
  assert.deepEqual(envios,[]);assert.deepEqual(errores,[]);
 });
+
+test('Guardar C1 y C2 en la fila sin diálogo, móvil y escritorio',async t=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ t.after(()=>b.close());
+ const {p,el,envios,errores}=await terminalDemo(b);
+ await el('#ims-posiciones button').first().click();
+ await el('#ims-movil-filas').click();
+ const campo=el('#lineas [data-borrador]').first(),guardar=el('#lineas .conteo-detalle').first();
+ await guardar.tap();
+ assert.equal(envios.length,0);
+ assert.ok(await el('#modal-conteo').isHidden());
+ await campo.fill('0');await guardar.tap();
+ await p.waitForFunction(()=>document.querySelector('#lineas .conteo-detalle')?.textContent==='Guardar C2');
+ assert.equal(envios.length,1);assert.equal(Number(envios[0].cantidad),0);
+ await p.setViewportSize({width:1366,height:768});
+ await el('#lineas [data-nota=observacion]').fill('Caja abierta');
+ await el('#lineas [data-nota=nuevaPosicion]').fill('BM-F-01-1');
+ await campo.fill('4');await guardar.click();
+ await p.waitForFunction(()=>document.querySelector('#lineas .conteo-detalle')?.textContent==='Guardar C3');
+ assert.equal(envios.length,2);assert.equal(envios[1].observacion,'Caja abierta');
+ assert.equal(envios[1].nuevaPosicion,'BM-F-01-1');
+ assert.ok(await el('#modal-conteo').isHidden());assert.deepEqual(errores,[]);
+});

@@ -34,6 +34,7 @@ function abcTabla(valor){
 }
 async function contarDesdeTabla(origen,boton,info,campo){
  if(state.soloLectura||state.formulario||state.scanOcupado||state.guardandoMasivo||state.bloquearScope||!state.almacen)return;
+ if(!campo.value.trim()){info.textContent='Ingresa la cantidad en la columna de conteo.';campo.focus();return;}
  const c=contexto(),id=state.inv.id;
  boton.disabled=true;info.textContent='Verificando línea…';
  try{
@@ -51,11 +52,11 @@ async function contarDesdeTabla(origen,boton,info,campo){
   if(borradorDesactualizado(row,borradores.get(row.id)))throw Error('El borrador cambió. Revísalo antes de registrar.');
   const valor=campo.value.trim();
   if(valor) cantidadCaptura(valor);
-  if(valor&&(row.agrupada||borradores.has(row.id)||edicionesCantidad.has(row.id)))throw Error('Borra la cantidad rápida y abre Contar aquí para revisar el grupo o borrador.');
+  if(valor&&(row.agrupada||borradores.has(row.id)||edicionesCantidad.has(row.id)))throw Error('Abre Ir a contar para revisar el total del grupo o el borrador.');
   const notas=[...tr.querySelectorAll('[data-nota][data-editada]')];
   if(!valor){
    if(notas.length)throw Error('Escribe la cantidad o pulsa Guardar notas.');
-   info.textContent='';abrirConteo(row);return;
+   info.textContent='Indica la cantidad.';campo.focus();return;
   }
   if(state.guardandoMasivo||state.cargandoLineas||state.scanOcupado||!state.almacen)throw Error('Espera a que se actualice la tabla y vuelve a pulsar Enter.');
   const solicitud={operacionId:crypto.randomUUID(),inventarioId:id,lineaId:row.id,versionEsperada:row.version,
@@ -102,7 +103,7 @@ function pintarPlanilla(){
   const etapa=siguienteEtapa(r);
   tr.querySelector('[data-campo="'+['conteo_1','conteo_2','conteo_final'][etapa-1]+'"]').classList.add('etapa-activa');
   const capturar=el('button','Contar aquí','primario'),info=el('small');capturar.type='button';info.setAttribute('role','status');
-  capturar.dataset.etapa='C'+etapa;capturar.disabled=state.bloquearScope;const campo=el('input');campo.inputMode='decimal';campo.className='cantidad-tabla';
+  capturar.dataset.etapa='C'+etapa;capturar.disabled=state.bloquearScope;const campo=el('input');campo.inputMode='decimal';campo.enterKeyHint='done';campo.className='cantidad-tabla';
   campo.placeholder='C'+etapa;campo.setAttribute('aria-label','Cantidad C'+etapa+' de '+r.sku);
   campo.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat&&!e.isComposing&&campo.value.trim())capturar.click();}};
   capturar.onclick=()=>contarDesdeTabla(r,capturar,info,campo);tr.querySelector('.etapa-activa').replaceChildren(campo);td.prepend(capturar,info);
@@ -552,7 +553,24 @@ function pintarLineas(){
     const actionCell=el('td',undefined,'accion-conteo'),action=el('div',undefined,'captura-inline'),etapa=siguienteEtapa(row),pending=state.pendientes.some(p=>p.lineaId===row.id);
     if(pending)action.append(el('span','Por confirmar','pendiente-etiqueta'));
     else if(!state.soloLectura&&row.puede_contar&&state.inv?.estado==='EN_PROCESO'&&etapa&&state.almacen){
-      const b=el('button','Contar · '+etapa,'primario');b.type='button';b.setAttribute('aria-label','Contar · '+etapa);b.title='Abrir detalle de captura: cantidad, observación y nueva posición';b.textContent='C'+etapa+' →';b.classList.add('conteo-detalle');b.disabled=state.bloquearScope;b.addEventListener('click',()=>{$('ims-scan-etapa').value=String(etapa);abrirConteo(row);});action.append(b);const elegir=el('input');elegir.type='checkbox';elegir.disabled=state.bloquearScope;elegir.checked=elegidas.has(row.id);elegir.dataset.elegir=row.id;elegir.setAttribute('aria-label','Seleccionar '+row.sku+' en '+row.posicion);elegir.onchange=()=>elegir.checked?elegidas.add(row.id):elegidas.delete(row.id);action.prepend(elegir);const draft=borradores.get(row.id),input=el('input');input.dataset.borrador=row.id;input.onfocus=()=>indicarLinea(row);input.onblur=()=>indicarLinea(null);input.inputMode='decimal';input.placeholder=(row.agrupada?'Total C':'C')+etapa;input.setAttribute('aria-label',(row.agrupada?'Cantidad total ':'Cantidad ')+row.sku+' en '+row.posicion);input.value=edicionesCantidad.get(row.id)?.valor??draft?.cantidad??'';input.disabled=state.bloquearScope||borradorDesactualizado(row,draft);input.oninput=()=>{input.setCustomValidity('');edicionesCantidad.set(row.id,{row,valor:input.value});};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(input.value.trim()){try{cantidadCaptura(input.value);}catch(err){input.setCustomValidity(err.message);input.reportValidity();input.select();return;}}void guardarCantidadFila(row,input.value);}};input.onchange=()=>{if(state.formulario||state.scanOcupado)return;const edicion=edicionesCantidad.get(row.id)||{row,valor:input.value};void encolarBorrador(row,edicion.valor).then(()=>{if(edicionesCantidad.get(row.id)===edicion)edicionesCantidad.delete(row.id);}).catch(()=>{});};tr.cells[1+etapa].replaceChildren(input);if(borradorDesactualizado(row,draft)){action.append(el('small','La línea cambió. Borrador: '+draft.cantidad+'. Revisa sus capturas antes de continuar.','error'));const descartar=el('button','Descartar borrador');descartar.type='button';descartar.onclick=async()=>{const c=contexto(),id=state.inv.id;try{await retirarBorrador(c.actorId,id,row.id);if(actual(c)&&state.inv?.id===id){borradores.delete(row.id);elegidas.delete(row.id);edicionesCantidad.delete(row.id);pintarLineas();}}catch(e){errorActual(e,c);}};action.append(descartar);}
+      const b=el('button','Contar · '+etapa,'primario');b.type='button';b.setAttribute('aria-label','Contar · '+etapa);const directo=window.location.pathname==='/ims';
+      b.title=directo?'Guardar cantidad y notas de esta fila':'Abrir detalle de captura';
+      b.textContent=directo?'Guardar C'+etapa:'C'+etapa+' →';
+      b.classList.add('conteo-detalle');b.disabled=state.bloquearScope;
+      b.onclick=()=>{
+       $('ims-scan-etapa').value=String(etapa);
+       if(!directo){abrirConteo(row);return;}
+       guardarEnLinea();
+      };
+      action.append(b);const elegir=el('input');elegir.type='checkbox';elegir.disabled=state.bloquearScope;elegir.checked=elegidas.has(row.id);elegir.dataset.elegir=row.id;elegir.setAttribute('aria-label','Seleccionar '+row.sku+' en '+row.posicion);elegir.onchange=()=>elegir.checked?elegidas.add(row.id):elegidas.delete(row.id);action.prepend(elegir);const draft=borradores.get(row.id),input=el('input');input.dataset.borrador=row.id;input.onfocus=()=>indicarLinea(row);input.onblur=()=>indicarLinea(null);input.inputMode='decimal';input.placeholder=(row.agrupada?'Total C':'C')+etapa;input.setAttribute('aria-label',(row.agrupada?'Cantidad total ':'Cantidad ')+row.sku+' en '+row.posicion);input.value=edicionesCantidad.get(row.id)?.valor??draft?.cantidad??'';input.disabled=state.bloquearScope||borradorDesactualizado(row,draft);input.oninput=()=>{input.setCustomValidity('');edicionesCantidad.set(row.id,{row,valor:input.value});};input.enterKeyHint='done';
+      function guardarEnLinea(){
+       if(input.disabled||!input.isConnected||state.cargandoLineas||state.soloLectura)return;
+       if(!input.value.trim()){input.focus();aviso('Escribe la cantidad de C'+etapa+'. Para confirmar ausencia escribe 0.');return;}
+       try{cantidadCaptura(input.value);}catch(err){input.setCustomValidity(err.message);input.reportValidity();input.select();return;}
+       void guardarCantidadFila(row,input.value);
+      }
+      input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat&&!e.isComposing)guardarEnLinea();}};
+      input.onchange=()=>{if(state.formulario||state.scanOcupado)return;const edicion=edicionesCantidad.get(row.id)||{row,valor:input.value};void encolarBorrador(row,edicion.valor).then(()=>{if(edicionesCantidad.get(row.id)===edicion)edicionesCantidad.delete(row.id);}).catch(()=>{});};tr.cells[1+etapa].replaceChildren(input);if(borradorDesactualizado(row,draft)){action.append(el('small','La línea cambió. Borrador: '+draft.cantidad+'. Revisa sus capturas antes de continuar.','error'));const descartar=el('button','Descartar borrador');descartar.type='button';descartar.onclick=async()=>{const c=contexto(),id=state.inv.id;try{await retirarBorrador(c.actorId,id,row.id);if(actual(c)&&state.inv?.id===id){borradores.delete(row.id);elegidas.delete(row.id);edicionesCantidad.delete(row.id);pintarLineas();}}catch(e){errorActual(e,c);}};action.append(descartar);}
     }else action.append(el('small',state.soloLectura||!row.puede_contar?'Solo lectura':!state.almacen?'Captura no disponible':etapa?'Consulta':'Etapas completas o por revisar'));
     if(state.centroDisponible){const foto=el('button','📷 Fotos','foto-linea');foto.type='button';foto.disabled=state.bloquearScope;foto.setAttribute('aria-label','Fotos de '+row.sku+' en '+row.posicion);foto.onclick=()=>{const c=contexto();void abrirEvidencias({linea:row,actorId:c.actorId,puedeGuardar:!state.soloLectura&&row.puede_contar&&state.inv?.estado==='EN_PROCESO',api,vigente:()=>actual(c)});};action.append(foto);}
     const estado=el('td');estado.append(etiquetaEstado(row));if(borradores.has(row.id))estado.append(el('small','Borrador sin confirmar','borrador-etiqueta'));tr.append(estado);if(state.mostrarTeorico)for(const [k,label]of [['depot','Stock teórico'],['fisico','Físico'],['desfase','Diferencia']]){const td=el('td',mostrarCantidad(row[k]),'numero cantidad-comparativa');td.dataset.etiqueta=label;tr.append(td);}actionCell.append(action);tr.append(actionCell);for(const [k,titulo]of [['observacion','Observación'],['nuevaPosicion','Nueva posición']]){const td=el('td',undefined,'conteo-notas'),campo=el('input'),d=borradores.get(row.id);campo.value=d?.[k]??(k==='nuevaPosicion'?row.nueva_posicion:row.observacion)??'';campo.placeholder=titulo;campo.maxLength=k==='observacion'?2000:255;campo.dataset.nota=k;campo.setAttribute('aria-label',titulo+' de '+row.sku+' en '+row.posicion);campo.disabled=state.soloLectura||!row.puede_contar||state.inv?.estado!=='EN_PROCESO'||state.bloquearScope;campo.oninput=()=>{campo.dataset.editada='1';if(!siguienteEtapa(row))return;const valor=campo.value;void encolarBorrador(row,borradores.get(row.id)?.cantidad??'',{[k]:valor,preservarCantidad:true}).catch(()=>{});};td.append(campo);if(k==='nuevaPosicion'&&!campo.disabled)botonNota(td,tr,row);tr.append(td);}tbody.append(tr);

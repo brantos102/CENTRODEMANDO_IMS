@@ -68,6 +68,35 @@ def limpiar(p, aplicar):
     return size
 
 
+def opciones_lsof(montajes):
+    # Solo montajes virtuales fuera del árbol de releases. No silenciar otras alertas.
+    args = []
+    for linea in montajes.decode(errors='replace').splitlines():
+        ruta = linea.split()[4]
+        tipo = linea.split(' - ', 1)[1].split()[0]
+        if ((ruta == '/dev/mqueue' and tipo == 'mqueue') or
+                (re.fullmatch(r'/run/user/[0-9]+/(doc|gvfs)', ruta) and
+                 tipo in ('fuse.portal', 'fuse.gvfsd-fuse'))):
+            args.extend(['-e', ruta])
+    return args
+
+
+def sin_uso(p, montajes):
+    if os.fsencode(p) in montajes:
+        print('Omitida por montaje', p.name)
+        return False
+    r = subprocess.run(['lsof', '-nP', '-F', 'p', *opciones_lsof(montajes), '+D', p],
+                       capture_output=True, timeout=90)
+    if r.stdout:
+        print('Omitida por uso', p.name, r.stdout.splitlines()[0][:24])
+        return False
+    if r.returncode != 1 or r.stderr:
+        print('Comprobación incompleta', p.name, r.returncode,
+              r.stderr.decode(errors='replace').strip()[:260])
+        return False
+    return True
+
+
 def main():
     exigir(sys.argv[1:] in ([], ['--aplicar']) and os.getuid() != 0)
     exigir(ROOT.resolve() == ROOT and PILOTO.resolve() == PILOTO)
@@ -86,9 +115,7 @@ def main():
                 continue
             if len(sys.argv) > 1:
                 exigir(salud() == activa)
-                abiertos = subprocess.run(['lsof', '-nP', '+D', p], capture_output=True)
-                if abiertos.returncode != 1 or abiertos.stdout or abiertos.stderr:
-                    print('Omitida por uso o comprobación incompleta', p.name)
+                if not sin_uso(p, Path('/proc/self/mountinfo').read_bytes()):
                     continue
             total += limpiar(p, len(sys.argv) > 1)
             time.sleep(1)
