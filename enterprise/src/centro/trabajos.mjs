@@ -114,7 +114,7 @@ function iniciarCola({pool,clave,publicUrl,separarPlanillas=false,soloPlanillas=
    else if(job.tipo==='PLANILLA_GOOGLE'){const inicio=Date.now();r=await crearPlanillaGoogle(pool,p,clave,s.inventarioId);r.duracionProcesamientoMs=Date.now()-inicio;}
    else if(job.tipo==='CONSOLIDADO_PROCESO')r=await consolidadoEnProceso(pool,p,job.id);
    else if(job.tipo==='PANEL_METRICAS'){const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));exigir(pf.rol==='ADMIN'&&pf.sedes.includes('UIO'),'SIN_PERMISO');r=await actualizarMetricasPanel(pool,await obtenerConector(pool,'GOOGLE_CALENDAR',clave));}
-   else if(job.tipo==='REPORTES_CLIENTES')r=await publicarReportesClientes(pool,p,clave,job.id);
+   else if(job.tipo==='REPORTES_CLIENTES')r=await publicarReportesClientes(pool,p,clave,job.id,{clientesSeleccionados:s.clientesSeleccionados});
    else if(['AUDITORIA','PUBLICACION'].includes(job.tipo))r=await consolidarCentro(pool,p,{operacionId:uuidEstable('cm-consolidacion',job.id),publicar:job.tipo==='PUBLICACION'});
    else if(job.tipo==='CALENDARIO_LOTE'){
     const config=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),firma=hash(config),eventos=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.permisos.recordatorios,'SIN_PERMISO','Permiso de calendario revocado.');const sedes=s.sede?[s.sede]:pf.sedes;exigir(sedes.length&&sedes.every(x=>pf.sedes.includes(x)),'SIN_PERMISO','Sede no autorizada.');const [rs]=await c.execute('SELECT * FROM ims_cm_evento WHERE sede IN ('+sedes.map(()=>'?').join(',')+') AND fecha_inicio BETWEEN ? AND ? ORDER BY fecha_inicio,id LIMIT 2001',[...sedes,s.desde,s.hasta]);exigir(rs.length<=2000,'SOLICITUD_INVALIDA','Selecciona un periodo menor de la agenda.');return rs;});

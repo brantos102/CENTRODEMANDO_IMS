@@ -4,14 +4,34 @@ const estadoTexto=s=>s==='EN_CURSO'?'En proceso / validación':'Entregados';
 const externo=(t,u)=>{const a=enlace(t,u,'boton');a.target='_blank';a.rel='noopener noreferrer';return a;};
 const descripcion=i=>(i.fila?'Fila '+i.fila+' · ':'')+({GOOGLE_FECHA_INVALIDA:'Hay una fecha sin año verificable en la fuente.',ESCRITURA_NO_AUTORIZADA:'Consolidado en IMS; falta autorizar la publicación en Sheets.',GOOGLE_REPORTE_NO_IDENTIFICADO:'Revisar la asociación entre el cliente y su archivo.',GOOGLE_REPORTE_NO_CONFIRMADO:'Google no confirmó esta publicación. El corte IMS se conserva.',GOOGLE_FUENTE_CAMBIO:'La fuente cambió durante la lectura; se conserva el corte anterior.'}[i.codigo]||i.mensaje||i.codigo);
 export function instalarReportesClientes({contexto,esperarTrabajo,encolar}){
+ const seleccion=new Map();
  let seq=0,pagina=1,ultimo=null;
  async function directorio(){const ctx=contexto();if(ctx?.perfil.rol!=='ADMIN'||!ctx.perfil.sedes.includes('UIO')){$('reportes-directorio').hidden=true;return;}
   try{const d=await api('/api/centro/clientes/reportes-directorio'),t=nodo('table'),thead=nodo('thead'),tr=nodo('tr');
    for(const h of ['Cliente','Consolidado en IMS','Publicado en Google','Enlace del reporte','Novedades'])tr.append(nodo('th',h));thead.append(tr);t.append(thead);const body=nodo('tbody');
-   for(const c of d.clientes){const row=nodo('tr'),nom=nodo('td'),bd=nodo('td'),gs=nodo('td'),link=nodo('td'),nov=nodo('td');nom.append(c.id?boton(c.cliente,()=>{$('reporte-cliente').value=c.id;pagina=1;return cargar();}):nodo('strong',c.cliente));
+   const manual=nodo('button'),todos=$('reportes-google-publicar');
+   manual.type='button';
+   const actualizar=()=>{
+    manual.textContent='Consolidar manualmente ('+seleccion.size+')';
+    manual.disabled=todos.disabled||!seleccion.size||seleccion.size>100;
+   };
+   for(const id of seleccion.keys())if(!d.clientes.some(c=>c.id===id&&c.cliente===seleccion.get(id)))seleccion.delete(id);
+   actualizar();
+   manual.onclick=async()=>{
+    if(todos.disabled||!seleccion.size||!confirm('¿Actualizar IMS y publicar en Sheets para '+[...seleccion.values()].join(', ')+'? Confirma que revisaste las diferencias. Esta acción conserva los conteos y ajustes.'))return;
+    manual.disabled=true;
+    try{await publicar({clientesSeleccionados:[...seleccion.keys()]});}finally{actualizar();}
+   };
+   for(const c of d.clientes){const row=nodo('tr'),nom=nodo('td'),bd=nodo('td'),gs=nodo('td'),link=nodo('td'),nov=nodo('td');if(c.id){
+     const casilla=nodo('input');casilla.type='checkbox';casilla.checked=seleccion.has(c.id);
+     casilla.setAttribute('aria-label','Consolidar '+c.cliente);
+     casilla.onchange=()=>{if(casilla.checked)seleccion.set(c.id,c.cliente);else seleccion.delete(c.id);actualizar();};
+     nom.append(casilla);
+    }
+    nom.append(c.id?boton(c.cliente,()=>{$('reporte-cliente').value=c.id;pagina=1;return cargar();}):nodo('strong',c.cliente));
     for(const estado of ['ENTREGADO','EN_CURSO']){const corte=c.cortes.find(x=>x.estado===estado);bd.append(nodo('div',estadoTexto(estado)+' · '+(corte?corte.filas+' filas · '+fecha(corte.consolidadoEn):'Pendiente de consolidar')));gs.append(nodo('div',estadoTexto(estado)+' · '+fecha(corte?.publicacion?.confirmadoEn),corte?.publicacion?.firma===corte?.firma&&corte?'reporte-correcto':'reporte-pendiente'));if(corte?.publicacion&&corte.publicacion.firma!==corte.firma)gs.append(nodo('small','Hay un corte IMS posterior pendiente de publicar.'));if(corte?.clientesVacios)nov.append(nodo('p',corte.clientesVacios+' filas sin cliente escrito; pertenecen al archivo registrado.','reporte-pendiente'));if(corte?.fechasInicioPendientes)nov.append(nodo('p',corte.fechasInicioPendientes+' filas sin fecha de inicio.','reporte-pendiente'));}
     link.append(externo('Abrir '+c.cliente+' en Sheets',c.url));for(const i of c.incidencias)nov.append(nodo('p',(i.hoja||i.etapa||'Reporte')+' · '+descripcion(i)+(i.http?' (HTTP '+i.http+')':''),'reporte-pendiente'));if(!nov.children.length)nov.textContent=c.cortes.length?'Sin incidencias registradas':'Sin consolidación registrada';for(const [j,td]of [nom,bd,gs,link,nov].entries())td.dataset.label=['Cliente','Consolidado en IMS','Publicado en Google','Enlace del reporte','Novedades'][j];row.append(nom,bd,gs,link,nov);body.append(row);
-   }t.append(body);$('reportes-directorio-tabla').replaceChildren(t);
+   }t.append(body);$('reportes-directorio-tabla').replaceChildren(nodo('p','Marca de 1 a 100 clientes de UIO. Se actualizarán entregados y en curso. Revisa antes los ajustes pendientes.'),manual,t);
   }catch(e){$('reportes-directorio-tabla').textContent=e.message;}
  }
  async function cargar(){
@@ -41,7 +61,8 @@ export function instalarReportesClientes({contexto,esperarTrabajo,encolar}){
  }
  $('cliente-reporte-form').onsubmit=e=>{e.preventDefault();pagina=1;void cargar();};
  $('reporte-limpiar').onclick=()=>{for(const k of ['codigo','posicion','mercancia','resultado'])$('reporte-'+k).value='';pagina=1;void cargar();};
- $('reportes-google-publicar').onclick=async()=>{const b=$('reportes-google-publicar');b.disabled=true;try{$('reportes-google-estado').textContent='Leyendo las fuentes, consolidando en IMS y luego publicando en Google…';const j=await encolar('REPORTES_CLIENTES',{}),r=await esperarTrabajo(j.trabajoId);$('reportes-google-estado').replaceChildren(nodo('p',(r.consolidados?.length||0)+' cortes guardados en IMS · '+r.reportes.length+' hojas publicadas · '+r.incidencias.length+' incidencias.'));for(const i of r.incidencias)$('reportes-google-estado').append(nodo('p',i.cliente+' · '+(i.hoja||i.etapa||'')+' · '+descripcion(i)));await directorio();await cargar();aviso('');}catch(e){$('reportes-google-estado').textContent=e.message;}finally{b.disabled=false;}};
+ $('reportes-google-publicar').onclick=()=>{if(confirm('¿Consolidar y publicar todos los clientes de UIO?'))return publicar({});};
+ async function publicar(opciones){const b=$('reportes-google-publicar');b.disabled=true;try{$('reportes-google-estado').textContent='Leyendo las fuentes, consolidando en IMS y luego publicando en Google…';const j=await encolar('REPORTES_CLIENTES',opciones),r=await esperarTrabajo(j.trabajoId);$('reportes-google-estado').replaceChildren(nodo('p',(r.consolidados?.length||0)+' cortes guardados en IMS · '+r.reportes.length+' hojas publicadas · '+r.incidencias.length+' incidencias.'));for(const i of r.incidencias)$('reportes-google-estado').append(nodo('p',i.cliente+' · '+(i.hoja||i.etapa||'')+' · '+descripcion(i)));await cargar();aviso('');}catch(e){$('reportes-google-estado').textContent=e.message;}finally{b.disabled=false;await directorio();}};
  $('consolidado-proceso').onclick=async()=>{const b=$('consolidado-proceso');b.disabled=true;try{const j=await encolar('CONSOLIDADO_PROCESO',{}),r=await esperarTrabajo(j.trabajoId);$('consolidado-proceso-estado').replaceChildren(nodo('p',r.inventarios.length+' inventarios · '+r.filas+' líneas · corte '+fecha(r.corte)),enlace('Descargar consolidado general ZIP',r.descarga,'boton principal'));aviso('');}catch(e){$('consolidado-proceso-estado').textContent=e.message;}finally{b.disabled=false;}};
  const refresco=setInterval(()=>{if(!$('vista-reportes').hidden&&!document.hidden&&!document.activeElement?.matches('input,select,textarea')&&!$('reportes-google-publicar').disabled)void Promise.all([cargar(),directorio()]);},60000);window.addEventListener('pagehide',()=>clearInterval(refresco),{once:true});
  return async()=>{await Promise.all([cargar(),directorio()]);};

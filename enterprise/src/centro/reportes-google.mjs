@@ -101,11 +101,21 @@ export async function directorioReportes(pool,p){return transaccionOperativa(poo
  const parse=v=>typeof v==='string'?JSON.parse(v):v,incidencias=j?(parse(j.resultado).incidencias||[]):[];
  return {clientes:DESTINOS_REPORTES.map(d=>{const rows=rs.filter(r=>normal(r.nombre)===normal(d.cliente));return {...d,id:rows[0]?.id||null,url:'https://docs.google.com/spreadsheets/d/'+d.archivo+'/edit',cortes:rows.filter(r=>r.estado).map(r=>({estado:r.estado,firma:r.firma,...parse(r.metadatos)})),incidencias:incidencias.filter(i=>normal(i.cliente)===normal(d.cliente))};}),programacion:'18:00 America/Guayaquil'};
 });}
-export async function publicarReportesClientes(pool,p,clave,trabajoId,{fetchImpl=fetch}={}){
+export async function publicarReportesClientes(pool,p,clave,trabajoId,{fetchImpl=fetch,clientesSeleccionados}={}){
  const datos=await transaccionOperativa(pool,p,async c=>{const pf=await perfilCentro(c,p);exigir(pf.rol==='ADMIN'&&pf.permisos.exportar&&pf.sedes.includes('UIO'),'SIN_PERMISO');const [clientes]=await c.execute('SELECT id,nombre FROM ims_op_cliente');return clientes;});
  const config=await obtenerConector(pool,'GOOGLE_CALENDAR',clave),lector=await clienteReportesGoogle(config,{fetchImpl,soloLectura:!config.reportesSheets});
  const rs=await lector.historial(),salida=[],incidencias=[...rs.incidencias],consolidados=[];
- for(const r of rs){let c,etapa='LECTURA';try{
+ let destinos=rs;
+ if(clientesSeleccionados!==undefined){
+  exigir(Array.isArray(clientesSeleccionados)&&clientesSeleccionados.length>0&&clientesSeleccionados.length<=100,'SOLICITUD_INVALIDA');
+  const elegidos=new Set(clientesSeleccionados);
+  destinos=rs.filter(r=>{
+   const encontrados=candidatosCliente(datos,r.cliente);
+   return encontrados.length===1&&elegidos.has(encontrados[0].id);
+  });
+  exigir(destinos.length===elegidos.size&&new Set(destinos.map(r=>candidatosCliente(datos,r.cliente)[0].id)).size===elegidos.size,'GOOGLE_REPORTE_NO_IDENTIFICADO','Revisa los clientes elegidos y sus vínculos antes de publicar.');
+ }
+ for(const r of destinos){let c,etapa='LECTURA';try{
   const candidatos=candidatosCliente(datos,r.cliente);exigir(candidatos.length===1,'GOOGLE_REPORTE_NO_IDENTIFICADO');c=candidatos[0];
   // Renovar autorización por cliente evita que un lote largo agote la sesión del primero.
   const cliente=await clienteReportesGoogle(config,{fetchImpl,destinos:rs,soloLectura:!config.reportesSheets});
