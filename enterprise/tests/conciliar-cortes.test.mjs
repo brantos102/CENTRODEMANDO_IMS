@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {comparar} from '../tools/conciliar-cortes.mjs';
+const l={cliente:'HYCITE',sku:'001',posicion:'A',categoria:'DISPONIBLE',depot:'12.000000000',conteo_1:null,conteo_2:null,conteo_final:null};
+const g={...l,conteo_1:'0.000000000',ajuste:l.depot,motivo:'UBICACION ERRONEA',justificacion:'RESUELTO GESTION INVENTARIOS'};
+test('conciliación distingue cero, vacíos, categorías y repetición',()=>{
+ const b={...l,categoria:'BLOQUEADO',conteo_1:l.depot};
+ const [plan]=comparar([l,b],[b,g]);
+ assert.deepEqual(plan.entradas,[{etapa:1,cantidad:'0.000000000'}]);
+ assert.equal(plan.ajuste,true);
+ assert.deepEqual(comparar([g],[g]),[]);
+});
+test('detiene ambigüedad, capturas distintas y ajustes previos',()=>{
+ assert.throws(()=>comparar([l,l],[g,g]));
+ for(const cambio of [{conteo_1:'1.000000000'},{ajuste:'-2.000000000'},{cliente:'OTRO'},{categoria:'OTRA'},{depot:'15'}])assert.throws(()=>comparar([{...l,...cambio}],[g]));
+});
