@@ -44,7 +44,7 @@ export function validarHoja(rows,[codigo,fecha,n,huella],archivo,interpretar,res
 async function main(){
  const modulo=r=>import(pathToFileURL(process.cwd()+'/src/'+r+'.mjs'));
  const {crearPoolConteos,guardarConteo}=await modulo('mysql/conteos');
- const {transaccionOperativa,ejecutarOperacion}=await modulo('mysql/operacion-nativa');
+ const {transaccionOperativa,ejecutarOperacion,consultarOperacion}=await modulo('mysql/operacion-nativa');
  const {obtenerConector}=await modulo('centro/conectores');
  const {perfilCentro}=await modulo('centro/servicio');
  const {datosReporteAutorizado}=await modulo('centro/reportes');
@@ -71,10 +71,19 @@ async function main(){
   }
   const t=await json('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',client_id:cfg.clienteId,client_secret:cfg.clienteSecreto,refresh_token:cfg.refreshToken})});
   const fuentes=[];
-  for(const corte of cortes){
+  const corte=cortes.find(x=>x[0]===process.argv[2]);
+  validar(corte,'Indica un solo corte autorizado');
+  async function comprobar(id,final){
+   const a=await consultarOperacion(pool,p,id,{analisis:true});
+   const {efectividadUnidades,efectividadRef,efectividadPos}=a.kpis;
+   console.log(final?'IMS DESPUÉS':'IMS ANTES',corte[0],a.estado,JSON.stringify({avance:a.avance,efectividadUnidades,efectividadRef,efectividadPos,unidades:a.detalleEfectividad.unidades}));
+   if(final)validar(a.estado==='ENTREGADO'&&a.avance.contadas===corte[2]&&a.avance.lineas===corte[2]&&[efectividadUnidades,efectividadRef,efectividadPos].every(x=>Number(x)===100)&&Number(a.detalleEfectividad.unidades.conDiferencia)===0,'Revisar resultado confirmado en base antes de repetir');
+  }
+  {
    const [rs]=await pool.execute("SELECT i.id,o.archivo FROM ims_op_inventario i JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.sede='UIO' AND i.codigo_operativo=?",[corte[0]]);
    validar(rs.length===1&&/^[a-zA-Z0-9_-]{20,120}$/.test(rs[0].archivo),'Verificar vínculo único de '+corte[0]);
    const {id,archivo}=rs[0];
+   await comprobar(id,false);
    const d=await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+'?'+new URLSearchParams({ranges:"'PLANILLA DE CONTEO FISICO'!A:AD",includeGridData:'true',fields:'sheets(data(rowData(values(effectiveValue,formattedValue,userEnteredValue))))'}),{headers:{Authorization:'Bearer '+t.access_token}});
    const rows=d.sheets[0].data[0].rowData.map(r=>r.values||[]);
    fuentes.push({id,archivo,corte,g:validarHoja(rows,corte,archivo,interpretarPlanillaGoogle,resultadoWms)});
@@ -136,8 +145,12 @@ async function main(){
    return true;
   });
   const firma=await ejecutar(null);
-  if(process.argv[2]!==firma){console.log('Solo revisión. Firma del plan:',firma);return;}
-  await ejecutar(firma);console.log('Ambos cortes verificados al 100 % y entregados en IMS.');
+  if(!process.argv[3]){console.log('Solo revisión. Firma del plan:',firma);return;}
+  validar(process.argv[3]===firma,'El plan cambió. Sin aplicar.');
+  await ejecutar(firma);
+  console.log('Transacción confirmada. Verificando Análisis en otra transacción.');
+  await comprobar(fuentes[0].id,true);
+  console.log(corte[0],'ENTREGADO al 100 % verificado');
  }finally{await pool.end();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Detenido:',e.seguro||e.codigo||e.code||'Comprobación pendiente');process.exitCode=1;});
