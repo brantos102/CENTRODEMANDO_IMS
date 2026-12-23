@@ -1,3 +1,4 @@
+import {inflateRawSync} from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resumenCodigos,construirPlanilla,analisisExcel} from '../src/centro/planilla.mjs';
@@ -18,6 +19,10 @@ test('libro respeta cantidades, totales y conteo ciego',async()=>{
  const a=analisisExcel(hojas[0]);
  assert.deepEqual(a[12].slice(1,6),['001','A','12.5','12.5','CORRECTO']);
  assert.equal(a[9][2],'100.00 %');assert.equal(a.at(-1)[3],'12.5');
- assert.ok((await xlsxLibro(hojas)).length>1000);
+ const libro=await xlsxLibro(hojas);
+ const ruta='xl/drawings/drawing1.xml',inicio=libro.indexOf(ruta);
+ assert.ok(inicio>=30);
+ const dibujo=inflateRawSync(libro.subarray(inicio+ruta.length+libro.readUInt16LE(inicio-2))).toString();
+ assert.ok(dibujo.includes('<xdr:from><xdr:col>1</xdr:col><xdr:colOff>285750</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>180975</xdr:rowOff></xdr:from>'));
  assert.equal(construirPlanilla(n,filas,tabla,[],[],{ciego:true})[0].codigos,undefined);
 });
