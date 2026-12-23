@@ -646,10 +646,53 @@ async function panelLectura(p){
  async function redactar(i){
   try{
    const r=await api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente:i.cliente_id,inventario:i.id,resumenSKU:'1'}));
-   const d=nodo('div'),t=nodo('textarea'),estado=nodo('p');
-   t.rows=14;t.setAttribute('aria-label','Texto del correo');
-   t.value=['Asunto — Inventario '+i.codigo+' · '+i.cliente,'','Estimado equipo,','Compartimos el alcance de '+i.codigo+' en '+i.sede+'. Estado registrado en IMS: '+i.estado+'.','Códigos incluidos ('+r.incluidos.length+'): '+r.incluidos.join(', '),r.programados?'Programados del mes fuera de este inventario: '+(r.fuera.join(', ')||'Ninguno'):'No hay programación mensual para determinar exclusiones.','Avance del primer conteo: '+i.contadas+' de '+i.total+' líneas.','','Saludos cordiales.'].join('\n');
-   d.append(nodo('p','Revisa el alcance y los destinatarios antes de enviar desde tu correo corporativo.'),t,estado,boton('Copiar correo',async()=>{try{await navigator.clipboard.writeText(t.value);estado.textContent='Copiado.';}catch{t.select();estado.textContent='Copia el texto seleccionado.';}}));
+   const d=nodo('div',undefined,'carga-detalle'),estado=nodo('p'),vista=nodo('div'),intro=nodo('div');
+   vista.style.cssText='font:14px Arial,sans-serif;color:#102f50;background:white;padding:18px;overflow:auto';
+   intro.contentEditable='plaintext-only';intro.style.whiteSpace='pre-wrap';
+   intro.textContent='Estimado equipo,\n\nCompartimos los resultados de '+i.codigo+' · '+i.cliente+' · '+i.sede+'.';
+   const asunto=nodo('input');asunto.value='Inventario '+i.codigo+' · '+i.cliente;
+   asunto.setAttribute('aria-label','Asunto del correo');
+   const {kpis,detalleEfectividad:{unidades:u},avance}=r.analisis;
+   vista.append(intro,nodo('p',i.estado.replaceAll('_',' ')+' · Primer conteo '+avance.contadas+' de '+avance.lineas+' líneas'));
+   const colores={A:'#92d050',B:'#ffff00',C:'#ff6565',CORRECTO:'#d9f4e4',FALTANTE:'#fde0e3',SOBRANTE:'#ffe6bd',PENDIENTE:'#e7ecf5',DIFERENCIAS:'#ffe6bd'};
+   function cuadro(titulo,cab,filas){
+    const t=nodo('table');t.style.cssText='border-collapse:collapse;width:100%;font:13px Arial,sans-serif;color:#102f50';
+    vista.append(nodo('h3',titulo),t);
+    for(const [j,row]of [cab,...filas].entries()){
+     const tr=nodo('tr');t.append(tr);
+     for(const [k,v]of row.entries()){
+      const td=nodo(j?'td':'th',v);
+      const color=['ABC','Validación'].includes(cab[k])&&Object.hasOwn(colores,v)?colores[v]:j%2?'#ffffff':'#f0f6fb';
+      td.style.cssText='padding:6px;border:1px solid #b2c5da;text-align:center;background:'+(j?color:'#073763')+';color:'+(j?'#102f50':'white');
+      tr.append(td);
+     }
+    }
+    return t;
+   }
+   const efectividad=cuadro('Efectividad',['Unidades','Referencias','Posiciones'],[[kpis.efectividadUnidades,kpis.efectividadRef,kpis.efectividadPos].map(x=>x+' %')]);
+   for(const td of efectividad.querySelectorAll('td')){
+    const barra=nodo('div');barra.style.cssText='margin-top:5px;height:7px;background:#00a67d;width:'+Math.min(100,Math.max(0,parseFloat(td.textContent)))+'%';td.append(barra);
+   }
+   cuadro('Unidades',['Total','Validadas','Diferencias','Faltantes','Sobrantes'],[[u.total,u.validadas,u.conDiferencia,u.faltantes,u.sobrantes].map(formatearCantidad)]);
+   const columnas=['Código','ABC','Físico','Depot','Validación','Unidad'];
+   const linea=x=>[x.sku,x.abc,formatearCantidad(x.fisico),formatearCantidad(x.depot),x.resultado,x.unidad||'—'];
+   cuadro('Todos los códigos del inventario ('+r.codigos.length+')',columnas,r.codigos.map(linea));
+   const sinStock=r.codigos.filter(x=>x.depot==='0'&&x.fisico==='0');
+   if(sinStock.length)cuadro('Sin stock en el corte · para excluir del próximo conteo',columnas,sinStock.map(linea));
+   else vista.append(nodo('p','Sin exclusiones confirmadas por stock cero.'));
+   if(r.fuera.length)cuadro('Programados fuera del corte · verificar disponibilidad',['Código','Estado'],r.fuera.map(s=>[s,'Stock sin confirmar']));
+   vista.append(nodo('p','Saludos cordiales.'));
+   const copiar=boton('Copiar correo con tablas',async()=>{
+    const texto=vista.innerText;
+    try{
+     await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([vista.outerHTML],{type:'text/html'}),'text/plain':new Blob([texto],{type:'text/plain'})})]);
+     estado.textContent='Contenido copiado con formato. Pégalo en el cuerpo del correo.';
+    }catch{
+     const sel=getSelection(),rango=document.createRange();rango.selectNodeContents(vista);sel.removeAllRanges();sel.addRange(rango);
+     estado.textContent='Contenido seleccionado. Usa Copiar y pégalo en tu correo.';
+    }
+   });
+   d.append(nodo('p','Revisa el asunto y edita el saludo antes de copiar. No se envía automáticamente.'),asunto,copiar,estado,vista);
    detalle('Preparar correo',d);
   }catch(e){info.textContent=e.message;}
  }
@@ -768,6 +811,14 @@ async function panelLectura(p){
    elegir.value=r.clientes.length===1?r.clientes[0].id:r.clientes.some(c=>c.id===previo)?previo:'';
    elegir.disabled=!r.clientes.length;
    const cliente=elegir.value;
+   barra.querySelector('.libro-alcance')?.remove();
+   if(puedeExcel&&p.perfil.rol==='COORDINADOR'&&r.clientes.length){
+    const links=nodo('div',undefined,'barra libro-alcance');
+    const url='/api/centro/consulta-clientes?excel=1&vista=libro';
+    if(cliente)links.append(enlace('Excel del cliente',url+'&cliente='+encodeURIComponent(cliente),'boton'));
+    links.append(enlace('Excel de todos mis clientes',url,'boton'));
+    barra.append(links);
+   }
    consolidado.disabled=!cliente;consolidado.hidden=p.perfil.modulos?.analitica===false;
    info.textContent=!r.clientes.length?'Sin asignaciones activas. Administración debe revisar Usuarios → Clientes autorizados y sedes.':
     r.clientes.length+' clientes asignados · '+new Date().toLocaleTimeString('es-EC')+(!cliente?' · Elige un cliente para ver su consolidado.':'');

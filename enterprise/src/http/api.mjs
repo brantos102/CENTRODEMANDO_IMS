@@ -187,7 +187,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
          const q=opciones(url,['cliente','inventario','cursor','buscar','entregados','resumenSKU','agenda','excel','vista','columnas','columna','ordenar','direccion','corte','novedades','sede','estado_inventario','posicion']);
          const r=await consultarCentro(pool,principal,ruta,q);
          if(q.excel!=='1')return json(res,200,r);
-         if(!r.lineas&&!r.filas)throw new ErrorAuth('SIN_PERMISO','Sin acceso al archivo.',403);
+         if(!r.lineas&&!r.filas&&!r.hojas)throw new ErrorAuth('SIN_PERMISO','Sin acceso al archivo.',403);
          const contenido=await libroLectura(r.hojas??[hojaLectura(r)]);
          res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="'+nombreExcelLectura(r)+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
          return res.end(contenido);

@@ -39,6 +39,12 @@ export function instalarReportesClientes({contexto,esperarTrabajo,encolar}){
   if(!$('reporte-cliente').options.length){opciones($('reporte-cliente'),ctx.clientes);if(ctx.clientes.some(c=>c.id===qs.get('cliente')))$('reporte-cliente').value=qs.get('cliente');}
   if(!$('reporte-anio').dataset.iniciado){for(let a=Number(ctx.hoy.slice(0,4));a>=2020;a--)$('reporte-anio').append(new Option(String(a),String(a)));if([...$('reporte-anio').options].some(o=>o.value===qs.get('anio')))$('reporte-anio').value=qs.get('anio');if(qs.get('estado')==='EN_CURSO')$('reporte-estado').value='EN_CURSO';$('reporte-anio').dataset.iniciado='1';}
   const cliente=$('reporte-cliente').value;if(!cliente)return;
+  if(['ADMIN','LIDER'].includes(ctx.perfil.rol)){
+   let libros=$('libros-alcance');
+   if(!libros){libros=nodo('div',undefined,'barra');libros.id='libros-alcance';$('cliente-reporte-form').before(libros);}
+   const url='/api/centro/consulta-clientes?excel=1&vista=libro';
+   libros.replaceChildren(nodo('strong','Activos y entregados · todas las fechas'),enlace('Excel de '+$('reporte-cliente').selectedOptions[0].textContent,url+'&cliente='+encodeURIComponent(cliente),'boton'),enlace('Excel de todos mis clientes',url,'boton'));
+  }
   const q=new URLSearchParams({anio:$('reporte-anio').value,estado:$('reporte-estado').value,pagina:String(pagina)});for(const k of ['codigo','posicion','mercancia','resultado'])if($('reporte-'+k).value)q.set(k,$('reporte-'+k).value.trim());
   $('reporte-cliente-estado').textContent='Consultando el consolidado de IMS…';$('reporte-cliente-enlaces').replaceChildren();$('reporte-cliente-tabla').replaceChildren();$('reporte-paginacion').replaceChildren();
   try{const r=await api('/api/centro/clientes/'+cliente+'/reporte?'+q);if(n!==seq)return;ultimo=r;

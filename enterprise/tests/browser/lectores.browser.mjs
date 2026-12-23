@@ -14,6 +14,7 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
    if(!path.startsWith('/api/'))return r.fulfill({path:'public/'+(path==='/centro'?'centro.html':path.slice(8))}).catch(()=>r.abort());
    if(fallo&&path.endsWith('/consulta-clientes'))return r.fulfill({status:500,json:{error:'Error'}});
    if(u.searchParams.get('vista')==='consolidado')return r.fulfill({json:{total:1,columnas:['ID','PRODUCTO'],filas:[{ID:'261222_HYCITE',PRODUCTO:'ABC123'}]}});
+   if(u.searchParams.has('resumenSKU'))return r.fulfill({json:{codigos:[{sku:'XYZ',abc:'A',fisico:'0',depot:'0',resultado:'CORRECTO'}],fuera:['SINCONFIRMAR'],analisis:{kpis:{efectividadUnidades:'100.0',efectividadPos:'100.0',efectividadRef:'100.0'},detalleEfectividad:{unidades:{total:'0',validadas:'0',conDiferencia:'0',faltantes:'0',sobrantes:'0'}},avance:{lineas:1,contadas:1}}}});
    if(u.searchParams.has('inventario'))return r.fulfill({json:{avance:{estado:'EN_PROCESO',total:10,contadas:capturas++,recontadas:0,finales:0},lineas:[{sku:'SKU001',abc:'A',resultado:'FALTANTE',depot:'24.000000000',conteo_1:'0.000000000',conteo_2:'2.500000000'}],
     detalle:[{sku:'SKU002',posicion:'P',resultado:'FALTANTE',depot:'20',conteo_1:'10'},{sku:'SP0081',posicion:'BM-F-59-4',depot:'216.000000000',conteo_1:'36.000000000',ajuste:'180.000000000',fisico:'216.000000000',resultado:'CORRECTO'}],series:[{serie:'IMSTEST'}],posiciones:[{posicion:'BM-F-53-5',lineas:1,c1:1,c2:0,c3:0,correctas:0,faltantes:1,sobrantes:0,pendientes:0,avance:100}],
     geometria:[{posicion:'BM-F-53-5',sede:'UIO',calle:'F',columna:'53',nivel:'5',origen:{datos:{LARGO:100,ANCHO:100,ALTO:120}}}]}});
@@ -41,6 +42,13 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
   await p.getByText('Consolidado de entregados',{exact:true}).click();
   await p.locator('.consolidado-hoja tbody').getByText('ABC123').waitFor();
   await p.keyboard.press('Escape');
+  if(rol==='COORDINADOR'){
+   await p.getByText('Excel de todos mis clientes').waitFor();
+   await p.getByText('Preparar correo',{exact:true}).click();
+   await p.locator('#dialog-detalle').getByText('SINCONFIRMAR').waitFor();
+   assert.equal(await p.locator('#dialog-detalle td').getByText('XYZ',{exact:true}).count(),2);
+   await p.keyboard.press('Escape');
+  }
   await p.getByText('Abrir IMS',{exact:true}).click();
   await p.locator('#dialog-detalle').getByText(/C1 4 \/ 10/).waitFor();
   await p.clock.fastForward(15100);

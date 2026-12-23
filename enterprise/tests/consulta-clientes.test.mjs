@@ -21,6 +21,7 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  db.exec(`CREATE TABLE ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues,creado_en INTEGER PRIMARY KEY);
  CREATE TABLE ims_op_operacion(linea_id,inventario_id,actor_id,operacion_id,creado_en);
  CREATE TABLE ims_auth_usuario(actor_id,nombre);
+ CREATE TABLE ims_cm_linea_historica(linea_id,fecha_inicio,fecha_fin,depot,ajuste,datos);
  CREATE TABLE ims_cm_codigo(sku,meses,sede,cliente,abc);
  CREATE TABLE ims_op_cliente(id,nombre);
  INSERT INTO ims_op_cliente VALUES('${a}','A'),('${b}','B');
@@ -64,6 +65,20 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  assert.ok(JSON.stringify(libroPrueba.hojas).includes('propia'));
  assert.ok(!JSON.stringify(libroPrueba.hojas).includes('otra'));
  assert.ok((await xlsxLibro(libroPrueba.hojas)).length>1000);
+ db.exec(`CREATE TABLE ims_op_permiso(inventario_id,cliente_id,actor_id);
+ INSERT INTO ims_op_permiso VALUES('${i}','${a}','${actorId}');`);
+ for(const rol of ['COORDINADOR','LIDER','ADMIN']){
+  const descargar=q=>consultarClientes(c,{actorId},{rol,permisos:{exportar:true},modulos:{},sedes:['GYE']},{vista:'libro',excel:'1',...q});
+  for(const q of [{},{cliente:a}]){
+   const {hojas}=await descargar(q);
+   assert.equal(hojas.length,4);
+   assert.equal(hojas[0].codigos[0].sku,'001');
+   assert.equal(hojas[1].filas.length,2);
+   assert.equal(hojas[2].filas[1][1],'propia');
+   assert.equal(hojas[2].filas.length,2);
+  }
+  await assert.rejects(descargar({cliente:b}));
+ }
  const mapa=await ver({cliente:a,inventario:i,vista:'mapa'});
  assert.deepEqual(mapa.geometria.map(f=>f.posicion),['BM-F-01-1']);
  assert.ok(!JSON.stringify(mapa).includes('privado'));
