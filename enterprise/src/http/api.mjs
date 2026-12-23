@@ -184,7 +184,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(perfil.perfil.cambiar_clave&&!['perfil','clave','resolver-cuenta'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
         if(req.method==='GET'&&ruta==='consulta-clientes'){
-         const q=opciones(url,['cliente','inventario','cursor','buscar','entregados','resumenSKU','agenda','excel']);
+         const q=opciones(url,['cliente','inventario','cursor','buscar','entregados','resumenSKU','agenda','excel','vista']);
          const r=await consultarCentro(pool,principal,ruta,q);
          if(q.excel!=='1')return json(res,200,r);
          if(!r.lineas&&!r.filas)throw new ErrorAuth('SIN_PERMISO','Sin acceso al archivo.',403);

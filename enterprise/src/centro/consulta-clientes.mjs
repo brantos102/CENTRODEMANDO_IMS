@@ -1,3 +1,5 @@
+import {resultadoWms} from '../dominio/analisis-wms.mjs';
+import {posicionesWms} from '../dominio/posiciones-wms.mjs';
 import {destinoReporte} from './destinos-reportes.mjs';
 import {completarABC} from '../mysql/abc.mjs';
 import {exigir,uuid,hash} from './dominio.mjs';
@@ -71,6 +73,40 @@ export async function consultarClientes(c,p,pf,q){
  JOIN ims_op_linea l ON l.inventario_id=i.id AND l.cliente_id=ic.cliente_id`;
  const alcance=`i.sede IN (${pf.sedes.map(()=>'?').join(',')}) AND ic.cliente_id IN (${clientes.map(()=>'?').join(',')}) AND COALESCE(n.borrador,0)=0`;
  if(detalle){
+  if(q.vista){
+   exigir(!excel&&['mapa','analisis','series'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
+   const [filas]=await c.execute(`SELECT i.sede,i.estado,l.sku,d.posicion,x.categoria,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
+    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
+    WHERE ${alcance} AND i.id=?`,[...valores,q.inventario]);
+   exigir(filas.length,'SIN_PERMISO','Inventario no disponible.');
+   const avance={total:filas.length};
+   for(const [k,campo] of [['contadas','conteo_1'],['recontadas','conteo_2'],['finales','conteo_final']])
+    avance[k]=filas.filter(f=>f[campo]!=null).length;
+   avance.estado=filas[0].estado;
+   if(q.vista==='series'){
+    if(q.cursor)uuid(q.cursor);
+    const [series]=await c.execute(`SELECT s.id,s.serie,s.posicion,s.creado_en,l.sku FROM ims_nat_serie s
+     LEFT JOIN ims_op_linea l ON l.id=s.linea_id AND l.inventario_id=s.inventario_id AND l.cliente_id=s.cliente_id
+     WHERE s.inventario_id=? AND s.cliente_id=? AND s.id>? ORDER BY s.id LIMIT 101`,[q.inventario,q.cliente,q.cursor||'']);
+    return {avance,series:series.slice(0,100),siguiente:series.length>100?series[99].id:null};
+   }
+   const posiciones=posicionesWms(filas);
+   if(q.vista==='analisis')return {avance,posiciones};
+   const sede=filas[0].sede,permitidas=new Set(posiciones.map(p=>p.posicion).filter(Boolean));
+   const [catalogo]=await c.execute(`SELECT f.datos FROM ims_cm_catalogo_actual a JOIN ims_cm_catalogo_fila f
+    ON f.catalogo_id=a.catalogo_id WHERE a.sede=? AND a.tipo='WTW' ORDER BY f.numero`,[sede]);
+   const geometria=[];
+   for(const fila of catalogo){
+    const {posicion,almacen,bodega,calle,columna,nivel,profundidad,zona,descripcion,origen}=JSON.parse(fila.datos);
+    if(!permitidas.has(posicion))continue;
+    const {LARGO,ANCHO,ALTO,CALLE,COLUMNA,NIVEL,PROFUNDIDAD,TIPO_POS}=origen?.datos||{};
+    geometria.push({sede,posicion,almacen,bodega,calle,columna,nivel,profundidad,zona,descripcion,
+     origen:{datos:{LARGO,ANCHO,ALTO,CALLE,COLUMNA,NIVEL,PROFUNDIDAD,TIPO_POS}}});
+   }
+   const [[layout]]=await c.execute('SELECT l.datos FROM ims_cm_layout_actual a JOIN ims_cm_layout l ON l.id=a.layout_id WHERE a.sede=? AND a.almacen=?',
+    [sede,sede==='UIO'?'CD_QUITO1':'CD_GUAYAQUIL1']);
+   return {avance,posiciones,geometria,perfil:layout?JSON.parse(layout.datos):null};
+  }
   if(q.resumenSKU==='1'){
    exigir(pf.rol==='COORDINADOR','SIN_PERMISO','Solo coordinación.');
    const [incluidos]=await c.execute(`SELECT DISTINCT l.sku,i.sede,cl.nombre,n.fecha_inicio ${base} WHERE ${alcance} AND i.id=? ORDER BY l.sku`,[...valores,q.inventario]);
@@ -87,7 +123,7 @@ export async function consultarClientes(c,p,pf,q){
   exigir(buscar.length<=120);
   const [rows]=await c.execute(`SELECT i.sede,cl.nombre cliente,i.estado,
    CASE WHEN EXISTS(SELECT 1 FROM ims_op_inventario_cliente otro WHERE otro.inventario_id=i.id AND otro.cliente_id<>ic.cliente_id)
-   THEN NULL ELSE i.codigo_operativo END codigo,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
+   THEN NULL ELSE i.codigo_operativo END codigo,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
    WHERE ${alcance} AND i.id=? AND l.id>? ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
    ORDER BY l.id LIMIT ${excel?100001:101}`,[...valores,q.inventario,q.cursor||'',...(buscar?[buscar,buscar,buscar]:[])]);
@@ -98,6 +134,7 @@ export async function consultarClientes(c,p,pf,q){
    await completarABC(c,rows[0].sede,rows);
    return {lineas:rows};
   }
+  for(const fila of rows)Object.assign(fila,resultadoWms(fila));
   if(rows.length){
    await completarABC(c,rows[0].sede,rows);
    const porId=new Map(rows.slice(0,100).map(l=>[l.id,l]));

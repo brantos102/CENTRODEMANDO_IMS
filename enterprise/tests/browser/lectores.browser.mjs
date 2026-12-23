@@ -13,7 +13,9 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
    const u=new URL(r.request().url()),path=u.pathname;
    if(!path.startsWith('/api/'))return r.fulfill({path:'public/'+(path==='/centro'?'centro.html':path.slice(8))}).catch(()=>r.abort());
    if(fallo&&path.endsWith('/consulta-clientes'))return r.fulfill({status:500,json:{error:'Error'}});
-   if(u.searchParams.has('inventario'))return r.fulfill({json:{avance:{estado:'EN_PROCESO',total:10,contadas:capturas++,recontadas:0,finales:0},lineas:[{sku:'SKU001',conteo_1:0}]}});
+   if(u.searchParams.has('inventario'))return r.fulfill({json:{avance:{estado:'EN_PROCESO',total:10,contadas:capturas++,recontadas:0,finales:0},lineas:[{sku:'SKU001',abc:'A',resultado:'FALTANTE',depot:'24.000000000',conteo_1:'0.000000000',conteo_2:'2.500000000'}],
+    series:[{serie:'IMSTEST'}],posiciones:[{posicion:'BM-F-53-5',lineas:1,c1:1,c2:0,c3:0,correctas:0,faltantes:1,sobrantes:0,pendientes:0,avance:100}],
+    geometria:[{posicion:'BM-F-53-5',sede:'UIO',calle:'F',columna:'53',nivel:'5',origen:{datos:{LARGO:100,ANCHO:100,ALTO:120}}}]}});
    const api={sesion:{centroDisponible:true,usuario:{actorId:'demo',nombre:'Demo'}},perfil:{perfil:{rol,sedes:['UIO'],permisos:{},modulos:{}}},
     'consulta-clientes':u.searchParams.has('agenda')?{eventos:[{cliente:'HYCITE',sede:'UIO',titulo:'Cíclico diciembre',fecha_inicio:'2026-12-22'}]}:
      asignado?{clientes:[{id:'a',nombre:'HYCITE'}],inventarios:[{cliente_id:'a',id:'i',codigo:'261222_HYCITE',sede:'UIO',cliente:'HYCITE',total:10,contadas:4,estado:'EN_PROCESO'}]}:{clientes:[],inventarios:[]}};
@@ -39,6 +41,16 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
   await p.locator('#dialog-detalle').getByText(/C1 4 \/ 10/).waitFor();
   await p.clock.fastForward(15100);
   await p.locator('#dialog-detalle').getByText(/C1 5 \/ 10/).waitFor({timeout:20000});
+  const dlg=p.locator('#dialog-detalle');
+  for(const valor of ['24','0','2,5','FALTANTE','A'])await dlg.locator('tbody').getByText(valor,{exact:true}).first().waitFor();
+  await dlg.getByRole('button',{name:'Análisis',exact:true}).click();
+  await dlg.getByText('FALTANTE · 1').waitFor();
+  await dlg.getByText('Series registradas').click();
+  await dlg.locator('tbody').getByText('IMSTEST').waitFor();
+  await dlg.getByText('Mapa 3D',{exact:true}).click();
+  await dlg.getByText(/Solo posiciones autorizadas/).waitFor();
+  await dlg.getByText('Tabla',{exact:true}).click();
+  await dlg.locator('tbody').getByText('SKU001',{exact:true}).first().waitFor();
   await p.keyboard.press('Escape');
   asignado=false;await p.locator('#vista-lectura').getByText('Actualizar',{exact:true}).click();
   await p.getByText(/Sin asignaciones activas/).waitFor();

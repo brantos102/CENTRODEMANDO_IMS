@@ -780,7 +780,7 @@ async function panelLectura(p){
    try{
     const r=await api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente,entregados:'1',cursor:paginas.at(-1)}));
     if(!r.filas.length)salida.textContent='Sin entregas en este corte.';
-    else tabla(salida,['Sede','Ref. IMS','Fin','SKU','ABC','Teórico','Físico','Desfase','Resultado'],r.filas.map(f=>[f.sede,f.referencia,f.fecha,f.sku,f.abc,f.teorico,f.fisico,f.diferencia,f.resultado]));
+    else tabla(salida,['Sede','Ref. IMS','Fin','SKU','ABC','Teórico','Físico','Desfase','Resultado'],r.filas.map(f=>[f.sede,f.referencia,f.fecha,f.sku,insigniaIMS(f.abc),formatearCantidad(f.teorico),formatearCantidad(f.fisico),formatearCantidad(f.diferencia),insigniaIMS(f.resultado)]));
     if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();void consultar();}));
     if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);void consultar();}));
    }catch(e){salida.textContent=e.message;}
@@ -801,15 +801,55 @@ function avanceLectura(i){
   nodo('small',(i.total-i.contadas)+' pendientes · C2 '+i.recontadas+' · Final '+i.finales));
  return box;
 }
+function insigniaIMS(valor){
+ const texto=String(valor||'—').trim().toUpperCase();
+ const marca=nodo('span',texto,'marca-ims');
+ marca.dataset.valor=texto;
+ return marca;
+}
 async function lineasLectura(i){
  const d=nodo('div',undefined,'carga-detalle'),busca=nodo('input'),form=nodo('form',undefined,'barra'),salida=nodo('div',undefined,'scroll'),pie=nodo('div',undefined,'barra');
  busca.type='search';busca.placeholder='SKU, posición o serie';busca.setAttribute('aria-label',busca.placeholder);
  const avance=nodo('div'),estado=nodo('small'),dialog=$('dialog-detalle');
+ const tabs=nodo('div',undefined,'barra tabs-lectura');
+ let vista='',visor=null;
+ function cerrarMapa(){visor?.destruir();visor=null;}
+ function cambiar(key,posicion=''){
+  cerrarMapa();vista=key;texto=busca.value=posicion;paginas.length=1;
+  form.hidden=!!vista;
+  for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.vista===vista));
+  return cargar();
+ }
+ for(const [key,label] of [['','Tabla'],['mapa','Mapa 3D'],['analisis','Análisis'],['series','Series registradas']]){
+  const b=boton(label,()=>cambiar(key));b.dataset.vista=key;b.setAttribute('aria-pressed',String(!key));tabs.append(b);
+ }
+ function analizar(ps){
+  const resumen=nodo('div',undefined,'barra');
+  for(const [campo,label] of [['correctas','CORRECTO'],['faltantes','FALTANTE'],['sobrantes','SOBRANTE'],['pendientes','PENDIENTE']]){
+   const marca=insigniaIMS(label);marca.append(' · '+ps.reduce((n,p)=>n+p[campo],0));resumen.append(marca);
+  }
+  tabla(salida,['Posición','Avance','Líneas','C1','C2','Final','Correcto','Faltante','Sobrante','Pendiente'],ps.map(p=>[
+   p.posicion?boton(p.posicion,()=>cambiar('',p.posicion)):'Sin posición',p.avance+' %',p.lineas,p.c1,p.c2,p.c3,p.correctas,p.faltantes,p.sobrantes,p.pendientes]));
+  salida.prepend(resumen);
+ }
+ async function mapa(r,actual){
+  if(!visor){
+   if(!r.geometria.length){salida.textContent='Sin posiciones en el maestro 3D para este inventario. Consulta Análisis.';return;}
+   const {crearVisorAlmacen}=await import('./visor-almacen-3d.mjs');
+   if(actual!==turno)return;
+   const host=nodo('div'),raiz=host.attachShadow({mode:'open'}),css=nodo('link'),caja=nodo('div');
+   css.rel='stylesheet';css.href='/assets/ims.css';raiz.append(css,caja);salida.replaceChildren(host);
+   visor=crearVisorAlmacen(caja,{alcance:'INVENTARIO',etiquetaPosicion:'Ver líneas',alContarPosicion:p=>cambiar('',p.posicion)});
+   visor.establecerPerfil(r.perfil);visor.establecerProgreso(r.posiciones);visor.establecerDatos(r.geometria);
+  }else visor.establecerProgreso(r.posiciones);
+  pie.append(nodo('span','Solo posiciones autorizadas · Doble clic para consultar líneas'));
+ }
  let texto='',turno=0,ocupado=false;const paginas=[''];
  async function cargar(auto=false){
   ocupado=true;
   const actual=++turno;
   const q=new URLSearchParams({cliente:i.cliente_id,inventario:i.id,cursor:paginas.at(-1),buscar:texto});
+  if(vista)q.set('vista',visor?'analisis':vista);
   if(!auto){salida.textContent='Consultando…';pie.replaceChildren();}
   try{
    const r=await api('/api/centro/consulta-clientes?'+q);if(actual!==turno)return;
@@ -818,20 +858,27 @@ async function lineasLectura(i){
    estado.textContent=r.avance.estado.replaceAll('_',' ')+' · Actualizado '+new Date().toLocaleTimeString('es-EC')+' · Cada 15 s';
    const scroll=[salida.scrollLeft,salida.scrollTop];
    pie.replaceChildren();
-   tabla(salida,['SKU','ABC','Descripción','Posición','Serie','Lote','Teórico','C1','C2','Final','Última operación IMS','Usuario'],r.lineas.map(x=>[x.sku,x.abc,x.descripcion,x.posicion,x.serie,x.lote,x.depot,x.conteo_1,x.conteo_2,x.conteo_final,x.ultimaOperacion?.fecha||'Sin registro local',x.ultimaOperacion?.usuario||'—']));
+   if(vista==='mapa'){await mapa(r,actual);return;}
+   if(vista==='analisis')analizar(r.posiciones);
+   else if(vista==='series')tabla(salida,['Serie','SKU','Posición','Registro IMS'],r.series.map(x=>[x.serie,x.sku||'—',x.posicion,x.creado_en?.slice(0,19)]));
+   else tabla(salida,['SKU','ABC','Descripción','Posición','Resultado','Teórico','C1','C2','Final','Ajuste','Físico','Desfase','Serie','Lote','Última operación IMS','Usuario'],
+    r.lineas.map(x=>[x.sku,insigniaIMS(x.abc),x.descripcion,x.posicion,insigniaIMS(x.resultado),
+     ...[x.depot,x.conteo_1,x.conteo_2,x.conteo_final,x.ajuste,x.fisico,x.desfase].map(formatearCantidad),
+     x.serie,x.lote,x.ultimaOperacion?.fecha?.slice(0,19)||'Sin registro local',x.ultimaOperacion?.usuario||'—']));
+   if(vista==='analisis')return;
    if(auto)salida.scrollTo(...scroll);
    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();return cargar();}));
-   pie.append(nodo('span',r.lineas.length?'Página '+paginas.length:'Sin coincidencias'));
+   pie.append(nodo('span',(r.series||r.lineas).length?'Página '+paginas.length:'Sin coincidencias'));
    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);return cargar();}));
-  }catch(e){if(actual===turno){avance.replaceChildren();pie.replaceChildren();estado.textContent='Consulta interrumpida';salida.textContent=e.message;}}
+  }catch(e){if(actual===turno){cerrarMapa();avance.replaceChildren();pie.replaceChildren();estado.textContent='Consulta interrumpida';salida.textContent=e.message;}}
   finally{if(actual===turno)ocupado=false;}
  }
  form.append(busca,nodo('button','Buscar'));form.onsubmit=e=>{e.preventDefault();paginas.length=1;texto=busca.value;void cargar();};
- d.append(avance,estado,form,salida,pie);detalle('ITSANET IMS · '+i.codigo+' · '+i.cliente+' · Solo lectura',d);
+ d.append(avance,estado,tabs,form,salida,pie);detalle('ITSANET IMS · '+i.codigo+' · '+i.cliente+' · Solo lectura',d);
  const reloj=setInterval(()=>{
   if(!dialog.open||!d.isConnected){clearInterval(reloj);return;}
   if(!document.hidden&&!ocupado&&!salida.contains(document.activeElement))void cargar(true);
  },15000);
- dialog.addEventListener('close',()=>{clearInterval(reloj);turno++;},{once:true});
+ dialog.addEventListener('close',()=>{clearInterval(reloj);cerrarMapa();turno++;},{once:true});
  await cargar();
 }

@@ -175,3 +175,14 @@ a.lector-excel{display:inline-block;background:#086346;color:white!important;pad
  #vista-lectura .resumen-lector{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
  .gantt-lector .matriz-fila{grid-template-columns:130px 1fr}
 }
+.tabs-lectura{margin:14px 0;display:flex;flex-wrap:wrap;gap:6px}
+.tabs-lectura button[aria-pressed=true]{background:#1956cb;color:white;border-color:#1956cb}
+#dialog-detalle form[hidden]{display:none}
+.marca-ims{display:inline-block;padding:4px 9px;border-radius:20px;white-space:nowrap;font-size:.8rem;font-weight:750;color:#334155;background:#e2e8f0}
+.marca-ims[data-valor=CORRECTO]{color:#005440;background:#bcf5df}
+.marca-ims[data-valor=FALTANTE]{color:#91132f;background:#ffe1e8}
+.marca-ims[data-valor=SOBRANTE]{color:#823600;background:#ffdfad}
+.marca-ims[data-valor=PENDIENTE]{color:#634400;background:#fef3b1}
+.marca-ims[data-valor=A]{color:#542099;background:#e9ddff}
+.marca-ims[data-valor=B]{color:#113e97;background:#d2e6ff}
+.marca-ims[data-valor=C]{color:#075665;background:#bff2f5}
