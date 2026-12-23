@@ -7,7 +7,7 @@ const sha=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const validar=(ok,m)=>{if(!ok)throw Object.assign(Error(m),{seguro:m});};
 const columnas=['conteo_1','conteo_2','conteo_final'];
 const clave=l=>JSON.stringify(['sku','posicion','serie','lote','unidad','depot','despacho','partida','categoria','estado_mercancia'].map(k=>String(l[k]??'').trim()));
-export function comparar(local,hoja){
+export function comparar(local,hoja,codigo=''){
  validar(local.length===hoja.length,'Número de filas distinto');
  const indice=new Map(hoja.map(l=>[clave(l),l]));
  validar(indice.size===hoja.length,'Identidad repetida en Sheets');
@@ -17,7 +17,16 @@ export function comparar(local,hoja){
   validar(g&&['HYCITE','HYCITE2'].includes(l.cliente)&&g.cliente==='HYCITE','Revisar identidad de línea '+l.numero);
   indice.delete(clave(l));
   const entradas=[];
+  // Únicamente el C1 discrepante del corte verificado. No descartar etapas ni series.
+  const corregir=codigo==='261215_HYCITE'&&Number(l.numero)===95&&l.conteo_1!=null&&g.conteo_1!=null&&l.conteo_1!==g.conteo_1;
+  if(corregir)validar(!l.serie&&!g.serie&&!Number(l.ajuste)&&!l.motivo&&!l.justificacion&&
+   columnas.slice(1).every(k=>l[k]==null||l[k]===g[k])&&(g.conteo_final==null||g.conteo_2!=null),
+   'Línea 95 con serie, ajuste o reconteo incompatible');
   for(const [j,k] of columnas.entries()){
+   if(corregir){
+    if(g[k]!=null)entradas.push({etapa:j+1,cantidad:g[k]});
+    continue;
+   }
    if(l[k]===g[k])continue;
    validar(l[k]==null&&g[k]!=null,'Captura distinta en línea '+l.numero+' C'+(j+1));
    entradas.push({etapa:j+1,cantidad:g[k]});
@@ -28,10 +37,10 @@ export function comparar(local,hoja){
   for(const k of ['observacion','nueva_posicion']){
    const origen=String(g[k]??'').trim(),destino=String(l[k]??'').trim();
    if(!origen||destino===origen)continue;
-   validar(!destino,'Texto distinto en línea '+l.numero+' '+k);
+   validar(!destino||(codigo==='261222_HYCITE'&&Number(l.numero)===162&&k==='observacion'),'Texto distinto en línea '+l.numero+' '+k);
    notas[k]=origen;
   }
-  if(entradas.length||ajuste||Object.keys(notas).length)cambios.push({l,g,entradas,ajuste,notas});
+  if(entradas.length||ajuste||Object.keys(notas).length)cambios.push({l,g,entradas,ajuste,notas,corregir});
  }
  return cambios;
 }
@@ -57,7 +66,8 @@ async function main(){
  const {datosReporteAutorizado}=await modulo('centro/reportes');
  const {interpretarPlanillaGoogle}=await modulo('centro/google-hojas');
  const {resultadoWms,analisisWms}=await modulo('dominio/analisis-wms');
- const revision='45bade365447d67f0d5fef1a5a8c6db9cc9bb929';
+ const revision=process.env.IMS_REVISION_VERIFICADA;
+ validar(/^[a-f0-9]{40}$/.test(revision),'Falta la revisión instalada');
  const ruta=process.env.HOME+'/bryan/centro_mando_ims_datos';
  const salud=await (await fetch('http://127.0.0.1:3003/salud')).json();
  validar(salud.revision===revision&&process.cwd()===ruta+'/releases/'+revision+'/enterprise','Comprueba la versión activa');
@@ -108,14 +118,19 @@ async function main(){
     validar(!ciego&&String(n.fecha_inicio).slice(0,10)===g.fechaInicio,'Revisar fechas o visibilidad '+corte[0]);
     const [permisos]=await c.execute("SELECT rol FROM ims_nat_perfil WHERE inventario_id=? AND actor_id=? FOR SHARE",[id,p.actorId]);
     validar(permisos.length===1&&permisos[0].rol==='SUPERVISOR','Requiere supervisor autorizado en '+corte[0]);
-    const cambios=comparar(filas,g.lineas);
+    const cambios=comparar(filas,g.lineas,corte[0]);
+    for(const x of cambios.filter(x=>x.corregir)){
+     const [series]=await c.execute('SELECT id FROM ims_nat_serie WHERE inventario_id=? AND linea_id=? LIMIT 1 FOR SHARE',[id,x.l.id]);
+     validar(!series.length,'Hay una serie física en la línea 95');
+    }
     const [resets]=await c.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='reiniciar'",[id]);
     validar(!resets.some(r=>cambios.some(x=>x.l.id===JSON.parse(r.resultado).lineaId)),'Hay reinicios manuales que requieren revisión');
     planes.push({...f,n,cambios});
    }
    const firma=sha(planes);
    if(!confirmacion){
-    for(const {n,cambios} of planes)console.log(n.codigo_operativo,n.estado,'Fecha de entrega IMS conservada',n.fecha_entrega,JSON.stringify(cambios.map(({l,g,entradas,ajuste,notas})=>({notas:Object.keys(notas),sku:l.sku,posicion:l.posicion,entradas,ajuste:ajuste?g.ajuste:null}))));
+    for(const {n,cambios} of planes)console.log(n.codigo_operativo,n.estado,'Fecha de entrega IMS conservada',n.fecha_entrega,JSON.stringify(cambios.map(({l,g,entradas,ajuste,notas})=>({linea:l.numero,filaSheets:g.fila,antes:[l.conteo_1,l.conteo_2,l.conteo_final],sheets:[g.conteo_1,g.conteo_2,g.conteo_final],
+     textos:Object.keys(notas).map(campo=>({campo,ims:l[campo],sheets:notas[campo]})),sku:l.sku,posicion:l.posicion,entradas,ajuste:ajuste?g.ajuste:null}))));
     return firma;
    }
    validar(firma===confirmacion,'Datos modificados durante la revisión');
@@ -127,8 +142,15 @@ async function main(){
      await ejecutarOperacion({pool,principal:p,conexion:c,tipo:'estado',solicitud,legadoCentro:true,claveCentro:env.IMS_CENTRO_CLAVE});
     };
     if(cambios.length&&n.estado!=='EN_PROCESO')await estado('EN_PROCESO');
-    for(const {l,g:remota,entradas,ajuste,notas} of cambios){
+    for(const {l,g:remota,entradas,ajuste,notas,corregir} of cambios){
      let version=String(l.version);
+     if(corregir){
+      const [[v]]=await c.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[id]);
+      const r=await ejecutarOperacion({pool,principal:p,conexion:c,tipo:'reiniciar',legadoCentro:true,solicitud:{
+       operacionId:randomUUID(),inventarioId:id,versionEsperada:String(v.version),lineaId:l.id,versionLinea:version,
+       desdeEtapa:1,motivo:'C1 conciliado con planilla verificada '+corte[0]+' fila '+remota.fila}});
+      version=String(r.versionLinea);
+     }
      for(const e of entradas){
       const r=await guardarConteo({pool,conexion:c,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:id,lineaId:l.id,versionEsperada:version,...e,observacion:l.observacion||'',nuevaPosicion:l.nueva_posicion||''}});
       version=String(r.version);
@@ -146,7 +168,7 @@ async function main(){
       validar(v.affectedRows===1,'Versión distinta');
       await c.execute('UPDATE ims_nat_inventario SET version=version+1 WHERE inventario_id=?',[id]);
      }
-     const despues={lineaId:l.id,archivo,fila:remota.fila,huella:corte[3],ajuste:remota.ajuste,entradas,motivo:remota.motivo,justificacion:remota.justificacion};
+     const despues={lineaId:l.id,archivo,fila:remota.fila,huella:corte[3],notas,corregir,ajuste:remota.ajuste,entradas,motivo:remota.motivo,justificacion:remota.justificacion};
      await c.execute("INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,'conciliacion_sheets',?,?,?,?,?)",[p.actorId,randomUUID(),id,sha(despues),JSON.stringify(despues),JSON.stringify(l),JSON.stringify(despues)]);
     }
     const {filas}=await datosReporteAutorizado(c,p,id);

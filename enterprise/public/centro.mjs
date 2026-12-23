@@ -850,6 +850,7 @@ async function lineasLectura(i){
   const b=boton(label,()=>cambiar(key));b.dataset.vista=key;b.setAttribute('aria-pressed',String(key===vista));tabs.append(b);
  }
  tabs.append(boton('Cambiar inventario',()=>dialog.close()));
+ const estadosAnalisis=new Set();
  function analizar(ps,datos,lineas){
   const tarjetas=nodo('div',undefined,'efectividad-lector');
   for(const [campo,titulo,kpi] of [['unidades','Unidades','efectividadUnidades'],['referencias','Referencias','efectividadRef'],['posiciones','Posiciones','efectividadPos']]){
@@ -863,10 +864,25 @@ async function lineasLectura(i){
    tarjetas.append(tarjeta);
   }
   const resumen=nodo('div',undefined,'barra');
-  for(const [campo,label] of [['correctas','CORRECTO'],['faltantes','FALTANTE'],['sobrantes','SOBRANTE'],['pendientes','PENDIENTE']]){
-   const marca=insigniaIMS(label);marca.append(' · '+ps.reduce((n,p)=>n+p[campo],0));resumen.append(marca);
+  const todas=boton('Todos · '+lineas.length,()=>{estadosAnalisis.clear();analizar(ps,datos,lineas);});
+  todas.setAttribute('aria-pressed',String(!estadosAnalisis.size));
+  resumen.append(todas);
+  for(const label of ['CORRECTO','FALTANTE','SOBRANTE','PENDIENTE']){
+   const activo=estadosAnalisis.has(label);
+   const marca=insigniaIMS(label);
+   marca.append(' · '+lineas.filter(l=>l.resultado===label).length);
+   const filtro=boton('',()=>{
+    if(activo)estadosAnalisis.delete(label);else estadosAnalisis.add(label);
+    analizar(ps,datos,lineas);
+   });
+   filtro.setAttribute('aria-pressed',String(activo));
+   filtro.setAttribute('aria-label','Filtrar '+label);
+   if(activo)filtro.append('✓ ');
+   filtro.append(marca);resumen.append(filtro);
   }
-  tabla(salida,['Posición','SKU','ABC','Descripción','Serie','Lote','Teórico','C1','C2','Final','Ajuste','Físico','Desfase','Resultado'],lineas.map(l=>[
+  const visibles=lineas.filter(l=>!estadosAnalisis.size||estadosAnalisis.has(l.resultado));
+  resumen.append(nodo('span',visibles.length+' de '+lineas.length+' líneas'));
+  tabla(salida,['Posición','SKU','ABC','Descripción','Serie','Lote','Teórico','C1','C2','Final','Ajuste','Físico','Desfase','Resultado'],visibles.map(l=>[
    l.posicion?boton(l.posicion,()=>cambiar('',l.posicion)):'Sin posición',l.sku,l.abc||'—',l.descripcion,l.serie,l.lote,
    ...[l.depot,l.conteo_1,l.conteo_2,l.conteo_final,l.ajuste,l.fisico,l.desfase].map(formatearCantidad),insigniaIMS(l.resultado)]));
   salida.prepend(tarjetas,resumen);

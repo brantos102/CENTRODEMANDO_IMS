@@ -20,3 +20,17 @@ test('las notas se completan sin sobrescribir una nota local',()=>{
  assert.throws(()=>comparar([{...g,observacion:'Otra'}],[hoja]));
  assert.deepEqual(comparar([hoja],[hoja]),[]);
 });
+test('conciliación explícita limitada a los conflictos identificados',()=>{
+ const local={...l,numero:95,conteo_1:'9.000000000'};
+ const hoja={...l,conteo_1:l.depot};
+ assert.throws(()=>comparar([local],[hoja],'261222_HYCITE'));
+ const [plan]=comparar([local],[hoja],'261215_HYCITE');
+ assert.equal(plan.corregir,true);
+ assert.deepEqual(plan.entradas,[{etapa:1,cantidad:l.depot}]);
+ for(const cambio of [{numero:96},{conteo_2:'0.000000000'},{ajuste:'1'}])
+  assert.throws(()=>comparar([{...local,...cambio}],[hoja],'261215_HYCITE'));
+ const anterior={...hoja,numero:162,observacion:'anterior'};
+ const nueva={...anterior,observacion:'verificada'};
+ assert.throws(()=>comparar([anterior],[nueva],'261215_HYCITE'));
+ assert.equal(comparar([anterior],[nueva],'261222_HYCITE')[0].notas.observacion,'verificada');
+});
