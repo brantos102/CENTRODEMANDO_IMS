@@ -24,7 +24,7 @@ export function planConteosGoogle(locales,remotas,{reiniciadas=new Set()}={}){
   else if(reiniciadas.has(l.id)&&(![1,2].includes(reiniciadas.get?.(l.id))||(reiniciadas.get(l.id)===2&&l.conteo_1!==g.conteo_1)||campos.some(c=>g[c]!=null&&g[c]!==l[c])))motivo='CONTEO_REINICIADO_EN_IMS';
   else if(campos.some((c,i)=>l[c]!==g[c]&&g.formulas?.includes(21+i)))motivo='FORMULA_EN_CAPTURA';
   else if(!secuencia(l)||!secuencia(g))motivo='SECUENCIA_REQUIERE_REVISION';
-  else if(String(l.ajuste??'0.000000000')!==String(g.ajuste??'0.000000000'))motivo='AJUSTE_DISTINTO';
+  else if(String(l.ajuste??'0.000000000')!==String(g.ajuste??'0.000000000')&&!(direccionAjuste(l,g)&&campos.some(k=>l[k]!==g[k])&&!reiniciadas.has(l.id)))motivo='AJUSTE_DISTINTO';
   else if(campos.some(c=>l[c]!=null&&g[c]!=null&&l[c]!==g[c]))motivo='CAPTURAS_DISTINTAS';
   if(motivo){incidencias.push({...dato,motivo,...(g?{mysql:Object.fromEntries(campos.map(c=>[c,l[c]])),google:Object.fromEntries(campos.map(c=>[c,g[c]]))}:{})});continue;}
   for(const [etapa,c]of campos.entries())if(l[c]==null&&g[c]!=null)entradas.push({...dato,etapa:etapa+1,cantidad:g[c]});else if(l[c]!=null&&g[c]==null)salidas.push({...dato,fila:g.fila,etapa:etapa+1,cantidad:l[c],version:String(l.version)});
@@ -157,6 +157,11 @@ export async function sincronizarConteosGoogle(pool,p,clave,{inventarioId=null,f
     local=await cargar();remotas=await leer();
    }
    if(info.seriesImportadas||info.notasImportadas){local=await cargar();remotas=await leer();}
+   if(planConteosGoogle(local.filas,remotas,{reiniciadas}).incidencias.some(x=>x.motivo==='AJUSTE_DISTINTO')){
+    local=await cargar();remotas=await leer();
+    await sincronizarAjustes({pool,p,inv,local,remotas,reiniciadas,info,h,json,base,headers,leer});
+    local=await cargar();remotas=await leer();
+   }
    let plan=planConteosGoogle(local.filas,remotas,{reiniciadas});info.incidencias.push(...plan.incidencias);info.pendientesEntrada=plan.entradas.length;info.pendientesSalida=plan.salidas.length;
    const porId=new Map(local.filas.map(l=>[l.id,l]));for(const e of plan.entradas.slice(0,200)){const l=porId.get(e.lineaId);if(l[campos[e.etapa-1]]!=null)continue;const guardado=await guardar({pool,principal:p,soloNativos:true,solicitud:{operacionId:uuidEstable('conteo-google',[inv.archivo,l.id,e.etapa,e.cantidad,String(l.version)]),inventarioId:inv.id,lineaId:l.id,versionEsperada:String(l.version),etapa:e.etapa,cantidad:e.cantidad,observacion:l.observacion||'',nuevaPosicion:l.nueva_posicion||''}});l.version=guardado.version;l[campos[e.etapa-1]]=e.cantidad;info.importadas++;info.pendientesEntrada--;}
    // Revalidar antes de publicar nuevas capturas.
@@ -265,6 +270,47 @@ async function incorporarManuales({pool,p,inv,info,local,remotas,reiniciadas,eve
   }catch(e){
    if(!['SERIE_SIMILAR','SERIE_DUPLICADA','VERSION_DESACTUALIZADA'].includes(e.codigo))throw e;
    info.incidencias.push({fila,lineaId:l.id,motivo:e.codigo});
+  }
+ }
+}
+
+import {categoriaAjuste,MOTIVOS,JUSTIFICACIONES} from '../../public/catalogo-ajustes.mjs';
+
+// Solo completar un lado vacío con respaldo de un ajuste documentado.
+export function direccionAjuste(l,g){
+ const vacio=x=>Number(x.ajuste??0)===0&&!x.motivo&&!x.justificacion;
+ if(vacio(l)===vacio(g)||[24,25,26].some(i=>g.formulas?.includes(i)))return null;
+ const origen=vacio(l)?g:l;
+ if(!Number(origen.ajuste)||!categoriaAjuste(origen.motivo,MOTIVOS)||!categoriaAjuste(origen.justificacion,JUSTIFICACIONES))return null;
+ if(origen.conteo_1==null||campos.some(k=>l[k]!=null&&g[k]!=null&&l[k]!==g[k]))return null;
+ return origen===g?'entrada':'salida';
+}
+
+async function sincronizarAjustes({pool,p,inv,local,remotas,reiniciadas,info,h,json,base,headers,leer}){
+ const plan=planConteosGoogle(local.filas,remotas,{reiniciadas});
+ const ajustes=plan.incidencias.filter(x=>x.motivo==='AJUSTE_DISTINTO');
+ const porId=new Map(local.filas.map(l=>[l.id,l])),porClave=new Map(remotas.map(g=>[identidad(g),g]));
+ let version=String(local.inventario.version);
+ for(const x of ajustes.slice(0,30)){
+  const l=porId.get(x.lineaId),g=porClave.get(identidad(l));
+  if(!g||reiniciadas.has(l.id)||campos.some(k=>l[k]!==g[k]))continue;
+  const sentido=direccionAjuste(l,g);
+  if(!sentido)continue;
+  const datos={ajuste:g.ajuste,motivo:g.motivo,justificacion:g.justificacion};
+  if(sentido==='entrada'){
+   const r=await ejecutarOperacion({pool,principal:p,tipo:'ajustar',legadoCentro:true,solicitud:{
+    operacionId:uuidEstable('ajuste-google',[inv.archivo,l.id,String(l.version),hash(datos)]),
+    inventarioId:inv.id,versionEsperada:version,lineaId:l.id,versionLinea:String(l.version),...datos}});
+   version=String(r.version);info.ajustesImportados=(info.ajustesImportados||0)+1;
+  }else{
+   const numero=Number(l.ajuste);
+   if(!Number.isFinite(numero)||String(l.ajuste).replace(/\.?0+$/,'')!==String(numero)&&numero.toFixed(9)!==String(l.ajuste))continue;
+   const values=[{userEnteredValue:{numberValue:numero}},{userEnteredValue:{stringValue:l.motivo}},{userEnteredValue:{stringValue:l.justificacion}}];
+   await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:[{updateCells:{start:{sheetId:h.sheetId,rowIndex:g.fila-1,columnIndex:24},rows:[{values}],fields:'userEnteredValue'}}]})});
+   const verificada=(await leer()).find(r=>r.fila===g.fila);
+   exigir(verificada&&identidad(verificada)===identidad(l)&&['ajuste','motivo','justificacion'].every(k=>verificada[k]===l[k]),'GOOGLE_REPORTE_NO_CONFIRMADO');
+   info.ajustesPublicados=(info.ajustesPublicados||0)+1;
+   break; // recalcular direcciones tras cada escritura remota
   }
  }
 }

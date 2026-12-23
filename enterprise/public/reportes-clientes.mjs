@@ -62,8 +62,19 @@ export function instalarReportesClientes({contexto,esperarTrabajo,encolar}){
  $('cliente-reporte-form').onsubmit=e=>{e.preventDefault();pagina=1;void cargar();};
  $('reporte-limpiar').onclick=()=>{for(const k of ['codigo','posicion','mercancia','resultado'])$('reporte-'+k).value='';pagina=1;void cargar();};
  $('reportes-google-publicar').onclick=()=>{if(confirm('¿Consolidar y publicar todos los clientes de UIO?'))return publicar({});};
- async function publicar(opciones){const b=$('reportes-google-publicar');b.disabled=true;try{$('reportes-google-estado').textContent='Leyendo las fuentes, consolidando en IMS y luego publicando en Google…';const j=await encolar('REPORTES_CLIENTES',opciones),r=await esperarTrabajo(j.trabajoId);$('reportes-google-estado').replaceChildren(nodo('p',(r.consolidados?.length||0)+' cortes guardados en IMS · '+r.reportes.length+' hojas publicadas · '+r.incidencias.length+' incidencias.'));for(const i of r.incidencias)$('reportes-google-estado').append(nodo('p',i.cliente+' · '+(i.hoja||i.etapa||'')+' · '+descripcion(i)));await cargar();aviso('');}catch(e){$('reportes-google-estado').textContent=e.message;}finally{b.disabled=false;await directorio();}};
+ async function publicar(opciones){const b=$('reportes-google-publicar');b.disabled=true;try{$('reportes-google-estado').textContent='Leyendo las fuentes, consolidando en IMS y luego publicando en Google…';const j=await encolar('REPORTES_CLIENTES',opciones),r=await esperarTrabajo(j.trabajoId);
+  if(r.resumen){
+   $('reportes-google-estado').textContent=r.cortes+' cortes IMS · '+r.publicadas+' hojas publicadas · '+r.alertas+' incidencias.';
+   await cargar();return;
+  }
+  $('reportes-google-estado').replaceChildren(nodo('p',(r.consolidados?.length||0)+' cortes guardados en IMS · '+r.reportes.length+' hojas publicadas · '+r.incidencias.length+' incidencias.'));for(const i of r.incidencias)$('reportes-google-estado').append(nodo('p',i.cliente+' · '+(i.hoja||i.etapa||'')+' · '+descripcion(i)));await cargar();aviso('');}catch(e){$('reportes-google-estado').textContent=e.message;}finally{b.disabled=false;await directorio();}};
  $('consolidado-proceso').onclick=async()=>{const b=$('consolidado-proceso');b.disabled=true;try{const j=await encolar('CONSOLIDADO_PROCESO',{}),r=await esperarTrabajo(j.trabajoId);$('consolidado-proceso-estado').replaceChildren(nodo('p',r.inventarios.length+' inventarios · '+r.filas+' líneas · corte '+fecha(r.corte)),enlace('Descargar consolidado general ZIP',r.descarga,'boton principal'));aviso('');}catch(e){$('consolidado-proceso-estado').textContent=e.message;}finally{b.disabled=false;}};
  const refresco=setInterval(()=>{if(!$('vista-reportes').hidden&&!document.hidden&&!document.activeElement?.matches('input,select,textarea')&&!$('reportes-google-publicar').disabled)void Promise.all([cargar(),directorio()]);},60000);window.addEventListener('pagehide',()=>clearInterval(refresco),{once:true});
- return async()=>{await Promise.all([cargar(),directorio()]);};
+ return async()=>{
+  const pf=contexto()?.perfil;
+  const todo=$('reportes-google-publicar');
+  todo.hidden=!pf?.sedes.includes('UIO')||!(pf.rol==='ADMIN'||pf.rol==='LIDER'&&pf.permisos.exportar&&!pf.permisos.soloConsulta);
+  todo.textContent='Consolidar todos los clientes · UIO';
+  if(!todo.hidden)todo.closest('details').open=true;
+  await Promise.all([cargar(),directorio()]);};
 }

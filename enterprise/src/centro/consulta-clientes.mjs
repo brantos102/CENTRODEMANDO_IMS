@@ -1,4 +1,6 @@
 import {consolidadoAsignado} from './consolidado-visor.mjs';
+import {construirPlanilla} from './planilla.mjs';
+import {tablaInventario} from './reportes.mjs';
 import {resultadoWms,analisisWms} from '../dominio/analisis-wms.mjs';
 import {posicionesWms} from '../dominio/posiciones-wms.mjs';
 import {destinoReporte} from './destinos-reportes.mjs';
@@ -80,7 +82,7 @@ export async function consultarClientes(c,p,pf,q){
  if(detalle){
   if(q.vista){
    exigir(!excel&&['mapa','analisis','series','adicionales'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
-   const [filas]=await c.execute(`SELECT i.sede,i.estado,l.sku,d.posicion,x.categoria,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
+   const [filas]=await c.execute(`SELECT i.sede,i.estado,l.sku,d.posicion,d.descripcion,d.serie,d.lote,x.abc,x.categoria,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
     ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
     WHERE ${alcance} AND i.id=?`,[...valores,q.inventario]);
    exigir(filas.length,'SIN_PERMISO','Inventario no disponible.');
@@ -101,7 +103,7 @@ export async function consultarClientes(c,p,pf,q){
     return {avance,series:series.slice(0,100),siguiente:series.length>100?series[99].id:null};
    }
    const posiciones=posicionesWms(filas);
-   if(q.vista==='analisis')return {avance,posiciones,analisis:analisisWms(filas)};
+   if(q.vista==='analisis')return {avance,posiciones,analisis:analisisWms(filas),detalle:filas.map(f=>({...f,...resultadoWms(f)}))};
    const sede=filas[0].sede,permitidas=new Set(posiciones.map(p=>p.posicion).filter(Boolean));
    const [catalogo]=await c.execute(`SELECT f.datos FROM ims_cm_catalogo_actual a JOIN ims_cm_catalogo_fila f
     ON f.catalogo_id=a.catalogo_id WHERE a.sede=? AND a.tipo='WTW' ORDER BY f.numero`,[sede]);
@@ -133,7 +135,7 @@ export async function consultarClientes(c,p,pf,q){
   exigir(buscar.length<=120);
   const [rows]=await c.execute(`SELECT i.sede,cl.nombre cliente,i.estado,
    CASE WHEN EXISTS(SELECT 1 FROM ims_op_inventario_cliente otro WHERE otro.inventario_id=i.id AND otro.cliente_id<>ic.cliente_id)
-   THEN NULL ELSE i.codigo_operativo END codigo,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
+   THEN NULL ELSE i.codigo_operativo END codigo,x.numero,x.despacho,x.partida,x.categoria,x.estado_mercancia,x.motivo,x.justificacion,l.observacion,l.nueva_posicion,d.unidad,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
    WHERE ${alcance} AND i.id=? AND l.id>?${q.posicion?' AND d.posicion=?':''} ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
    ORDER BY l.id LIMIT ${excel?100001:101}`,[...valores,q.inventario,q.cursor||'',...(q.posicion?[q.posicion]:[]),...(buscar?[buscar,buscar,buscar]:[])]);
@@ -142,7 +144,16 @@ export async function consultarClientes(c,p,pf,q){
    exigir(rows.length,'SIN_PERMISO','No hay líneas autorizadas para descargar.');
    exigir(rows.length<=100000,'SOLICITUD_INVALIDA','El inventario excede las 100.000 filas.');
    await completarABC(c,rows[0].sede,rows);
-   return {lineas:rows};
+   const [[fechas]]=await c.execute('SELECT fecha_inicio,fecha_entrega FROM ims_nat_inventario WHERE inventario_id=?',[q.inventario]);
+   const n={...fechas,codigo_operativo:rows[0].codigo,sede:rows[0].sede,estado:rows[0].estado};
+   const [series]=await c.execute('SELECT serie,posicion,linea_id FROM ims_nat_serie WHERE inventario_id=? AND cliente_id=? ORDER BY creado_en,id LIMIT 100001',[q.inventario,q.cliente]);
+   const [extras]=await c.execute('SELECT sku,descripcion,posicion,serie,lote,cantidad,observacion,creado_en FROM ims_nat_hallazgo WHERE inventario_id=? AND cliente_id=? ORDER BY creado_en,id LIMIT 100001',[q.inventario,q.cliente]);
+   exigir(series.length<=100000&&extras.length<=100000,'SOLICITUD_INVALIDA');
+   rows.sort((a,b)=>Number(a.numero)-Number(b.numero));
+   for(const f of rows)f.resultado=resultadoWms(f);
+   const hojas=construirPlanilla(n,rows,tablaInventario(n,rows),series,extras);
+   hojas[3].nombre='ADICIONALES';
+   return {lineas:rows,hojas};
   }
   for(const fila of rows)Object.assign(fila,resultadoWms(fila));
   if(rows.length){

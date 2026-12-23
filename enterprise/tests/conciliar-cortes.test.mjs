@@ -14,3 +14,9 @@ test('detiene ambigüedad, capturas distintas y ajustes previos',()=>{
  assert.throws(()=>comparar([l,l],[g,g]));
  for(const cambio of [{conteo_1:'1.000000000'},{ajuste:'-2.000000000'},{cliente:'OTRO'},{categoria:'OTRA'},{depot:'15'}])assert.throws(()=>comparar([{...l,...cambio}],[g]));
 });
+test('las notas se completan sin sobrescribir una nota local',()=>{
+ const hoja={...g,observacion:'Pallet observado',nueva_posicion:'BM-G-57-4'};
+ assert.deepEqual(comparar([g],[hoja])[0].notas,{observacion:hoja.observacion,nueva_posicion:hoja.nueva_posicion});
+ assert.throws(()=>comparar([{...g,observacion:'Otra'}],[hoja]));
+ assert.deepEqual(comparar([hoja],[hoja]),[]);
+});

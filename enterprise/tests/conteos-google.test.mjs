@@ -90,3 +90,16 @@ test('una fórmula de Sheets no genera una captura manual',()=>{
  assert.equal(plan.entradas.length,0);
  assert.equal(plan.incidencias[0].motivo,'FORMULA_EN_CAPTURA');
 });
+
+import {direccionAjuste} from '../src/centro/conteos-google.mjs';
+test('ajustes con C1 sin C2 ni C3, solo completan un lado vacío y respetan fórmulas',()=>{
+ const a={...l,conteo_1:'36.000000000',depot:'216.000000000'};
+ const b={...a,ajuste:'180.000000000',motivo:'UBICACION ERRONEA',justificacion:'RESUELTO GESTION INVENTARIOS'};
+ assert.equal(direccionAjuste(a,b),'entrada');
+ assert.equal(direccionAjuste(b,a),'salida');
+ assert.equal(direccionAjuste(a,{...b,formulas:[24]}),null);
+ assert.equal(direccionAjuste(a,{...b,conteo_1:'35.000000000'}),null);
+ assert.equal(direccionAjuste(b,{...b,ajuste:'181.000000000'}),null);
+ assert.equal(direccionAjuste(a,{...b,motivo:''}),null);
+ assert.equal(planConteosGoogle([{...a,conteo_1:null}],[b]).entradas.length,1);
+});

@@ -24,7 +24,14 @@ export function comparar(local,hoja){
   }
   const ajuste=(l.ajuste??'0.000000000')!==(g.ajuste??'0.000000000');
   if(ajuste)validar((l.ajuste==null||l.ajuste==='0.000000000')&&!l.motivo&&!l.justificacion&&g.motivo==='UBICACION ERRONEA'&&g.justificacion==='RESUELTO GESTION INVENTARIOS','Ajuste distinto en línea '+l.numero);
-  if(entradas.length||ajuste)cambios.push({l,g,entradas,ajuste});
+  const notas={};
+  for(const k of ['observacion','nueva_posicion']){
+   const origen=String(g[k]??'').trim(),destino=String(l[k]??'').trim();
+   if(!origen||destino===origen)continue;
+   validar(!destino,'Texto distinto en línea '+l.numero+' '+k);
+   notas[k]=origen;
+  }
+  if(entradas.length||ajuste||Object.keys(notas).length)cambios.push({l,g,entradas,ajuste,notas});
  }
  return cambios;
 }
@@ -38,7 +45,7 @@ export function validarHoja(rows,[codigo,fecha,n,huella],archivo,interpretar,res
  validar(lineas.length===n&&lineas.every(x=>new Date((Math.floor(x[1])-25569)*86400000).toISOString().slice(0,10)===fecha)&&sha(lineas.map(x=>[2,4,6,14,16,17,19,21,22,23,24,25,26].map(k=>String(x[k]??'').trim())))===huella,'El corte de Sheets cambió: '+codigo);
  const {grupos}=interpretar(rows,{archivo,nombre:codigo,sede:'UIO'});
  const [g]=grupos;
- validar(grupos.length===1&&g.codigo===codigo&&g.lineas.length===n&&g.lineas.every(l=>resultado(l).resultado==='CORRECTO'&&![21,22,23,24].some(k=>rows[l.fila-1][k]?.userEnteredValue?.formulaValue)),'Revisar resultados o fórmulas: '+codigo);
+ validar(grupos.length===1&&g.codigo===codigo&&g.lineas.length===n&&g.lineas.every(l=>resultado(l).resultado==='CORRECTO'&&![21,22,23,24,25,26,27,28].some(k=>rows[l.fila-1][k]?.userEnteredValue?.formulaValue)),'Revisar resultados o fórmulas: '+codigo);
  return g;
 }
 async function main(){
@@ -94,11 +101,11 @@ async function main(){
    const planes=[];
    for(const f of fuentes){
     const {id,g,corte}=f;
-    const [bloqueo]=await c.execute("SELECT i.id FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.id=? AND i.sede='UIO' AND i.codigo_operativo=? AND o.archivo=? AND n.borrador=0 AND i.estado IN ('EN_PROCESO','EN_VALIDACION','ENTREGADO') FOR UPDATE",[id,corte[0],f.archivo]);
+    const [bloqueo]=await c.execute("SELECT i.id FROM ims_op_inventario i JOIN ims_nat_inventario n ON n.inventario_id=i.id JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.id=? AND i.sede='UIO' AND i.codigo_operativo=? AND o.archivo=? AND n.borrador=0 AND i.estado IN ('EN_PROCESO','EN_VALIDACION','ENTREGADO') FOR UPDATE OF i,n FOR SHARE OF o",[id,corte[0],f.archivo]);
     validar(bloqueo.length===1,'Inventario no disponible '+corte[0]);
     await c.execute('SELECT id FROM ims_op_linea WHERE inventario_id=? FOR UPDATE',[id]);
     const {inventario:n,filas,ciego}=await datosReporteAutorizado(c,p,id);
-    validar(!ciego&&n.fecha_inicio===g.fechaInicio&&(!n.fecha_entrega||n.fecha_entrega===corte[1]),'Revisar fechas o visibilidad '+corte[0]);
+    validar(!ciego&&String(n.fecha_inicio).slice(0,10)===g.fechaInicio,'Revisar fechas o visibilidad '+corte[0]);
     const [permisos]=await c.execute("SELECT rol FROM ims_nat_perfil WHERE inventario_id=? AND actor_id=? FOR SHARE",[id,p.actorId]);
     validar(permisos.length===1&&permisos[0].rol==='SUPERVISOR','Requiere supervisor autorizado en '+corte[0]);
     const cambios=comparar(filas,g.lineas);
@@ -108,7 +115,7 @@ async function main(){
    }
    const firma=sha(planes);
    if(!confirmacion){
-    for(const {n,cambios} of planes)console.log(n.codigo_operativo,n.estado,JSON.stringify(cambios.map(({l,g,entradas,ajuste})=>({sku:l.sku,posicion:l.posicion,entradas,ajuste:ajuste?g.ajuste:null}))));
+    for(const {n,cambios} of planes)console.log(n.codigo_operativo,n.estado,'Fecha de entrega IMS conservada',n.fecha_entrega,JSON.stringify(cambios.map(({l,g,entradas,ajuste,notas})=>({notas:Object.keys(notas),sku:l.sku,posicion:l.posicion,entradas,ajuste:ajuste?g.ajuste:null}))));
     return firma;
    }
    validar(firma===confirmacion,'Datos modificados durante la revisión');
@@ -116,15 +123,21 @@ async function main(){
     const estado=async estado=>{
      const [[v]]=await c.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[id]);
      const solicitud={operacionId:randomUUID(),inventarioId:id,versionEsperada:String(v.version),estado,
-      ...(estado==='ENTREGADO'?{fechaEntrega:corte[1],confirmarIncompleto:false,justificacionEntrega:'Conciliación con planilla física verificada '+corte[0]}:{motivo:'Conciliación auditada con Google Sheets '+corte[0]})};
+      ...(estado==='ENTREGADO'?{fechaEntrega:n.fecha_entrega||corte[1],confirmarIncompleto:false,justificacionEntrega:'Conciliación con planilla física verificada '+corte[0]}:{motivo:'Conciliación auditada con Google Sheets '+corte[0]})};
      await ejecutarOperacion({pool,principal:p,conexion:c,tipo:'estado',solicitud,legadoCentro:true,claveCentro:env.IMS_CENTRO_CLAVE});
     };
     if(cambios.length&&n.estado!=='EN_PROCESO')await estado('EN_PROCESO');
-    for(const {l,g:remota,entradas,ajuste} of cambios){
+    for(const {l,g:remota,entradas,ajuste,notas} of cambios){
      let version=String(l.version);
      for(const e of entradas){
       const r=await guardarConteo({pool,conexion:c,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:id,lineaId:l.id,versionEsperada:version,...e,observacion:l.observacion||'',nuevaPosicion:l.nueva_posicion||''}});
       version=String(r.version);
+     }
+     if(Object.keys(notas).length){
+      const r=await ejecutarOperacion({pool,principal:p,conexion:c,tipo:'nota',legadoCentro:true,solicitud:{
+       operacionId:randomUUID(),inventarioId:id,clienteId:l.cliente_id,lineaId:l.id,versionLinea:version,
+       observacion:notas.observacion??l.observacion??'',nuevaPosicion:notas.nueva_posicion??l.nueva_posicion??''}});
+      version=String(r.versionLinea);
      }
      if(ajuste){
       const [r]=await c.execute("UPDATE ims_nat_linea SET ajuste=?,motivo=?,justificacion=? WHERE inventario_id=? AND linea_id=? AND COALESCE(ajuste,0)=0 AND motivo='' AND justificacion=''",[remota.ajuste,remota.motivo,remota.justificacion,id,l.id]);
@@ -153,4 +166,4 @@ async function main(){
   console.log(corte[0],'ENTREGADO al 100 % verificado');
  }finally{await pool.end();}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Detenido:',e.seguro||e.codigo||e.code||'Comprobación pendiente');process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Detenido:',e.cause?.seguro||e.seguro||e.cause?.code||e.cause?.name||e.codigo||e.code||'Comprobación pendiente');process.exitCode=1;});

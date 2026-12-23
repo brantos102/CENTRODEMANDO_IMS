@@ -32,7 +32,11 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  CREATE TABLE ims_op_linea(id,inventario_id,cliente_id,sku,conteo_1,conteo_2,conteo_final);
  INSERT INTO ims_op_linea VALUES('${id()}','${i}','${a}','001',0,NULL,NULL),('${id()}','${i}','${b}','002',NULL,NULL,NULL),('${id()}','${j}','${a}','003',1,NULL,NULL);
  CREATE TABLE ims_op_detalle_linea(linea_id,descripcion,posicion,lote,serie);
- CREATE TABLE ims_nat_linea(linea_id,depot,abc,ajuste,categoria);`);
+ CREATE TABLE ims_nat_linea(linea_id,depot,abc,ajuste,categoria,numero,despacho,partida,estado_mercancia,motivo,justificacion);
+ ALTER TABLE ims_op_linea ADD COLUMN observacion;
+ ALTER TABLE ims_op_linea ADD COLUMN nueva_posicion;
+ ALTER TABLE ims_op_detalle_linea ADD COLUMN unidad;
+ CREATE TABLE ims_nat_hallazgo(id,inventario_id,cliente_id,sku,descripcion,posicion,serie,lote,cantidad,observacion,creado_en);`);
  const asignar=(clientesLectura,rol='ADMIN')=>guardarClientes(c,{actorId:id()},{rol},{clientesLectura,operacionId:id(),rol:'COORDINADOR'},actorId);
  const ver=(q={})=>consultarClientes(c,{actorId},{rol:'COORDINADOR',sedes:['GYE'],modulos:{}},q);
  assert.equal((await ver()).inventarios.length,0);
@@ -42,8 +46,8 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  assert.equal(otros.length,0);assert.equal(r.total,1);assert.equal(r.contadas,1);assert.match(r.codigo,/Mixto/);
  await assert.rejects(ver({cliente:b,inventario:i}));
  assert.equal((await ver({cliente:a,inventario:j})).lineas.length,0);
- db.exec(`INSERT INTO ims_nat_linea SELECT id,'0.000000000',NULL,NULL,'' FROM ims_op_linea;
- INSERT INTO ims_op_detalle_linea SELECT id,'','BM-F-01-1','','' FROM ims_op_linea;`);
+ db.exec(`INSERT INTO ims_nat_linea(linea_id,depot,abc,ajuste,categoria) SELECT id,'0.000000000',NULL,NULL,'' FROM ims_op_linea;
+ INSERT INTO ims_op_detalle_linea(linea_id,descripcion,posicion,lote,serie) SELECT id,'','BM-F-01-1','','' FROM ims_op_linea;`);
  assert.equal((await ver({cliente:a,inventario:i})).lineas[0].resultado,'CORRECTO');
  assert.equal((await ver({cliente:a,inventario:i,vista:'analisis'})).posiciones[0].correctas,1);
  await assert.rejects(ver({cliente:b,inventario:i,vista:'mapa'}));
@@ -55,6 +59,11 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  CREATE TABLE ims_cm_layout(id,datos);
  CREATE TABLE ims_nat_serie(id,inventario_id,cliente_id,linea_id,serie,posicion,creado_en);
  INSERT INTO ims_nat_serie VALUES('1','${i}','${a}',NULL,'propia','P',NULL),('2','${i}','${b}',NULL,'otra','P',NULL);`);
+ const libroPrueba=await ver({cliente:a,inventario:i,excel:'1'});
+ assert.equal(libroPrueba.hojas.length,4);
+ assert.ok(JSON.stringify(libroPrueba.hojas).includes('propia'));
+ assert.ok(!JSON.stringify(libroPrueba.hojas).includes('otra'));
+ assert.ok((await xlsxLibro(libroPrueba.hojas)).length>1000);
  const mapa=await ver({cliente:a,inventario:i,vista:'mapa'});
  assert.deepEqual(mapa.geometria.map(f=>f.posicion),['BM-F-01-1']);
  assert.ok(!JSON.stringify(mapa).includes('privado'));
@@ -94,7 +103,7 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  await assert.rejects(lector({reportes:false}));
  await assert.rejects(ver({...x,inventario:j}));
  await assert.rejects(ver({...x,cliente:b}));
- for(let k=0;k<104;k++)db.prepare('INSERT INTO ims_op_linea VALUES(?,?,?,?,0,NULL,NULL)').run(id(),i,a,'SKU'+k);
+ for(let k=0;k<104;k++)db.prepare('INSERT INTO ims_op_linea VALUES(?,?,?,?,0,NULL,NULL,NULL,NULL)').run(id(),i,a,'SKU'+k);
  const datosExcel=await lector({});
  assert.match(nombreExcelLectura(datosExcel),/^Mixto _ [a-f0-9]{8}\.xlsx$/);
  assert.equal(nombreExcelLectura({lineas:[{codigo:'261222_HYCITE'}]}),'261222_HYCITE.xlsx');

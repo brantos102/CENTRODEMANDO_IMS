@@ -15,7 +15,7 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
    if(fallo&&path.endsWith('/consulta-clientes'))return r.fulfill({status:500,json:{error:'Error'}});
    if(u.searchParams.get('vista')==='consolidado')return r.fulfill({json:{total:1,columnas:['ID','PRODUCTO'],filas:[{ID:'261222_HYCITE',PRODUCTO:'ABC123'}]}});
    if(u.searchParams.has('inventario'))return r.fulfill({json:{avance:{estado:'EN_PROCESO',total:10,contadas:capturas++,recontadas:0,finales:0},lineas:[{sku:'SKU001',abc:'A',resultado:'FALTANTE',depot:'24.000000000',conteo_1:'0.000000000',conteo_2:'2.500000000'}],
-    series:[{serie:'IMSTEST'}],posiciones:[{posicion:'BM-F-53-5',lineas:1,c1:1,c2:0,c3:0,correctas:0,faltantes:1,sobrantes:0,pendientes:0,avance:100}],
+    detalle:[{sku:'SP0081',posicion:'BM-F-59-4',depot:'216.000000000',conteo_1:'36.000000000',ajuste:'180.000000000',fisico:'216.000000000',resultado:'CORRECTO'}],series:[{serie:'IMSTEST'}],posiciones:[{posicion:'BM-F-53-5',lineas:1,c1:1,c2:0,c3:0,correctas:0,faltantes:1,sobrantes:0,pendientes:0,avance:100}],
     geometria:[{posicion:'BM-F-53-5',sede:'UIO',calle:'F',columna:'53',nivel:'5',origen:{datos:{LARGO:100,ANCHO:100,ALTO:120}}}]}});
    const api={sesion:{centroDisponible:true,usuario:{actorId:'demo',nombre:'Demo'}},perfil:{perfil:{rol,sedes:['UIO'],permisos:{},modulos:{}}},
     'consulta-clientes':u.searchParams.has('agenda')?{eventos:[{cliente:'HYCITE',sede:'UIO',titulo:'Cíclico diciembre',fecha_inicio:'2026-12-22'}]}:
@@ -50,6 +50,7 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
   for(const valor of ['24','0','2,5','FALTANTE','A'])await dlg.locator('tbody').getByText(valor,{exact:true}).first().waitFor();
   await dlg.getByRole('button',{name:'Análisis',exact:true}).click();
   await dlg.getByText('FALTANTE · 1').waitFor();
+  await dlg.locator('tbody').getByText('180',{exact:true}).waitFor();
   await dlg.getByText('Series',{exact:true}).click();
   await dlg.locator('tbody').getByText('IMSTEST').waitFor();
   await dlg.getByText('Inicio',{exact:true}).click();

@@ -290,7 +290,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    const [[l]]=await c.execute('SELECT l.*,x.ajuste,x.motivo,x.justificacion FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id WHERE l.id=? AND l.inventario_id=? FOR UPDATE',[s.lineaId,n.id]);
    exigir(l&&n.perfiles.some(r=>r.cliente_id===l.cliente_id),'SIN_PERMISO','Línea no autorizada.');
    exigir(String(l.version)===s.versionLinea,'VERSION_DESACTUALIZADA','La línea cambió.');
-   exigir([l.conteo_1,l.conteo_2,l.conteo_final].every(v=>v!==null),'CONTEOS_PENDIENTES','Registra C1, C2 y C3 antes del ajuste.');
+   exigir(l.conteo_1!=null,'CONTEOS_PENDIENTES','Registra C1 antes del ajuste.');
    antes={...antes,lineaId:l.id,ajuste:l.ajuste,motivo:l.motivo,justificacion:l.justificacion,versionLinea:String(l.version)};
    await c.execute('UPDATE ims_nat_linea SET ajuste=?,motivo=?,justificacion=? WHERE linea_id=?',[ajuste,motivo,justificacion,l.id]);
    await c.execute('UPDATE ims_op_linea SET version=version+1 WHERE id=?',[l.id]);

@@ -712,6 +712,18 @@ async function panelLectura(p){
   const texto=buscar.value.trim().toLocaleUpperCase('es');
   const universo=datos.filter(i=>(!sede.value||sede.value===i.sede)&&
    (i.codigo+' '+i.cliente).toLocaleUpperCase('es').includes(texto));
+  let monitor=panel.querySelector('.monitor-lectura');
+  if(!monitor){monitor=nodo('section',undefined,'monitor-lectura');indicadores.after(monitor);}
+  const hoy=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil'}).format(new Date());
+  const ahora=universo.filter(i=>i.estado!=='CANCELADO'&&(['EN_PROCESO','EN_VALIDACION'].includes(i.estado)||[i.fecha_inicio,i.fecha_entrega].includes(hoy)));
+  const cuadros=nodo('div',undefined,'lista-ims');
+  monitor.replaceChildren(nodo('h3','Monitor operativo de hoy · '+hoy+' · Activos y entregas de hoy'),cuadros);
+  for(const i of ahora){
+   const tarjeta=nodo('article');
+   tarjeta.append(boton(i.codigo,()=>lineasLectura(i),'principal'),nodo('span',i.cliente+' · '+i.sede+' · '+i.estado),avanceLectura(i));
+   cuadros.append(tarjeta);
+  }
+  if(!ahora.length)cuadros.textContent='Sin actividad para esta selección.';
   indicadores.replaceChildren();
   const unicos=filas=>new Set(filas.map(i=>i.id)).size;
   const lista=universo.filter(i=>!situacion.value||i.estado===situacion.value);
@@ -838,7 +850,7 @@ async function lineasLectura(i){
   const b=boton(label,()=>cambiar(key));b.dataset.vista=key;b.setAttribute('aria-pressed',String(key===vista));tabs.append(b);
  }
  tabs.append(boton('Cambiar inventario',()=>dialog.close()));
- function analizar(ps,datos){
+ function analizar(ps,datos,lineas){
   const tarjetas=nodo('div',undefined,'efectividad-lector');
   for(const [campo,titulo,kpi] of [['unidades','Unidades','efectividadUnidades'],['referencias','Referencias','efectividadRef'],['posiciones','Posiciones','efectividadPos']]){
    if(!datos)continue;
@@ -854,8 +866,9 @@ async function lineasLectura(i){
   for(const [campo,label] of [['correctas','CORRECTO'],['faltantes','FALTANTE'],['sobrantes','SOBRANTE'],['pendientes','PENDIENTE']]){
    const marca=insigniaIMS(label);marca.append(' · '+ps.reduce((n,p)=>n+p[campo],0));resumen.append(marca);
   }
-  tabla(salida,['Posición','Avance','Líneas','C1','C2','Final','Correcto','Faltante','Sobrante','Pendiente'],ps.map(p=>[
-   p.posicion?boton(p.posicion,()=>cambiar('',p.posicion)):'Sin posición',p.avance+' %',p.lineas,p.c1,p.c2,p.c3,p.correctas,p.faltantes,p.sobrantes,p.pendientes]));
+  tabla(salida,['Posición','SKU','ABC','Descripción','Serie','Lote','Teórico','C1','C2','Final','Ajuste','Físico','Desfase','Resultado'],lineas.map(l=>[
+   l.posicion?boton(l.posicion,()=>cambiar('',l.posicion)):'Sin posición',l.sku,l.abc||'—',l.descripcion,l.serie,l.lote,
+   ...[l.depot,l.conteo_1,l.conteo_2,l.conteo_final,l.ajuste,l.fisico,l.desfase].map(formatearCantidad),insigniaIMS(l.resultado)]));
   salida.prepend(tarjetas,resumen);
  }
  async function mapa(r,actual){
@@ -903,7 +916,7 @@ async function lineasLectura(i){
    const scroll=[salida.scrollLeft,salida.scrollTop];
    pie.replaceChildren();
    if(vista==='mapa'){await mapa(r,actual);return;}
-   if(vista==='analisis')analizar(r.posiciones,r.analisis);
+   if(vista==='analisis')analizar(r.posiciones,r.analisis,r.detalle);
    else if(vista==='adicionales')tabla(salida,['SKU','Descripción','Posición','Serie','Lote','Cantidad','Observación'],r.items.map(x=>[x.sku,x.descripcion,x.posicion,x.serie,x.lote,formatearCantidad(x.cantidad),x.observacion]));
    else if(vista==='traza')tabla(salida,['SKU','Posición','Última operación IMS','Usuario','C1','C2','Final','Ajuste'],r.lineas.map(x=>[x.sku,x.posicion,x.ultimaOperacion?.fecha||'Sin registro local',x.ultimaOperacion?.usuario||'—',...[x.conteo_1,x.conteo_2,x.conteo_final,x.ajuste].map(formatearCantidad)]));
    else if(vista==='series')tabla(salida,['Serie','SKU','Posición','Registro IMS'],r.series.map(x=>[x.serie,x.sku||'—',x.posicion,x.creado_en?.slice(0,19)]));
