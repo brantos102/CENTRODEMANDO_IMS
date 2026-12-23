@@ -47,6 +47,7 @@ npm test
 python3 -m unittest discover -s tests -p '*_test.py'
 if [[ ${2-} == --actualizar-conteo ]]; then
   sudo -v
+  python3 -B deploy/verificar_unidades.py
   python3 -B deploy/actualizar_piloto.py --revision "$imsRevision" --conteos-esperados 352 --filas-esperadas 97822 \
     --operacion-nativa --erp-consulta --erp-creacion --centro --actualizar-conteo
   exec python3 -B deploy/verificar_cierre.py --revision "$imsRevision"

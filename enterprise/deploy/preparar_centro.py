@@ -158,7 +158,9 @@ BASE_CONTEO = 'e7a733b6eee468416dda1006195e9219d14a742f'
 INTERFAZ_CONTEO = '9c9506bac066c3413ec96660b3af07aa269e485b'
 
 
+ORIGEN_CON_ESQUEMA_ACTUAL = '682e6e0f390857daa66a7d25020361c83a26048f'
 ORIGENES_CONTEO = (
+    ORIGEN_CON_ESQUEMA_ACTUAL,
     "68b9ea1844627b705e7328ad671c20120c808338",
     "bc2b1ac569e6230e7a1fc447c50321801887f04f",
     "b86e7f661c3945c8bfbc825d3e90a3f67e0585ef",
@@ -296,6 +298,10 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
             p.escribir(destino, contenido)
     validar_entorno(datos, revision)
     erp.validar_entorno(release, datos, revision, creacion=True)
+    if anterior == ORIGEN_CON_ESQUEMA_ACTUAL:
+        # Misma estructura y permisos. Comprobar sin repetir DDL ni GRANT.
+        validar_privilegios(completo=True)
+        return
     ddl = (release / 'enterprise/sql/018_orden_inventario.sql').read_text() + '\n' + (release / 'enterprise/sql/019_origen_google.sql').read_text() + '\n' + (release / 'enterprise/sql/020_acceso_google.sql').read_text() + '\n' + (release / 'enterprise/sql/021_reportes_clientes.sql').read_text()
     p.admin_mysql('USE `' + op.DB + '`;\n' + ddl)
     p.admin_mysql(f'GRANT SELECT, INSERT ON `{op.DB}`.`ims_op_cliente` TO {op.ACCOUNT};')

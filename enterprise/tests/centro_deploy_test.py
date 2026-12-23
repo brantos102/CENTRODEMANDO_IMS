@@ -135,7 +135,7 @@ class ActualizacionConteoTest(unittest.TestCase):
   codigo=script.split("<<'PYIMS'\n",1)[1].split('\nPYIMS',1)[0]
   with tempfile.TemporaryDirectory() as tmp:
    datos=Path(tmp);(datos/'piloto').mkdir();archivo=datos/'piloto/estado_despliegue.json'
-   for revision,aceptado in [('ebf871a87b45c4eaac86ba9ba1fa9426508d05be',True),('b'*40,False)]:
+   for revision,aceptado in [('682e6e0f390857daa66a7d25020361c83a26048f',True),('ebf871a87b45c4eaac86ba9ba1fa9426508d05be',True),('b'*40,False)]:
     original=json.dumps({'revision':revision,'modo':'operacion_nativa_ensayo','centro':True,'erp_consulta':True,'erp_creacion':True})
     archivo.write_text(original);archivo.chmod(0o600)
     r=subprocess.run([sys.executable,'-I','-B','-',str(DEPLOY.resolve()),str(datos),'a'*40],input=codigo,text=True,capture_output=True)
