@@ -1,3 +1,4 @@
+import {columnasConsolidado} from '../src/centro/consolidado-visor.mjs';
 import {xlsxLibro} from '../src/centro/archivos.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -73,6 +74,14 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  assert.equal((await ver(filtro)).filas.length,0);
  db.prepare("UPDATE ims_op_inventario SET estado='ENTREGADO' WHERE id=?").run(i);
  assert.deepEqual((await ver(filtro)).filas.map(r=>r.sku),['001']);
+ const existentes=db.prepare("PRAGMA ims_indicadores.table_info(inventarios_consolidado)").all().map(x=>x.name);
+ for(const k of [...columnasConsolidado,'origen'])if(!existentes.includes(k))db.exec('ALTER TABLE ims_indicadores.inventarios_consolidado ADD COLUMN "'+k+'" TEXT');
+ const consulta={vista:'consolidado',cliente:a,ordenar:'ID'};
+ const hoja=await ver(consulta);
+ assert.equal(hoja.total,1);assert.equal(hoja.filas[0].ID,'Mixto');
+ assert.equal((await ver({...consulta,columnas:JSON.stringify({PRODUCTO:'002'})})).total,0);
+ await assert.rejects(ver({...consulta,cliente:b}));
+ assert.equal(hojaLectura(await ver({...consulta,excel:'1',entregados:'1'})).filas[0].length,30);
  assert.deepEqual((await ver({cliente:a,inventario:i,resumenSKU:'1'})).fuera,['004']);
  db.exec(`CREATE TABLE ims_cm_evento(sede,cliente,titulo,fecha_inicio,fecha_fin,duracion,estado,avance,responsable_nombre,prioridad,eliminado);
  INSERT INTO ims_cm_evento(sede,cliente,titulo,eliminado) VALUES ('GYE','A','visible',0),('GYE','B','ajeno',0),('UIO','A','otra sede',0),('GYE','A','borrado',1);`);

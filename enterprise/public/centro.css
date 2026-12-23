@@ -186,3 +186,27 @@ a.lector-excel{display:inline-block;background:#086346;color:white!important;pad
 .marca-ims[data-valor=A]{color:#542099;background:#e9ddff}
 .marca-ims[data-valor=B]{color:#113e97;background:#d2e6ff}
 .marca-ims[data-valor=C]{color:#075665;background:#bff2f5}
+#dialog-detalle:has(.lectura-operativa){width:98vw;max-width:none;height:96dvh;max-height:96dvh;padding:12px}
+#dialog-detalle:has(.lectura-operativa) #detalle-contenido{max-height:84dvh}
+.lectura-operativa{padding:16px;background:linear-gradient(120deg,#419aff21,#9473ff21);border-radius:18px}
+.marca-lectura,.lectura-operativa .tabs-lectura{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.marca-lectura img{width:116px}
+.marca-lectura>div{flex:1;min-width:175px}
+.lectura-operativa>strong{display:inline-block;border-radius:30px;background:#205de2;color:white;font-size:.8rem;padding:7px 13px}
+.lectura-operativa .tabs-lectura{justify-content:center;gap:5px}
+.lectura-operativa .tabs-lectura button{border-radius:24px;padding:10px 16px}
+.inicio-lector{display:grid;grid-template-columns:225px minmax(0,1fr);gap:15px}
+.inicio-lector>* , .efectividad-lector article{background:var(--panel);border-radius:18px;padding:14px;border:1px solid var(--line);min-width:0}
+.inicio-lector aside>div{max-height:40vh;overflow:auto}
+.inicio-lector aside button,.inicio-lector aside input{width:100%;margin:4px 0;text-align:left}
+.inicio-lector small{display:block;margin-top:4px}
+.efectividad-lector{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:14px 0}
+.efectividad-lector article>strong{display:block;color:#4688ff;font-size:1.6rem;margin:14px 0}
+.efectividad-lector progress{width:100%;accent-color:#15924b}
+.efectividad-lector article>div{display:flex;justify-content:space-between;padding:5px}
+@media(max-width:760px){.inicio-lector,.efectividad-lector{grid-template-columns:minmax(0,1fr)}.inicio-lector aside>div{max-height:130px}.lectura-operativa{padding:5px}}
+.consolidado-modal .consolidado-hoja table th{background:#d9f1e5;color:#103e31;border:1px solid #b8d3c9;padding:5px 7px}
+.consolidado-modal .consolidado-hoja th :is(button,summary){color:#104632;background:#f1fbf6}
+.consolidado-modal .consolidado-hoja tbody td{padding:3px 7px;font-variant-numeric:tabular-nums}
+.consolidado-modal .consolidado-hoja tbody tr:hover td{background:#347cee20}
+.consolidado-modal .consolidado-hoja .marca-ims{font-size:11px;padding:2px 6px}

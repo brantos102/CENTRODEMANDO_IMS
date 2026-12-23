@@ -557,19 +557,35 @@ async function comprobarAgenda(e){
  }catch(err){d.replaceChildren(nodo('p',err.message));}
 }
 
-async function abrirConsolidadoMysql(){
+async function abrirConsolidadoMysql(lectura=null){
+ const alcance=lectura||ctx;
  const dialog=nodo('dialog',undefined,'consolidado-modal');dialog.setAttribute('aria-label','Consolidado diario de inventarios');
  const titulo=nodo('h2','Inventarios consolidados · MySQL'),estadoCorte=nodo('p'),form=nodo('form',undefined,'barra'),lista=nodo('div',undefined,'consolidado-hoja'),nav=nodo('div',undefined,'barra');
  const sede=nodo('select'),cliente=nodo('select'),resultado=nodo('select'),columna=nodo('select'),buscar=nodo('input');
  sede.setAttribute('aria-label','Sede');cliente.setAttribute('aria-label','Cliente');resultado.setAttribute('aria-label','Estado del inventario');columna.setAttribute('aria-label','Columna para filtrar');buscar.setAttribute('aria-label','Texto a buscar en todo el consolidado');buscar.placeholder='Buscar en todas las filas';buscar.maxLength=200;
- opciones(sede,ctx.perfil.sedes,'Todas mis sedes');opciones(cliente,ctx.clientes,'Todos los clientes');opciones(resultado,['EN_PROCESO','EN_VALIDACION','ENTREGADO'],'Todos los estados');
+ opciones(sede,alcance.perfil.sedes,'Todas mis sedes');opciones(cliente,alcance.clientes,'Todos los clientes');opciones(resultado,['EN_PROCESO','EN_VALIDACION','ENTREGADO'],'Todos los estados');
  const aplicar=nodo('button','Aplicar filtros');aplicar.type='submit';const cerrar=boton('Cerrar',()=>dialog.close());
  form.append(sede,cliente,resultado,columna,buscar,aplicar);dialog.append(titulo,cerrar,nodo('p','Corte diario a las 18:00 Ecuador · lectura de MySQL · filtros sobre todas las filas, no solo la página visible.'),form,estadoCorte,lista,nav);document.body.append(dialog);dialog.addEventListener('close',()=>{dialog.querySelectorAll('table').forEach(t=>t.dispatchEvent(new Event('ims:limpiar-tabla')));dialog.remove();},{once:true});dialog.showModal();
+ if(lectura){
+  cliente.value=lectura.clientes[0].id;cliente.disabled=true;
+  resultado.value='ENTREGADO';resultado.disabled=true;
+  titulo.textContent=lectura.clientes[0].nombre+' · Inventarios entregados';
+  if(lectura.descarga)form.append(lectura.descarga);
+  form.append(boton('Limpiar filtros',()=>{columnasFiltro={};buscar.value='';novedades.checked=false;sede.value='';ordenar='';return cargar(true);}));
+  buscar.oninput=()=>{clearTimeout(timerColumnas);timerColumnas=setTimeout(()=>{if(dialog.open)void cargar(true);},400);};
+ }
  let pagina=0,cursores=[null],corte=null,seq=0,ordenar='',direccion='ASC',columnasFiltro={},timerColumnas;const novedades=nodo('input');novedades.type='checkbox';const etiquetaNovedades=nodo('label','Solo novedades · ocultar correctos');etiquetaNovedades.prepend(novedades);form.append(etiquetaNovedades);novedades.onchange=()=>cargar(true);
  async function cargar(reset=false){
   if(reset){pagina=0;cursores=[null];corte=null;}const n=++seq;estadoCorte.textContent='Consultando consolidado…';lista.replaceChildren();nav.replaceChildren();aplicar.disabled=true;
   const q=new URLSearchParams({sede:sede.value,cliente:cliente.value,estado_inventario:resultado.value,columna:columna.value,buscar:buscar.value,columnas:JSON.stringify(columnasFiltro),novedades:novedades.checked?'1':'0',ordenar,direccion});if(cursores[pagina])q.set('cursor',cursores[pagina]);if(corte)q.set('corte',corte);
-  try{const r=await api('/api/centro/consolidado-mysql?'+q);if(n!==seq||!dialog.open)return;
+  if(lectura){
+   q.set('vista','consolidado');
+   if(lectura.descarga){
+    const exportar=new URLSearchParams(q);exportar.delete('cursor');exportar.set('excel','1');exportar.set('entregados','1');
+    lectura.descarga.href='/api/centro/consulta-clientes?'+exportar;
+   }
+  }
+  try{const r=await api((lectura?'/api/centro/consulta-clientes?':'/api/centro/consolidado-mysql?')+q);if(n!==seq||!dialog.open)return;
    if(!columna.options.length)opciones(columna,r.columnas);corte=r.corte;
    estadoCorte.textContent=r.total.toLocaleString('es-EC')+' filas coincidentes · Página '+(pagina+1)+' · Último cambio de las filas (UTC): '+(r.corte||'Sin datos');
    if(r.resumenSede){
@@ -578,12 +594,12 @@ async function abrirConsolidadoMysql(){
    }
    // Tabla propia: no aplicar el filtro genérico limitado a filas cargadas.
    const table=nodo('table'),thead=nodo('thead'),hr=nodo('tr');table.id='tabla-consolidado-diario';table.dataset.ordenRemoto='true';table.dataset.ordenCampo=ordenar;table.dataset.direccionOrden=direccion;table.addEventListener('ims:orden-tabla',e=>{ordenar=e.detail.campo;direccion=e.detail.direccion;void cargar(true);});table.dataset.busquedaRemota='true';table.dataset.sinBusqueda='true';for(const c of [...r.columnas,'sede','estado_inventario','origen']){const th=nodo('th',c==='estado_inventario'?'ESTADO INVENTARIO':c.toUpperCase());th.dataset.campo=c;hr.append(th);}table.addEventListener('ims:buscar-tabla',e=>{columnasFiltro=e.detail.columnas;seq++;clearTimeout(timerColumnas);timerColumnas=setTimeout(()=>{if(dialog.open)void cargar(true);},500);});thead.append(hr);table.append(thead);const body=nodo('tbody');
-   for(const fila of r.filas){const tr=nodo('tr');for(const c of [...r.columnas,'sede','estado_inventario','origen']){const td=nodo('td',fila[c]??'');td.title=String(fila[c]??'');if(['RESULTADO UNIDADES','RESULTADO SERIES'].includes(c))td.className=fila[c]==='CORRECTO'?'consolidado-correcto':/FALTANTE|SOBRANTE/.test(fila[c]||'')?'consolidado-diferencia':'';tr.append(td);}body.append(tr);}table.append(body);lista.append(table);
+   for(const fila of r.filas){const tr=nodo('tr');for(const c of [...r.columnas,'sede','estado_inventario','origen']){const td=nodo('td',fila[c]??'');td.title=String(fila[c]??'');if(lectura&&['ABC','RESULTADO UNIDADES','RESULTADO SERIES'].includes(c))td.replaceChildren(insigniaIMS(fila[c]));else if(['RESULTADO UNIDADES','RESULTADO SERIES'].includes(c))td.className=fila[c]==='CORRECTO'?'consolidado-correcto':/FALTANTE|SOBRANTE/.test(fila[c]||'')?'consolidado-diferencia':'';tr.append(td);}body.append(tr);}table.append(body);lista.append(table);
    if(!r.filas.length)lista.append(nodo('p','No hay filas que coincidan con los filtros.'));
    const anterior=boton('Anterior',()=>{pagina--;void cargar();}),siguiente=boton('Siguiente',()=>{cursores[pagina+1]=r.cursor;pagina++;void cargar();});anterior.disabled=pagina===0;siguiente.disabled=!r.cursor;nav.append(anterior,siguiente,boton('Actualizar corte',()=>cargar(true)));
   }catch(err){if(n===seq){estadoCorte.textContent=err.message;nav.append(boton('Actualizar',()=>cargar(true)));}}finally{if(n===seq)aplicar.disabled=false;}
  }
- for(const codigo of ctx.perfil.sedes)form.append(boton('Entregados · '+codigo,()=>{
+ if(!lectura)for(const codigo of alcance.perfil.sedes)form.append(boton('Entregados · '+codigo,()=>{
   clearTimeout(timerColumnas);columnasFiltro={};buscar.value='';cliente.value='';novedades.checked=false;
   sede.value=codigo;resultado.value='ENTREGADO';return cargar(true);
  }));
@@ -771,21 +787,7 @@ async function panelLectura(p){
  const consolidado=boton('Consolidado de entregados',()=>{
   const cliente=elegir.value;
   if(!cliente){info.textContent='Selecciona primero un cliente.';return;}
-  const d=nodo('div'),salida=nodo('div',undefined,'scroll'),pie=nodo('div'),paginas=[''];
-  d.append(nodo('p','Solo entregados · Corte diario de las 18:00 de Ecuador'),salida,pie);
-  if(puedeExcel)d.prepend(excel({cliente,entregados:'1'}));
-  detalle(elegir.selectedOptions[0].textContent,d);
-  async function consultar(){
-   salida.textContent='Consultando…';pie.replaceChildren();
-   try{
-    const r=await api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente,entregados:'1',cursor:paginas.at(-1)}));
-    if(!r.filas.length)salida.textContent='Sin entregas en este corte.';
-    else tabla(salida,['Sede','Ref. IMS','Fin','SKU','ABC','Teórico','Físico','Desfase','Resultado'],r.filas.map(f=>[f.sede,f.referencia,f.fecha,f.sku,insigniaIMS(f.abc),formatearCantidad(f.teorico),formatearCantidad(f.fisico),formatearCantidad(f.diferencia),insigniaIMS(f.resultado)]));
-    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();void consultar();}));
-    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);void consultar();}));
-   }catch(e){salida.textContent=e.message;}
-  }
-  void consultar();
+  return abrirConsolidadoMysql({perfil:p.perfil,clientes:[{id:cliente,nombre:elegir.selectedOptions[0].textContent}],descarga:puedeExcel?excel({cliente,entregados:'1'}):null});
  });
  consolidado.disabled=true;
  barra.append(elegir,consolidado,boton('Actualizar',refrescar),boton('Cambiar contraseña',()=>{mostrarVista('perfil');}));
@@ -812,25 +814,49 @@ async function lineasLectura(i){
  busca.type='search';busca.placeholder='SKU, posición o serie';busca.setAttribute('aria-label',busca.placeholder);
  const avance=nodo('div'),estado=nodo('small'),dialog=$('dialog-detalle');
  const tabs=nodo('div',undefined,'barra tabs-lectura');
- let vista='',visor=null;
+ let vista='mapa',visor=null,exacta='',posiciones=[],refrescarLista;
+ d.classList.add('lectura-operativa');
+ const marca=nodo('div',undefined,'marca-lectura'),logo=nodo('img'),ubicacion=nodo('strong');
+ logo.src='/assets/itsa-marca.svg';logo.alt='Itsanet IMS';
+ marca.append(logo,nodo('strong',i.codigo+' · '+i.cliente),avance,estado);
+ const selector=nodo('select');selector.setAttribute('aria-label','Posición de conteo');
+ selector.onchange=()=>cambiar('conteo',selector.value);
+ form.prepend(selector);
+ function opcionesPosicion(){
+  opciones(selector,posiciones.filter(p=>p.posicion).map(p=>p.posicion),'Todas las posiciones');
+  selector.value=exacta;
+ }
  function cerrarMapa(){visor?.destruir();visor=null;}
- function cambiar(key,posicion=''){
-  cerrarMapa();vista=key;texto=busca.value=posicion;paginas.length=1;
-  form.hidden=!!vista;
+ function cambiar(key,posicion='',consulta=''){
+  cerrarMapa();vista=key;exacta=posicion;texto=busca.value=consulta;paginas.length=1;
+  opcionesPosicion();
+  form.hidden=!['','conteo','traza'].includes(vista);
   for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.vista===vista));
   return cargar();
  }
- for(const [key,label] of [['','Tabla'],['mapa','Mapa 3D'],['analisis','Análisis'],['series','Series registradas']]){
-  const b=boton(label,()=>cambiar(key));b.dataset.vista=key;b.setAttribute('aria-pressed',String(!key));tabs.append(b);
+ for(const [key,label] of [['mapa','Inicio'],['conteo','Conteo'],['','Tabla'],['series','Series'],['analisis','Análisis'],['adicionales','Adicionales'],['traza','Revisar trazabilidad']]){
+  const b=boton(label,()=>cambiar(key));b.dataset.vista=key;b.setAttribute('aria-pressed',String(key===vista));tabs.append(b);
  }
- function analizar(ps){
+ tabs.append(boton('Cambiar inventario',()=>dialog.close()));
+ function analizar(ps,datos){
+  const tarjetas=nodo('div',undefined,'efectividad-lector');
+  for(const [campo,titulo,kpi] of [['unidades','Unidades','efectividadUnidades'],['referencias','Referencias','efectividadRef'],['posiciones','Posiciones','efectividadPos']]){
+   if(!datos)continue;
+   const tarjeta=nodo('article'),barra=nodo('progress'),porcentaje=datos.kpis[kpi];
+   barra.max=100;barra.value=Number(porcentaje);
+   tarjeta.append(nodo('b','Efectividad · '+titulo),nodo('strong',porcentaje.replace('.',',')+' %'),barra);
+   for(const [k,label] of [['total','Totales a contar'],['validadas','Validadas'],['conDiferencia','Con diferencia'],['faltantes','Faltantes'],['sobrantes','Sobrantes']]){
+    const linea=nodo('div',label);linea.append(nodo('b',formatearCantidad(datos.detalleEfectividad[campo][k])));tarjeta.append(linea);
+   }
+   tarjetas.append(tarjeta);
+  }
   const resumen=nodo('div',undefined,'barra');
   for(const [campo,label] of [['correctas','CORRECTO'],['faltantes','FALTANTE'],['sobrantes','SOBRANTE'],['pendientes','PENDIENTE']]){
    const marca=insigniaIMS(label);marca.append(' · '+ps.reduce((n,p)=>n+p[campo],0));resumen.append(marca);
   }
   tabla(salida,['Posición','Avance','Líneas','C1','C2','Final','Correcto','Faltante','Sobrante','Pendiente'],ps.map(p=>[
    p.posicion?boton(p.posicion,()=>cambiar('',p.posicion)):'Sin posición',p.avance+' %',p.lineas,p.c1,p.c2,p.c3,p.correctas,p.faltantes,p.sobrantes,p.pendientes]));
-  salida.prepend(resumen);
+  salida.prepend(tarjetas,resumen);
  }
  async function mapa(r,actual){
   if(!visor){
@@ -838,10 +864,25 @@ async function lineasLectura(i){
    const {crearVisorAlmacen}=await import('./visor-almacen-3d.mjs');
    if(actual!==turno)return;
    const host=nodo('div'),raiz=host.attachShadow({mode:'open'}),css=nodo('link'),caja=nodo('div');
-   css.rel='stylesheet';css.href='/assets/ims.css';raiz.append(css,caja);salida.replaceChildren(host);
-   visor=crearVisorAlmacen(caja,{alcance:'INVENTARIO',etiquetaPosicion:'Ver líneas',alContarPosicion:p=>cambiar('',p.posicion)});
+   css.rel='stylesheet';css.href='/assets/ims.css';raiz.append(css,caja);const layout=nodo('div',undefined,'inicio-lector'),lateral=nodo('aside'),filtro=nodo('input'),lista=nodo('div'),sku=nodo('input');
+   filtro.placeholder='Buscar ubicación';sku.placeholder='SKU o serie';
+   const abrir=()=>{const valor=sku.value.trim();void cambiar('','',valor);};
+   sku.onkeydown=e=>{if(e.key==='Enter')abrir();};
+   lateral.append(nodo('h3','Búsqueda rápida'),sku,boton('Buscar líneas',abrir),nodo('h3','Registros generales'),filtro,lista);
+   refrescarLista=()=>{
+    const scroll=lista.scrollTop;
+    lista.replaceChildren(...posiciones.filter(p=>p.posicion&&p.posicion.toUpperCase().includes(filtro.value.trim().toUpperCase())).map(p=>{
+     const b=boton(p.posicion,()=>cambiar('conteo',p.posicion));
+     b.append(nodo('small',p.c1+' / '+p.lineas+' con C1 · C2 '+p.c2+' · C3 '+p.c3));
+     b.onmouseenter=()=>visor?.resaltarPosiciones([p.posicion]);b.onmouseleave=()=>visor?.resaltarPosiciones([]);
+     return b;
+    }));lista.scrollTop=scroll;
+   };
+   filtro.oninput=refrescarLista;layout.append(lateral,host);salida.replaceChildren(layout);
+   visor=crearVisorAlmacen(caja,{alcance:'INVENTARIO',etiquetaPosicion:'Ver líneas',alContarPosicion:p=>cambiar('conteo',p.posicion)});
    visor.establecerPerfil(r.perfil);visor.establecerProgreso(r.posiciones);visor.establecerDatos(r.geometria);
   }else visor.establecerProgreso(r.posiciones);
+  refrescarLista();
   pie.append(nodo('span','Solo posiciones autorizadas · Doble clic para consultar líneas'));
  }
  let texto='',turno=0,ocupado=false;const paginas=[''];
@@ -849,17 +890,22 @@ async function lineasLectura(i){
   ocupado=true;
   const actual=++turno;
   const q=new URLSearchParams({cliente:i.cliente_id,inventario:i.id,cursor:paginas.at(-1),buscar:texto});
-  if(vista)q.set('vista',visor?'analisis':vista);
+  if(exacta)q.set('posicion',exacta);
+  if(['mapa','analisis','series','adicionales'].includes(vista))q.set('vista',visor?'analisis':vista);
   if(!auto){salida.textContent='Consultando…';pie.replaceChildren();}
   try{
    const r=await api('/api/centro/consulta-clientes?'+q);if(actual!==turno)return;
    if(!r.avance)throw new Error('Inventario no disponible. Actualiza tus clientes.');
+   if(r.posiciones){posiciones=r.posiciones;opcionesPosicion();}
+   ubicacion.textContent='UBICACIÓN · '+(exacta||'Todas las ubicaciones')+'   ·   '+r.avance.total+' líneas · '+(r.avance.total-r.avance.contadas)+' sin C1';
    avance.replaceChildren(avanceLectura(r.avance));
    estado.textContent=r.avance.estado.replaceAll('_',' ')+' · Actualizado '+new Date().toLocaleTimeString('es-EC')+' · Cada 15 s';
    const scroll=[salida.scrollLeft,salida.scrollTop];
    pie.replaceChildren();
    if(vista==='mapa'){await mapa(r,actual);return;}
-   if(vista==='analisis')analizar(r.posiciones);
+   if(vista==='analisis')analizar(r.posiciones,r.analisis);
+   else if(vista==='adicionales')tabla(salida,['SKU','Descripción','Posición','Serie','Lote','Cantidad','Observación'],r.items.map(x=>[x.sku,x.descripcion,x.posicion,x.serie,x.lote,formatearCantidad(x.cantidad),x.observacion]));
+   else if(vista==='traza')tabla(salida,['SKU','Posición','Última operación IMS','Usuario','C1','C2','Final','Ajuste'],r.lineas.map(x=>[x.sku,x.posicion,x.ultimaOperacion?.fecha||'Sin registro local',x.ultimaOperacion?.usuario||'—',...[x.conteo_1,x.conteo_2,x.conteo_final,x.ajuste].map(formatearCantidad)]));
    else if(vista==='series')tabla(salida,['Serie','SKU','Posición','Registro IMS'],r.series.map(x=>[x.serie,x.sku||'—',x.posicion,x.creado_en?.slice(0,19)]));
    else tabla(salida,['SKU','ABC','Descripción','Posición','Resultado','Teórico','C1','C2','Final','Ajuste','Físico','Desfase','Serie','Lote','Última operación IMS','Usuario'],
     r.lineas.map(x=>[x.sku,insigniaIMS(x.abc),x.descripcion,x.posicion,insigniaIMS(x.resultado),
@@ -868,13 +914,13 @@ async function lineasLectura(i){
    if(vista==='analisis')return;
    if(auto)salida.scrollTo(...scroll);
    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();return cargar();}));
-   pie.append(nodo('span',(r.series||r.lineas).length?'Página '+paginas.length:'Sin coincidencias'));
+   pie.append(nodo('span',(r.items||r.series||r.lineas).length?'Página '+paginas.length:'Sin coincidencias'));
    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);return cargar();}));
   }catch(e){if(actual===turno){cerrarMapa();avance.replaceChildren();pie.replaceChildren();estado.textContent='Consulta interrumpida';salida.textContent=e.message;}}
   finally{if(actual===turno)ocupado=false;}
  }
  form.append(busca,nodo('button','Buscar'));form.onsubmit=e=>{e.preventDefault();paginas.length=1;texto=busca.value;void cargar();};
- d.append(avance,estado,tabs,form,salida,pie);detalle('ITSANET IMS · '+i.codigo+' · '+i.cliente+' · Solo lectura',d);
+ d.append(marca,ubicacion,tabs,form,salida,pie);form.hidden=true;detalle('Ventana de conteo · Solo lectura',d);
  const reloj=setInterval(()=>{
   if(!dialog.open||!d.isConnected){clearInterval(reloj);return;}
   if(!document.hidden&&!ocupado&&!salida.contains(document.activeElement))void cargar(true);

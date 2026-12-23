@@ -164,7 +164,9 @@ ORIGEN_LECTORES = '8fc2541fd161070d460d770d3cd5ad67d976a808'
 ORIGEN_PANEL = '6f334cfaaa3be7cd3ca1a51105363b1dee034145'
 ORIGEN_SEGUIMIENTO = 'fb22c9debed28cab78f90d3600e76a98238a901b'
 ORIGEN_GANTT = 'd6490b35947e2acf76e6ba8001c8bd8aa2e774f7'
+ORIGEN_VISOR = 'b6d6f0dbbf0f879d69133830096a853f04ca6837'
 ORIGENES_CONTEO = (
+    ORIGEN_VISOR,
     ORIGEN_GANTT,
     ORIGEN_SEGUIMIENTO,
     ORIGEN_PANEL,
@@ -308,7 +310,7 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
             p.escribir(destino, contenido)
     validar_entorno(datos, revision)
     erp.validar_entorno(release, datos, revision, creacion=True)
-    if anterior in (ORIGEN_CON_ESQUEMA_ACTUAL, ORIGEN_VISUAL, ORIGEN_LECTORES, ORIGEN_PANEL, ORIGEN_SEGUIMIENTO, ORIGEN_GANTT):
+    if anterior in (ORIGEN_CON_ESQUEMA_ACTUAL, ORIGEN_VISUAL, ORIGEN_LECTORES, ORIGEN_PANEL, ORIGEN_SEGUIMIENTO, ORIGEN_GANTT, ORIGEN_VISOR):
         # Misma estructura y permisos. Comprobar sin repetir DDL ni GRANT.
         validar_privilegios(completo=True)
         return

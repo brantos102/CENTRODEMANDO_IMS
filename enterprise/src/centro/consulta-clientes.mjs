@@ -1,4 +1,5 @@
-import {resultadoWms} from '../dominio/analisis-wms.mjs';
+import {consolidadoAsignado} from './consolidado-visor.mjs';
+import {resultadoWms,analisisWms} from '../dominio/analisis-wms.mjs';
 import {posicionesWms} from '../dominio/posiciones-wms.mjs';
 import {destinoReporte} from './destinos-reportes.mjs';
 import {completarABC} from '../mysql/abc.mjs';
@@ -36,9 +37,13 @@ export async function consultarClientes(c,p,pf,q){
  const ids=(await asignaciones(c,[p.actorId])).get(p.actorId)||[];
  if(!ids.length||!pf.sedes.length){exigir(!q.inventario&&!q.cliente,'SIN_PERMISO','Sin clientes asignados.');return {inventarios:[],clientes:[]};}
  const detalle=!!q.inventario,excel=q.excel==='1';
- if(excel)exigir(pf.modulos.reportes!==false&&q.cliente&&!q.cursor&&!q.buscar&&!q.resumenSKU&&!q.agenda&&(detalle||q.entregados==='1'),'SIN_PERMISO','Descarga no autorizada.');
+ if(excel)exigir(pf.modulos.reportes!==false&&q.cliente&&!q.cursor&&(!q.buscar||q.vista==='consolidado')&&!q.resumenSKU&&!q.agenda&&(detalle||q.entregados==='1'),'SIN_PERMISO','Descarga no autorizada.');
  if(detalle){uuid(q.inventario);uuid(q.cliente);}
  if(q.cliente)exigir(ids.includes(q.cliente),'SIN_PERMISO','Cliente no autorizado.');
+ if(q.vista==='consolidado'){
+  exigir(q.cliente&&!detalle,'SIN_PERMISO','Selecciona un cliente autorizado.');
+  return consolidadoAsignado(c,pf,q,q.cliente);
+ }
  if(q.entregados==='1'){
   exigir(q.cliente&&!detalle&&pf.modulos.analitica!==false,'SIN_PERMISO','Selecciona una cuenta autorizada.');
   if(q.cursor)uuid(q.cursor);
@@ -74,7 +79,7 @@ export async function consultarClientes(c,p,pf,q){
  const alcance=`i.sede IN (${pf.sedes.map(()=>'?').join(',')}) AND ic.cliente_id IN (${clientes.map(()=>'?').join(',')}) AND COALESCE(n.borrador,0)=0`;
  if(detalle){
   if(q.vista){
-   exigir(!excel&&['mapa','analisis','series'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
+   exigir(!excel&&['mapa','analisis','series','adicionales'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
    const [filas]=await c.execute(`SELECT i.sede,i.estado,l.sku,d.posicion,x.categoria,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
     ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
     WHERE ${alcance} AND i.id=?`,[...valores,q.inventario]);
@@ -83,6 +88,11 @@ export async function consultarClientes(c,p,pf,q){
    for(const [k,campo] of [['contadas','conteo_1'],['recontadas','conteo_2'],['finales','conteo_final']])
     avance[k]=filas.filter(f=>f[campo]!=null).length;
    avance.estado=filas[0].estado;
+   if(q.vista==='adicionales'){
+    if(q.cursor)uuid(q.cursor);
+    const [items]=await c.execute('SELECT id,sku,descripcion,posicion,serie,lote,cantidad,observacion,creado_en FROM ims_nat_hallazgo WHERE inventario_id=? AND cliente_id=? AND id>? ORDER BY id LIMIT 101',[q.inventario,q.cliente,q.cursor||'']);
+    return {avance,items:items.slice(0,100),siguiente:items.length>100?items[99].id:null};
+   }
    if(q.vista==='series'){
     if(q.cursor)uuid(q.cursor);
     const [series]=await c.execute(`SELECT s.id,s.serie,s.posicion,s.creado_en,l.sku FROM ims_nat_serie s
@@ -91,7 +101,7 @@ export async function consultarClientes(c,p,pf,q){
     return {avance,series:series.slice(0,100),siguiente:series.length>100?series[99].id:null};
    }
    const posiciones=posicionesWms(filas);
-   if(q.vista==='analisis')return {avance,posiciones};
+   if(q.vista==='analisis')return {avance,posiciones,analisis:analisisWms(filas)};
    const sede=filas[0].sede,permitidas=new Set(posiciones.map(p=>p.posicion).filter(Boolean));
    const [catalogo]=await c.execute(`SELECT f.datos FROM ims_cm_catalogo_actual a JOIN ims_cm_catalogo_fila f
     ON f.catalogo_id=a.catalogo_id WHERE a.sede=? AND a.tipo='WTW' ORDER BY f.numero`,[sede]);
@@ -125,8 +135,8 @@ export async function consultarClientes(c,p,pf,q){
    CASE WHEN EXISTS(SELECT 1 FROM ims_op_inventario_cliente otro WHERE otro.inventario_id=i.id AND otro.cliente_id<>ic.cliente_id)
    THEN NULL ELSE i.codigo_operativo END codigo,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,x.ajuste,l.conteo_1,l.conteo_2,l.conteo_final
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
-   WHERE ${alcance} AND i.id=? AND l.id>? ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
-   ORDER BY l.id LIMIT ${excel?100001:101}`,[...valores,q.inventario,q.cursor||'',...(buscar?[buscar,buscar,buscar]:[])]);
+   WHERE ${alcance} AND i.id=? AND l.id>?${q.posicion?' AND d.posicion=?':''} ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
+   ORDER BY l.id LIMIT ${excel?100001:101}`,[...valores,q.inventario,q.cursor||'',...(q.posicion?[q.posicion]:[]),...(buscar?[buscar,buscar,buscar]:[])]);
   for(const fila of rows)fila.codigo??='Mixto · '+q.inventario.slice(0,8);
   if(excel){
    exigir(rows.length,'SIN_PERMISO','No hay líneas autorizadas para descargar.');
@@ -172,6 +182,7 @@ export async function consultarClientes(c,p,pf,q){
 }
 
 export function hojaLectura(r){
+ if(r.columnas&&r.filas)return {nombre:'Entregados',formato:true,filas:[r.columnas,...r.filas.map(f=>r.columnas.map(k=>String(f[k]??'')))]};
  const consolidado=!!r.filas;
  const campos=consolidado?
   ['sede','referencia','fecha','sku','abc','teorico','fisico','diferencia','resultado']:
