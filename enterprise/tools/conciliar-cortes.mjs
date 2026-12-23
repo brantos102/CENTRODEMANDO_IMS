@@ -44,7 +44,7 @@ export function validarHoja(rows,[codigo,fecha,n,huella],archivo,interpretar,res
 async function main(){
  const modulo=r=>import(pathToFileURL(process.cwd()+'/src/'+r+'.mjs'));
  const {crearPoolConteos,guardarConteo}=await modulo('mysql/conteos');
- const {transaccionOperativa,ejecutarOperacion}=await modulo('mysql/operacion-nativa');
+ const {transaccionOperativa,ejecutarOperacion,consultarOperacion}=await modulo('mysql/operacion-nativa');
  const {obtenerConector}=await modulo('centro/conectores');
  const {perfilCentro}=await modulo('centro/servicio');
  const {datosReporteAutorizado}=await modulo('centro/reportes');
@@ -135,9 +135,17 @@ async function main(){
    }
    return true;
   });
+  async function revisar(final){
+   for(const {id,corte} of fuentes){
+    const {estado,avance,kpis,coincidencias}=await consultarOperacion(pool,p,id,{analisis:true});
+    console.log(final?'IMS DESPUÉS':'IMS ANTES',corte[0],JSON.stringify({estado,avance,kpis,coincidencias}));
+    if(final)validar(estado==='ENTREGADO'&&coincidencias===corte[2]&&avance.contadas===corte[2]&&['efectividadUnidades','efectividadRef','efectividadPos'].every(k=>Number(kpis[k])===100),'Revisar Análisis después de guardar '+corte[0]+'. No repetir la entrega.');
+   }
+  }
+  await revisar(false);
   const firma=await ejecutar(null);
   if(process.argv[2]!==firma){console.log('Solo revisión. Firma del plan:',firma);return;}
-  await ejecutar(firma);console.log('Ambos cortes verificados al 100 % y entregados en IMS.');
+  await ejecutar(firma);console.log('Transacción confirmada. Comprobando la vista de Análisis…');await revisar(true);console.log('Ambos cortes verificados al 100 % y entregados en IMS.');
  }finally{await pool.end();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Detenido:',e.seguro||e.codigo||e.code||'Comprobación pendiente');process.exitCode=1;});
