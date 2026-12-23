@@ -663,8 +663,9 @@ async function panelLectura(p){
  filtros.append(sede,situacion,buscar);
  tablaLista.before(nodo('h2','Inventarios actuales e históricos'),filtros);
  panel.append(agenda);
- let datos=[],eventos=[];
+ let datos=null,eventos=null;
  function pintarAgenda(){
+  if(!eventos)return;
   const semana=rango.value==='semana',todo=rango.value==='todo';
   fecha.hidden=!semana;mes.hidden=todo||semana;anterior.hidden=siguiente.hidden=todo;
   const desde=lunes(fecha.value||hoy()),hasta=sumar(desde,6),periodo=(mes.value||hoy()).slice(0,rango.value==='anio'?4:7);
@@ -681,6 +682,7 @@ async function panelLectura(p){
   return enlace('Descargar Excel','/api/centro/consulta-clientes?'+new URLSearchParams({...q,excel:'1'}),'lector-excel');
  }
  function pintar(){
+  if(!datos)return;
   const texto=buscar.value.trim().toLocaleUpperCase('es');
   const lista=datos.filter(i=>(!sede.value||sede.value===i.sede)&&(!situacion.value||i.estado===situacion.value)&&
    (i.codigo+' '+i.cliente).toLocaleUpperCase('es').includes(texto));
@@ -729,16 +731,19 @@ async function panelLectura(p){
    for(const c of r.clientes)if(c.hoja&&(!cliente||cliente===c.id)){
     const a=enlace('Google Sheets · '+c.nombre,c.hoja);a.target='_blank';a.rel='noopener noreferrer';hojas.append(a);
    }
-   pintar();eventos=[];agendaLista.replaceChildren();nota.textContent='Consultando cronograma…';
-   if(!r.clientes.length){pintarAgenda();return;}
+   pintar();eventos=null;agendaLista.replaceChildren();nota.textContent='Consultando cronograma…';
+   if(!r.clientes.length){eventos=[];pintarAgenda();return;}
    try{
     const calendario=await api('/api/centro/consulta-clientes?agenda=1'+(cliente?'&cliente='+encodeURIComponent(cliente):''));
     if(turno===consulta){eventos=calendario.eventos;pintarAgenda();}
    }catch(e){if(turno===consulta)nota.textContent='Cronograma no disponible. '+e.message;}
   }catch(e){
    if(turno!==consulta)return;
-   datos=[];eventos=[];consolidado.disabled=true;indicadores.replaceChildren();hojas.replaceChildren();tablaLista.replaceChildren();
-   agendaLista.replaceChildren();nota.textContent='';info.textContent='No se pudo consultar el panel. '+e.message;
+   datos=null;eventos=null;
+   opciones(elegir,[],'Consulta no disponible');elegir.disabled=true;
+   opciones(situacion,[],'Todos los estados');
+   consolidado.disabled=true;indicadores.replaceChildren();hojas.replaceChildren();tablaLista.replaceChildren();
+   agendaLista.replaceChildren();nota.textContent='';info.textContent='No se pudo consultar el panel. Pulsa Actualizar para reintentar.';
    if(e.status===401){clearInterval(intervaloConsulta);location.reload();}
   }
  }

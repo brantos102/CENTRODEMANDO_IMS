@@ -87,10 +87,11 @@ export async function consultarClientes(c,p,pf,q){
   exigir(buscar.length<=120);
   const [rows]=await c.execute(`SELECT i.sede,cl.nombre cliente,i.estado,
    CASE WHEN EXISTS(SELECT 1 FROM ims_op_inventario_cliente otro WHERE otro.inventario_id=i.id AND otro.cliente_id<>ic.cliente_id)
-   THEN CONCAT('Mixto · ',LEFT(i.id,8)) ELSE i.codigo_operativo END codigo,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
+   THEN NULL ELSE i.codigo_operativo END codigo,l.cliente_id,l.id,l.sku,d.descripcion,d.posicion,d.lote,d.serie,x.abc,x.depot,l.conteo_1,l.conteo_2,l.conteo_final
    ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id
    WHERE ${alcance} AND i.id=? AND l.id>? ${buscar?"AND (LOCATE(?,l.sku)>0 OR LOCATE(?,d.posicion)>0 OR LOCATE(?,d.serie)>0)":''}
    ORDER BY l.id LIMIT ${excel?100001:101}`,[...valores,q.inventario,q.cursor||'',...(buscar?[buscar,buscar,buscar]:[])]);
+  for(const fila of rows)fila.codigo??='Mixto · '+q.inventario.slice(0,8);
   if(excel){
    exigir(rows.length,'SIN_PERMISO','No hay líneas autorizadas para descargar.');
    exigir(rows.length<=100000,'SOLICITUD_INVALIDA','El inventario excede las 100.000 filas.');
@@ -114,10 +115,11 @@ export async function consultarClientes(c,p,pf,q){
  // El código operativo de un documento mixto puede contener nombres ajenos.
  const [inventarios]=await c.execute(`SELECT i.id,i.sede,i.estado,ic.cliente_id,cl.nombre cliente,n.fecha_inicio,n.fecha_entrega,
  CASE WHEN EXISTS(SELECT 1 FROM ims_op_inventario_cliente otro WHERE otro.inventario_id=i.id AND otro.cliente_id<>ic.cliente_id)
- THEN CONCAT('Mixto · ',LEFT(i.id,8)) ELSE i.codigo_operativo END codigo,
+ THEN NULL ELSE i.codigo_operativo END codigo,
  COUNT(*) total,COUNT(l.conteo_1) contadas,COUNT(l.conteo_2) recontadas,COUNT(l.conteo_final) finales
  ${base} WHERE ${alcance} GROUP BY i.id,i.sede,i.estado,ic.cliente_id,cl.nombre,n.fecha_inicio,n.fecha_entrega,i.codigo_operativo
  ORDER BY n.fecha_inicio DESC,i.id,cl.nombre`,valores);
+ for(const fila of inventarios)fila.codigo??='Mixto · '+fila.id.slice(0,8);
  const [catalogo]=await c.execute('SELECT id,nombre FROM ims_op_cliente WHERE id IN ('+ids.map(()=>'?').join(',')+') ORDER BY nombre',ids);
  if(pf.sedes.includes('UIO')&&pf.modulos.analitica!==false){
   for(const cliente of catalogo){

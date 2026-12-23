@@ -14,9 +14,8 @@ test('lectores solo consultan datos propios y cambian su clave',()=>{
 });
 test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y revocación',async()=>{
  const db=new DatabaseSync(':memory:');
- db.function('CONCAT',(a,b)=>a+b);
  db.function('LOCATE',(a,b)=>b?.indexOf(a)+1||0);
- const c={execute:(sql,args)=>[db.prepare(sql.replace(' COLLATE utf8mb4_0900_bin','').replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)').replace('LEFT(i.id,8)','substr(i.id,1,8)')).all(...args)]};
+ const c={execute:(sql,args)=>[db.prepare(sql.replace(' COLLATE utf8mb4_0900_bin','').replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)')).all(...args)]};
  const a=id(),b=id(),i=id(),j=id(),actorId=id();
  db.exec(`CREATE TABLE ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues,creado_en INTEGER PRIMARY KEY);
  CREATE TABLE ims_op_operacion(linea_id,inventario_id,actor_id,operacion_id,creado_en);
