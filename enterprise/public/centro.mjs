@@ -637,40 +637,118 @@ async function panelLectura(p){
    detalle('Preparar correo',d);
   }catch(e){info.textContent=e.message;}
  }
+ const filtros=nodo('div',undefined,'barra'),sede=nodo('select'),situacion=nodo('select'),buscar=nodo('input');
+ const agenda=nodo('section'),mes=nodo('input'),agendaLista=nodo('div',undefined,'scroll'),nota=nodo('p');
+ const puedeExcel=p.perfil.modulos?.reportes!==false;
+ opciones(sede,p.perfil.sedes,'Todas las sedes');sede.setAttribute('aria-label','Sede');
+ situacion.setAttribute('aria-label','Estado del inventario');
+ buscar.type='search';buscar.placeholder='Buscar inventario o cliente';buscar.setAttribute('aria-label',buscar.placeholder);
+ mes.type='month';mes.setAttribute('aria-label','Mes del cronograma');
+ const rango=nodo('select'),fecha=nodo('input'),estadoAgenda=nodo('select');
+ opciones(rango,[{id:'todo',nombre:'Todas las fechas'},{id:'semana',nombre:'Semana'},{id:'mes',nombre:'Mes'},{id:'anio',nombre:'Año'}]);
+ rango.setAttribute('aria-label','Periodo del cronograma');fecha.type='date';fecha.value=hoy();fecha.setAttribute('aria-label','Fecha del cronograma');
+ mes.value=fecha.value.slice(0,7);estadoAgenda.setAttribute('aria-label','Estado del evento');
+ const cambiarPeriodo=n=>{
+  if(rango.value==='semana')fecha.value=sumar(fecha.value||hoy(),7*n);
+  else{
+   const d=new Date((mes.value||hoy().slice(0,7))+'-01T12:00Z');
+   d.setUTCMonth(d.getUTCMonth()+n*(rango.value==='anio'?12:1));mes.value=d.toISOString().slice(0,7);
+  }
+  pintarAgenda();
+ };
+ const anterior=boton('Anterior',()=>cambiarPeriodo(-1)),siguiente=boton('Siguiente',()=>cambiarPeriodo(1));
+ const filaMes=nodo('div',undefined,'barra');filaMes.append(rango,anterior,fecha,mes,siguiente,estadoAgenda);
+ agenda.append(nodo('h2','Cronograma de mis clientes'),filaMes,nota,agendaLista);
+ rango.onchange=fecha.onchange=estadoAgenda.onchange=pintarAgenda;
+ filtros.append(sede,situacion,buscar);
+ tablaLista.before(nodo('h2','Inventarios actuales e históricos'),filtros);
+ panel.append(agenda);
+ let datos=[],eventos=[];
+ function pintarAgenda(){
+  const semana=rango.value==='semana',todo=rango.value==='todo';
+  fecha.hidden=!semana;mes.hidden=todo||semana;anterior.hidden=siguiente.hidden=todo;
+  const desde=lunes(fecha.value||hoy()),hasta=sumar(desde,6),periodo=(mes.value||hoy()).slice(0,rango.value==='anio'?4:7);
+  const previo=estadoAgenda.value;
+  opciones(estadoAgenda,[...new Set(eventos.map(e=>e.estado).filter(Boolean))],'Todos los estados');
+  estadoAgenda.value=[...estadoAgenda.options].some(o=>o.value===previo)?previo:'';
+  const filas=eventos.filter(e=>(!sede.value||e.sede===sede.value)&&(!estadoAgenda.value||e.estado===estadoAgenda.value)&&
+   (todo||(semana?e.fecha_inicio<=hasta&&fin(e)>=desde:e.fecha_inicio.slice(0,periodo.length)<=periodo&&fin(e).slice(0,periodo.length)>=periodo)));
+  nota.textContent=(semana?fmt(desde)+' – '+fmt(hasta)+' · ':'')+(filas.length?filas.length+' eventos · Solo lectura':'Sin eventos para esta selección.');
+  tabla(agendaLista,['Inicio','Fin','Sede','Cliente','Actividad','Responsable','Prioridad','Estado','Avance'],
+   filas.map(e=>[e.fecha_inicio,fin(e),e.sede,e.cliente,e.titulo,e.responsable_nombre||'Sin asignar',e.prioridad,e.estado,e.avance==null?'—':Number(e.avance)+' %']));
+ }
+ function excel(q){
+  return enlace('Descargar Excel','/api/centro/consulta-clientes?'+new URLSearchParams({...q,excel:'1'}),'lector-excel');
+ }
+ function pintar(){
+  const texto=buscar.value.trim().toLocaleUpperCase('es');
+  const lista=datos.filter(i=>(!sede.value||sede.value===i.sede)&&(!situacion.value||i.estado===situacion.value)&&
+   (i.codigo+' '+i.cliente).toLocaleUpperCase('es').includes(texto));
+  indicadores.replaceChildren();
+  const unicos=filas=>new Set(filas.map(i=>i.id)).size;
+  const activos=lista.filter(i=>i.estado==='EN_PROCESO');
+  const sum=k=>activos.reduce((n,i)=>n+Number(i[k]),0);
+  const cards=[['Inventarios',unicos(lista)],['En proceso',unicos(activos)],['En validación',unicos(lista.filter(i=>i.estado==='EN_VALIDACION'))],
+   ['Entregados',unicos(lista.filter(i=>i.estado==='ENTREGADO'))],['Cancelados',unicos(lista.filter(i=>i.estado==='CANCELADO'))],
+   ['Avance C1 en proceso',sum('total')?(100*sum('contadas')/sum('total')).toFixed(1)+' %':'—']];
+  for(const [label,total] of cards){
+   const tarjeta=nodo('article');tarjeta.append(nodo('span',label),nodo('strong',String(total)));indicadores.append(tarjeta);
+  }
+  if(!lista.length){tablaLista.textContent='Sin inventarios visibles con esta selección.';return;}
+  tabla(tablaLista,['Cliente','Sede','Inventario','Inicio','Entrega','Estado','Avance C1','Líneas C1','Reconteos','Finales','Detalle'],lista.map(i=>{
+   const box=nodo('div'),bar=nodo('progress');bar.max=Number(i.total)||1;bar.value=Number(i.contadas);
+   box.append(bar,nodo('small',(100*bar.value/bar.max).toFixed(1)+' %'));
+   const d=nodo('div',undefined,'acciones-lector');
+   d.append(boton('Ver líneas',()=>lineasLectura(i)));
+   if(puedeExcel)d.append(excel({cliente:i.cliente_id,inventario:i.id}));
+   if(p.perfil.rol==='COORDINADOR')d.append(boton('Preparar correo',()=>redactar(i)));
+   return [i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'—').slice(0,10),String(i.fecha_entrega||'—').slice(0,10),i.estado,box,i.contadas+' / '+i.total,i.recontadas,i.finales,d];
+  }));
+ }
+ sede.onchange=()=>{pintar();pintarAgenda();};situacion.onchange=pintar;buscar.oninput=pintar;mes.onchange=pintarAgenda;
  async function refrescar(){
-  if(document.hidden||!panel.isConnected)return;
-  const turno=++consulta,cliente=elegir.value;
+  if(!panel.isConnected)return;
+  const turno=++consulta;
+  info.textContent='Consultando asignaciones…';
   try{
-   const r=await api('/api/centro/consulta-clientes'+(cliente?'?cliente='+encodeURIComponent(cliente):''));
-   if(turno!==consulta)return;
-   opciones(elegir,r.clientes,'Todos mis clientes');elegir.value=cliente;
-   info.textContent=r.clientes.length?'Actualizado '+new Date().toLocaleTimeString('es-EC')+' · '+r.inventarios.length+' registros':'Sin clientes asignados. Solicita acceso a Administración.';
-   indicadores.replaceChildren();hojas.replaceChildren();
-   const estados=new Map();
-   for(const i of r.inventarios){
-    if(!estados.has(i.estado))estados.set(i.estado,new Set());
-    estados.get(i.estado).add(i.id);
-   }
-   for(const [estado,ids] of estados){
-    const tarjeta=nodo('article');tarjeta.append(nodo('strong',String(ids.size)),nodo('span',estado.replaceAll('_',' ')));indicadores.append(tarjeta);
-   }
+   const r=await api('/api/centro/consulta-clientes');
+   if(turno!==consulta||!panel.isConnected)return;
+   const previo=elegir.value;
+   opciones(elegir,r.clientes,r.clientes.length?'Todos mis clientes':'Sin clientes asignados');
+   elegir.value=r.clientes.length===1?r.clientes[0].id:r.clientes.some(c=>c.id===previo)?previo:'';
+   elegir.disabled=!r.clientes.length;
+   const cliente=elegir.value;
+   consolidado.disabled=!cliente;consolidado.hidden=p.perfil.modulos?.analitica===false;
+   info.textContent=!r.clientes.length?'Sin asignaciones activas. Administración debe revisar Usuarios → Clientes autorizados y sedes.':
+    r.clientes.length+' clientes asignados · '+new Date().toLocaleTimeString('es-EC')+(!cliente?' · Elige un cliente para ver su consolidado.':'');
+   datos=r.inventarios.filter(i=>!cliente||i.cliente_id===cliente);
+   const previoEstado=situacion.value;
+   opciones(situacion,[...new Set(['EN_PROCESO','EN_VALIDACION','ENTREGADO','CANCELADO',...datos.map(i=>i.estado)])].map(id=>({id,nombre:id.replaceAll('_',' ')})),'Todos los estados');
+   situacion.value=previoEstado;
+   hojas.replaceChildren();
    for(const c of r.clientes)if(c.hoja&&(!cliente||cliente===c.id)){
     const a=enlace('Google Sheets · '+c.nombre,c.hoja);a.target='_blank';a.rel='noopener noreferrer';hojas.append(a);
    }
-   tabla(tablaLista,['Cliente','Sede','Inventario','Inicio','Estado','Avance C1','Líneas C1','Reconteos','Finales','Detalle'],r.inventarios.map(i=>[
-    i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'').slice(0,10),i.estado,(()=>{const box=nodo('div'),bar=nodo('progress');bar.max=Number(i.total)||1;bar.value=Number(i.contadas);box.append(bar,nodo('small',(100*bar.value/bar.max).toFixed(1)+' %'));return box;})(),i.contadas+' / '+i.total,i.recontadas,i.finales,(()=>{const d=nodo('div');d.append(boton('Ver líneas',()=>lineasLectura(i)));if(p.perfil.rol==='COORDINADOR')d.append(boton('Preparar correo',()=>redactar(i)));return d;})()]));
+   pintar();eventos=[];agendaLista.replaceChildren();nota.textContent='Consultando cronograma…';
+   if(!r.clientes.length){pintarAgenda();return;}
+   try{
+    const calendario=await api('/api/centro/consulta-clientes?agenda=1'+(cliente?'&cliente='+encodeURIComponent(cliente):''));
+    if(turno===consulta){eventos=calendario.eventos;pintarAgenda();}
+   }catch(e){if(turno===consulta)nota.textContent='Cronograma no disponible. '+e.message;}
   }catch(e){
    if(turno!==consulta)return;
-   indicadores.replaceChildren();hojas.replaceChildren();tablaLista.replaceChildren();elegir.replaceChildren();info.textContent=e.message;
-   if([401,403].includes(e.status)){clearInterval(intervaloConsulta);location.reload();}
+   datos=[];eventos=[];consolidado.disabled=true;indicadores.replaceChildren();hojas.replaceChildren();tablaLista.replaceChildren();
+   agendaLista.replaceChildren();nota.textContent='';info.textContent='No se pudo consultar el panel. '+e.message;
+   if(e.status===401){clearInterval(intervaloConsulta);location.reload();}
   }
  }
- elegir.onchange=refrescar;
- barra.append(boton('Consolidado de entregados',()=>{
+ elegir.onchange=()=>{buscar.value='';situacion.value='';return refrescar();};
+ const consolidado=boton('Consolidado de entregados',()=>{
   const cliente=elegir.value;
   if(!cliente){info.textContent='Selecciona primero un cliente.';return;}
   const d=nodo('div'),salida=nodo('div',undefined,'scroll'),pie=nodo('div'),paginas=[''];
   d.append(nodo('p','Solo entregados · Corte diario de las 18:00 de Ecuador'),salida,pie);
+  if(puedeExcel)d.prepend(excel({cliente,entregados:'1'}));
   detalle(elegir.selectedOptions[0].textContent,d);
   async function consultar(){
    salida.textContent='Consultando…';pie.replaceChildren();
@@ -683,11 +761,12 @@ async function panelLectura(p){
    }catch(e){salida.textContent=e.message;}
   }
   void consultar();
- }));
- barra.append(elegir,boton('Actualizar',refrescar),boton('Cambiar contraseña',()=>{mostrarVista('perfil');}));
+ });
+ consolidado.disabled=true;
+ barra.append(elegir,consolidado,boton('Actualizar',refrescar),boton('Cambiar contraseña',()=>{mostrarVista('perfil');}));
  const volver=boton('Volver a mis inventarios',()=>{mostrarVista('lectura');return refrescar();});
  $('volver-lectura')?.remove();volver.id='volver-lectura';$('vista-perfil').prepend(volver);
- intervaloConsulta=setInterval(refrescar,60000);await refrescar();
+ intervaloConsulta=setInterval(()=>{if(!document.hidden)void refrescar();},60000);await refrescar();
 }
 async function lineasLectura(i){
  const d=nodo('div',undefined,'carga-detalle'),busca=nodo('input'),form=nodo('form',undefined,'barra'),salida=nodo('div',undefined,'scroll'),pie=nodo('div',undefined,'barra');

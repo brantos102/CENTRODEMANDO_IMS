@@ -1,8 +1,9 @@
+import {xlsxLibro} from '../src/centro/archivos.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID as id} from 'node:crypto';
-import {guardarClientes,consultarClientes,rutaLectura} from '../src/centro/consulta-clientes.mjs';
+import {hojaLectura,guardarClientes,consultarClientes,rutaLectura} from '../src/centro/consulta-clientes.mjs';
 
 test('lectores solo consultan datos propios y cambian su clave',()=>{
  for(const ruta of ['dashboard','contexto','trabajos','usuarios','evento','reportes','avisos']){
@@ -57,6 +58,22 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  db.prepare("UPDATE ims_op_inventario SET estado='ENTREGADO' WHERE id=?").run(i);
  assert.deepEqual((await ver(filtro)).filas.map(r=>r.sku),['001']);
  assert.deepEqual((await ver({cliente:a,inventario:i,resumenSKU:'1'})).fuera,['004']);
+ db.exec(`CREATE TABLE ims_cm_evento(sede,cliente,titulo,fecha_inicio,fecha_fin,duracion,estado,avance,responsable_nombre,prioridad,eliminado);
+ INSERT INTO ims_cm_evento(sede,cliente,titulo,eliminado) VALUES ('GYE','A','visible',0),('GYE','B','ajeno',0),('UIO','A','otra sede',0),('GYE','A','borrado',1);`);
+ assert.deepEqual((await ver({agenda:'1'})).eventos.map(e=>e.titulo),['visible']);
+ const x={cliente:a,inventario:i,excel:'1'};
+ const lector=modulos=>consultarClientes(c,{actorId},{rol:'AUDITOR',sedes:['GYE'],modulos},x);
+ const h=hojaLectura(await lector({}));
+ assert.equal(h.filas[1][4],'001');assert.equal(h.filas.length,2);
+ assert.equal((await ver({...filtro,excel:'1'})).filas.length,1);
+ await assert.rejects(lector({reportes:false}));
+ await assert.rejects(ver({...x,inventario:j}));
+ await assert.rejects(ver({...x,cliente:b}));
+ for(let k=0;k<104;k++)db.prepare('INSERT INTO ims_op_linea VALUES(?,?,?,?,0,NULL,NULL)').run(id(),i,a,'SKU'+k);
+ const libro=hojaLectura(await lector({}));
+ assert.equal(libro.filas.length,106);
+ assert.ok(libro.filas.slice(1).every(row=>row[3].startsWith('Mixto')&&row[4]!=='002'));
+ assert.equal((await xlsxLibro([libro])).subarray(0,2).toString(),'PK');
  await asignar([a,b]);assert.equal((await ver()).inventarios.length,2);
  await asignar([]);await assert.rejects(ver({cliente:a,inventario:i}));
  db.close();

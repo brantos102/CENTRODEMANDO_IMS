@@ -1,5 +1,6 @@
 import {ambasSedes,recursoGlobal} from '../centro/dominio.mjs';
-import {lector,rutaLectura} from '../centro/consulta-clientes.mjs';
+import {xlsxLibro as libroLectura} from '../centro/archivos.mjs';
+import {lector,rutaLectura,hojaLectura} from '../centro/consulta-clientes.mjs';
 import {permiteEscritura} from '../centro/dominio.mjs';
 import {diagnosticarAgenda} from '../centro/agenda-diagnostico.mjs';
 import {consultarCarpetasDrive,crearCarpetaDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
@@ -182,7 +183,15 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='POST'&&!permiteEscritura(perfil.perfil.rol,url.pathname))throw new ErrorAuth('SIN_PERMISO','Tu perfil no permite esta operación.',403);
         if(perfil.perfil.cambiar_clave&&!['perfil','clave','resolver-cuenta'].includes(ruta))throw new ErrorAuth('CAMBIAR_CLAVE','Actualiza tu contraseña en Mi perfil para continuar.',403);
         const modulo=moduloRuta(url.pathname,req.method);if(modulo&&perfil.perfil.modulos?.[modulo]===false)throw new ErrorAuth('SIN_PERMISO','Administración deshabilitó este módulo para tu cuenta.',403);
-        if(req.method==='GET'&&ruta==='consulta-clientes')return json(res,200,await consultarCentro(pool,principal,ruta,opciones(url,['cliente','inventario','cursor','buscar','entregados','resumenSKU'])));
+        if(req.method==='GET'&&ruta==='consulta-clientes'){
+         const q=opciones(url,['cliente','inventario','cursor','buscar','entregados','resumenSKU','agenda','excel']);
+         const r=await consultarCentro(pool,principal,ruta,q);
+         if(q.excel!=='1')return json(res,200,r);
+         if(!r.lineas&&!r.filas)throw new ErrorAuth('SIN_PERMISO','Sin acceso al archivo.',403);
+         const contenido=await libroLectura([hojaLectura(r)]);
+         res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="IMS-'+(q.inventario||q.cliente)+'.xlsx"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+         return res.end(contenido);
+        }
         if(req.method==='POST'&&ruta==='drive/carpetas')return json(res,200,await crearCarpetaDrive(pool,principal,claveCentro,await leerJson(req),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='GET'&&ruta==='drive/carpetas')return json(res,200,await consultarCarpetasDrive(pool,principal,claveCentro,opciones(url,['sede','padre','pagina']),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));
         if(req.method==='POST'&&ruta==='politica-ui')return json(res,200,await mutarCentro({pool,principal,tipo:'politica-ui',solicitud:await leerJson(req)}));
