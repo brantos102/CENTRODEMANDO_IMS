@@ -310,6 +310,16 @@ test('Análisis identifica cada cantidad en móvil y conserva encabezados en esc
   const datos=await p.evaluate(()=>[...document.querySelectorAll('td')].slice(4,10).map((e,i)=>innerWidth<=700?getComputedStyle(e,'::before').content:document.querySelectorAll('th')[i+4].innerText));
   for(const [i,k]of ['C1','C2','C3','Stock teórico','Físico','Diferencia'].entries())assert.ok(datos[i].toLowerCase().includes(k.toLowerCase()),datos[i]);
  }
+ await p.addScriptTag({type:'module',path:'public/tablas.mjs'});
+ await p.locator('th .tabla-orden').first().waitFor();
+ for(const claro of [true,false]){
+  await p.evaluate(v=>document.body.classList.toggle('claro',v),claro);
+  for(const selector of ['th','th .tabla-orden','th summary','th input']){
+   const colores=await p.locator(selector).first().evaluate(e=>[getComputedStyle(e).color,getComputedStyle(e).backgroundColor]);
+   assert.deepEqual(colores,selector==='th input'?['rgb(21, 56, 94)','rgb(245, 248, 252)']:['rgb(255, 255, 255)','rgb(21, 56, 94)']);
+  }
+ }
+
 });
 
 test('manual móvil accesible desde la terminal, con siete capturas y práctica',async t=>{

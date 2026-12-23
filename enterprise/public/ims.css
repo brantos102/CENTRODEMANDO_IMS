@@ -366,3 +366,20 @@ dialog.ims-revision-stock .ims-stock-detalle:has(tfoot) :is(th,td):first-child{w
 .ims-ruta-filtros fieldset[hidden],.ims-campos-fila[hidden]{display:none}
 .conteo-posicion details{font-size:.85rem;white-space:normal;overflow-wrap:anywhere}
 .ims-ruta-filtros summary[data-total]::after{content:" · " attr(data-total) " filas";font-weight:400}
+
+/* Mantener el contraste del encabezado de Análisis al activar orden y filtros. */
+.ims-resultados .tabla-scroll table thead th,
+.ims-resultados .tabla-scroll table thead th :is(.tabla-orden,summary){
+  background:#15385e!important;
+  color:#fff!important;
+  opacity:1;
+}
+.ims-resultados .tabla-scroll table thead th :is(.tabla-orden,summary):is(:hover,:focus-visible){
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.ims-resultados .tabla-scroll table thead th :is(input,select,option){
+  background:#f5f8fc!important;
+  color:#15385e!important;
+}
+.ims-resultados .tabla-scroll table thead th input::placeholder{color:#405978;opacity:1}
