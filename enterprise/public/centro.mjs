@@ -36,10 +36,10 @@ function tipoActividad(e){
  const tipo=general?'wtw':emergente?'emergente':/SLOTTING/.test(texto)?'slotting':/CICLIC|INVENTARIO PROGRAMADO/.test(texto)?'ciclico':'tarea';
  return {tipo,nombre:{wtw:'WTW',emergente:'Emergente',slotting:'Slotting',ciclico:'Cíclico',tarea:'Tarea'}[tipo],emergente};
 }
-function identidadAgenda(e){
+function identidadAgenda(e,abrir=detalleEvento){
  const t=tipoActividad(e),label=nodo('div',undefined,'agenda-identidad agenda-tipo-'+t.tipo),linea=nodo('div',undefined,'agenda-cliente'),badge=nodo('span',t.nombre,'agenda-tipo tipo-'+t.tipo);
  badge.title=t.tipo==='wtw'?'Inventario general WTW':t.nombre;
- linea.append(boton(e.cliente,()=>detalleEvento(e)),badge);if(t.tipo==='wtw'&&t.emergente){const alerta=nodo('span','!','agenda-tipo tipo-emergente');alerta.title='Emergente';alerta.setAttribute('aria-label','Emergente');linea.append(alerta);}
+ linea.append(boton(e.cliente,()=>abrir(e)),badge);if(t.tipo==='wtw'&&t.emergente){const alerta=nodo('span','!','agenda-tipo tipo-emergente');alerta.title='Emergente';alerta.setAttribute('aria-label','Emergente');linea.append(alerta);}
  label.append(icono('calendario'),linea,nodo('small',e.titulo));label.title=[e.titulo,t.nombre,e.estado,e.prioridad,e.responsable_nombre,fmt(e.fecha_inicio)+' – '+fmt(fin(e))].filter(Boolean).join(' · ');return label;
 }
 function centrarHoy(){
@@ -376,7 +376,7 @@ $('notificaciones').onclick=()=>{const d=nodo('div');for(const e of proximosAvis
 
 $('google-lectura-programada').onchange=()=>{if($('google-lectura-programada').checked)$('google-hojas').checked=true;};
 
-function matrizAnual(){const year=ancla.slice(0,4),anual=modo==='anio',desde=anual?year+'-01-01':ancla.slice(0,7)+'-01',hasta=anual?year+'-12-31':sumar(new Date(Date.UTC(Number(year),Number(ancla.slice(5,7)),1,12)).toISOString().slice(0,10),-1),dias=Math.round((Date.parse(hasta)-Date.parse(desde))/86400000)+1,es=eventosAgenda().filter(e=>e.fecha_inicio<=hasta&&fin(e)>=desde),box=nodo('div',undefined,'matriz-anual');$('periodo').textContent=(anual?'Gantt anual · ':'Gantt del mes · ')+fmt(desde)+' – '+fmt(hasta)+' '+year;box.style.setProperty('--dias',String(dias));box.classList.toggle('matriz-mensual',!anual);const cab=nodo('div',undefined,'matriz-fila'),label=nodo('strong','Cliente / tarea'),fechas=nodo('div',undefined,'matriz-pista matriz-dias');cab.append(label,fechas);for(let d=0;d<dias;d++){const fecha=sumar(desde,d),s=nodo('span',fecha.slice(8));s.title=fecha;s.className=fecha===hoy()?'matriz-hoy':'';if(fecha===hoy()){s.setAttribute('aria-current','date');s.title='Hoy · '+fecha;}fechas.append(s);}const mr=nodo('div',undefined,'matriz-fila'),ml=nodo('strong',anual?year:desde.slice(0,7)),mt=nodo('div',undefined,'matriz-pista matriz-meses');for(let i=0;i<12;i++){const ini=year+'-'+String(i+1).padStart(2,'0')+'-01',finm=sumar(new Date(Date.UTC(Number(year),i+1,1,12)).toISOString().slice(0,10),-1);if(ini>hasta||finm<desde)continue;const m=nodo('strong',mesesCortos[i]);m.style.gridColumn=(Math.max(0,Math.round((Date.parse(ini)-Date.parse(desde))/86400000))+1)+' / '+(Math.min(dias,Math.round((Date.parse(finm)-Date.parse(desde))/86400000)+1)+1);mt.append(m);}mr.append(ml,mt);if(anual)box.append(mr);box.append(cab);for(const e of es){const row=nodo('div',undefined,'matriz-fila'),l=identidadAgenda(e),track=nodo('div',undefined,'matriz-pista'),a=Math.max(0,Math.round((Date.parse(e.fecha_inicio)-Date.parse(desde))/86400000)),b=Math.min(dias,Math.round((Date.parse(fin(e))-Date.parse(desde))/86400000)+1),bar=boton(b-a<3?(e.estado==='Entregado'?'✓':'●'):e.estado==='Entregado'?'100%':e.estado,()=>detalleEvento(e),'matriz-barra '+(e.estado==='Entregado'?'entregado':e.estado==='Pausado'?'pausado':e.estado==='En curso'?'en-curso':fin(e)<hoy()?'vencido':'rango'));const diaHoy=Math.round((Date.parse(hoy())-Date.parse(desde))/86400000);if(diaHoy>=0&&diaHoy<dias){track.classList.add('pista-con-hoy');track.style.setProperty('--hoy-x',(diaHoy*100/dias)+'%');track.style.setProperty('--hoy-ancho',(100/dias)+'%');}bar.style.gridColumn=(a+1)+' / '+(b+1);bar.title=e.estado+' · '+e.fecha_inicio+' – '+fin(e)+' · '+e.titulo;bar.setAttribute('aria-label',e.cliente+' · '+bar.title);l.title=e.cliente+' · '+e.titulo+' · '+(e.responsable_nombre||'Sin responsable');track.append(bar);row.append(l,track);box.append(row);}$('calendario').replaceChildren(box);if(!es.length)$('calendario').append(nodo('p','No hay tareas en este periodo.'));}
+function matrizAnual(anclaLocal=ancla,modoLocal=modo,fuente=eventosAgenda(),destino=$('calendario'),titulo=$('periodo'),abrir=detalleEvento){const ancla=anclaLocal,modo=modoLocal;const year=ancla.slice(0,4),anual=modo==='anio',desde=anual?year+'-01-01':ancla.slice(0,7)+'-01',hasta=anual?year+'-12-31':sumar(new Date(Date.UTC(Number(year),Number(ancla.slice(5,7)),1,12)).toISOString().slice(0,10),-1),dias=Math.round((Date.parse(hasta)-Date.parse(desde))/86400000)+1,es=fuente.filter(e=>e.fecha_inicio<=hasta&&fin(e)>=desde),box=nodo('div',undefined,'matriz-anual');titulo.textContent=(anual?'Gantt anual · ':'Gantt del mes · ')+fmt(desde)+' – '+fmt(hasta)+' '+year;box.style.setProperty('--dias',String(dias));box.classList.toggle('matriz-mensual',!anual);const cab=nodo('div',undefined,'matriz-fila'),label=nodo('strong','Cliente / tarea'),fechas=nodo('div',undefined,'matriz-pista matriz-dias');cab.append(label,fechas);for(let d=0;d<dias;d++){const fecha=sumar(desde,d),s=nodo('span',fecha.slice(8));s.title=fecha;s.className=fecha===hoy()?'matriz-hoy':'';if(fecha===hoy()){s.setAttribute('aria-current','date');s.title='Hoy · '+fecha;}fechas.append(s);}const mr=nodo('div',undefined,'matriz-fila'),ml=nodo('strong',anual?year:desde.slice(0,7)),mt=nodo('div',undefined,'matriz-pista matriz-meses');for(let i=0;i<12;i++){const ini=year+'-'+String(i+1).padStart(2,'0')+'-01',finm=sumar(new Date(Date.UTC(Number(year),i+1,1,12)).toISOString().slice(0,10),-1);if(ini>hasta||finm<desde)continue;const m=nodo('strong',mesesCortos[i]);m.style.gridColumn=(Math.max(0,Math.round((Date.parse(ini)-Date.parse(desde))/86400000))+1)+' / '+(Math.min(dias,Math.round((Date.parse(finm)-Date.parse(desde))/86400000)+1)+1);mt.append(m);}mr.append(ml,mt);if(anual)box.append(mr);box.append(cab);for(const e of es){const row=nodo('div',undefined,'matriz-fila'),l=identidadAgenda(e,abrir),track=nodo('div',undefined,'matriz-pista'),a=Math.max(0,Math.round((Date.parse(e.fecha_inicio)-Date.parse(desde))/86400000)),b=Math.min(dias,Math.round((Date.parse(fin(e))-Date.parse(desde))/86400000)+1),bar=boton(b-a<3?(e.estado==='Entregado'?'✓':'●'):e.estado==='Entregado'?'100%':e.estado,()=>abrir(e),'matriz-barra '+(e.estado==='Entregado'?'entregado':e.estado==='Pausado'?'pausado':e.estado==='En curso'?'en-curso':fin(e)<hoy()?'vencido':'rango'));const diaHoy=Math.round((Date.parse(hoy())-Date.parse(desde))/86400000);if(diaHoy>=0&&diaHoy<dias){track.classList.add('pista-con-hoy');track.style.setProperty('--hoy-x',(diaHoy*100/dias)+'%');track.style.setProperty('--hoy-ancho',(100/dias)+'%');}bar.style.gridColumn=(a+1)+' / '+(b+1);bar.title=e.estado+' · '+e.fecha_inicio+' – '+fin(e)+' · '+e.titulo;bar.setAttribute('aria-label',e.cliente+' · '+bar.title);l.title=e.cliente+' · '+e.titulo+' · '+(e.responsable_nombre||'Sin responsable');track.append(bar);row.append(l,track);box.append(row);}destino.replaceChildren(box);if(!es.length)destino.append(nodo('p','No hay tareas en este periodo.'));}
 
 let planCentro=null,operacionCentro=null;
 function abrirMigracionCentro(){planCentro=null;operacionCentro=null;$('centro-migracion-aplicar').disabled=true;$('centro-migracion-resumen').textContent='';$('centro-migracion-muestra').replaceChildren();$('centro-migracion-resultado').textContent='';$('centro-migracion-anio').value=hoy().slice(0,4);opciones($('centro-migracion-sedes'),ctx.perfil.sedes);for(const o of $('centro-migracion-sedes').options)o.selected=true;$('dialog-migracion-centro').showModal();}
@@ -645,19 +645,20 @@ async function panelLectura(p){
  buscar.type='search';buscar.placeholder='Buscar inventario o cliente';buscar.setAttribute('aria-label',buscar.placeholder);
  mes.type='month';mes.setAttribute('aria-label','Mes del cronograma');
  const rango=nodo('select'),fecha=nodo('input'),estadoAgenda=nodo('select');
- opciones(rango,[{id:'todo',nombre:'Todas las fechas'},{id:'semana',nombre:'Semana'},{id:'mes',nombre:'Mes'},{id:'anio',nombre:'Año'}]);
+ opciones(rango,[{id:'gantt',nombre:'Gantt mensual'},{id:'anual',nombre:'Gantt anual'},{id:'todo',nombre:'Todas las fechas'},{id:'semana',nombre:'Semana'},{id:'mes',nombre:'Mes'},{id:'anio',nombre:'Año'}]);
  rango.setAttribute('aria-label','Periodo del cronograma');fecha.type='date';fecha.value=hoy();fecha.setAttribute('aria-label','Fecha del cronograma');
  mes.value=fecha.value.slice(0,7);estadoAgenda.setAttribute('aria-label','Estado del evento');
  const cambiarPeriodo=n=>{
   if(rango.value==='semana')fecha.value=sumar(fecha.value||hoy(),7*n);
   else{
    const d=new Date((mes.value||hoy().slice(0,7))+'-01T12:00Z');
-   d.setUTCMonth(d.getUTCMonth()+n*(rango.value==='anio'?12:1));mes.value=d.toISOString().slice(0,7);
+   d.setUTCMonth(d.getUTCMonth()+n*(['anio','anual'].includes(rango.value)?12:1));mes.value=d.toISOString().slice(0,7);
   }
   pintarAgenda();
  };
  const anterior=boton('Anterior',()=>cambiarPeriodo(-1)),siguiente=boton('Siguiente',()=>cambiarPeriodo(1));
- const filaMes=nodo('div',undefined,'barra');filaMes.append(rango,anterior,fecha,mes,siguiente,estadoAgenda);
+ const filaMes=nodo('div',undefined,'barra');agendaLista.classList.add('gantt-lector');
+ filaMes.append(rango,boton('Hoy',()=>{fecha.value=hoy();mes.value=hoy().slice(0,7);if(rango.value==='todo')rango.value='gantt';pintarAgenda();}),anterior,fecha,mes,siguiente,estadoAgenda);
  agenda.append(nodo('h2','Cronograma de mis clientes'),filaMes,nota,agendaLista);
  rango.onchange=fecha.onchange=estadoAgenda.onchange=pintarAgenda;
  filtros.append(sede,situacion,buscar);
@@ -668,13 +669,22 @@ async function panelLectura(p){
   if(!eventos)return;
   const semana=rango.value==='semana',todo=rango.value==='todo';
   fecha.hidden=!semana;mes.hidden=todo||semana;anterior.hidden=siguiente.hidden=todo;
-  const desde=lunes(fecha.value||hoy()),hasta=sumar(desde,6),periodo=(mes.value||hoy()).slice(0,rango.value==='anio'?4:7);
+  const desde=lunes(fecha.value||hoy()),hasta=sumar(desde,6),periodo=(mes.value||hoy()).slice(0,['anio','anual'].includes(rango.value)?4:7);
   const previo=estadoAgenda.value;
   opciones(estadoAgenda,[...new Set(eventos.map(e=>e.estado).filter(Boolean))],'Todos los estados');
   estadoAgenda.value=[...estadoAgenda.options].some(o=>o.value===previo)?previo:'';
   const filas=eventos.filter(e=>(!sede.value||e.sede===sede.value)&&(!estadoAgenda.value||e.estado===estadoAgenda.value)&&
    (todo||(semana?e.fecha_inicio<=hasta&&fin(e)>=desde:e.fecha_inicio.slice(0,periodo.length)<=periodo&&fin(e).slice(0,periodo.length)>=periodo)));
   nota.textContent=(semana?fmt(desde)+' – '+fmt(hasta)+' · ':'')+(filas.length?filas.length+' eventos · Solo lectura':'Sin eventos para esta selección.');
+  if(['gantt','anual'].includes(rango.value)){
+   matrizAnual((mes.value||hoy().slice(0,7))+'-01',rango.value==='anual'?'anio':'gantt',filas,agendaLista,nota,e=>{
+    const cuerpo=nodo('div');
+    cuerpo.append(nodo('h3',e.titulo),nodo('p',e.fecha_inicio+' – '+fin(e)+' · '+e.sede),
+     nodo('p',(e.responsable_nombre||'Sin responsable')+' · '+(e.estado||'Sin estado')+' · '+(e.avance==null?'Sin avance informado':e.avance+' %')));
+    detalle(e.cliente+' · Solo lectura',cuerpo);
+   });
+   return;
+  }
   tabla(agendaLista,['Inicio','Fin','Sede','Cliente','Actividad','Responsable','Prioridad','Estado','Avance'],
    filas.map(e=>[e.fecha_inicio,fin(e),e.sede,e.cliente,e.titulo,e.responsable_nombre||'Sin asignar',e.prioridad,e.estado,e.avance==null?'—':Number(e.avance)+' %']));
  }
@@ -684,28 +694,38 @@ async function panelLectura(p){
  function pintar(){
   if(!datos)return;
   const texto=buscar.value.trim().toLocaleUpperCase('es');
-  const lista=datos.filter(i=>(!sede.value||sede.value===i.sede)&&(!situacion.value||i.estado===situacion.value)&&
+  const universo=datos.filter(i=>(!sede.value||sede.value===i.sede)&&
    (i.codigo+' '+i.cliente).toLocaleUpperCase('es').includes(texto));
   indicadores.replaceChildren();
   const unicos=filas=>new Set(filas.map(i=>i.id)).size;
-  const activos=lista.filter(i=>i.estado==='EN_PROCESO');
+  const lista=universo.filter(i=>!situacion.value||i.estado===situacion.value);
+  const activos=universo.filter(i=>i.estado==='EN_PROCESO');
   const sum=k=>activos.reduce((n,i)=>n+Number(i[k]),0);
-  const cards=[['Inventarios',unicos(lista)],['En proceso',unicos(activos)],['En validación',unicos(lista.filter(i=>i.estado==='EN_VALIDACION'))],
-   ['Entregados',unicos(lista.filter(i=>i.estado==='ENTREGADO'))],['Cancelados',unicos(lista.filter(i=>i.estado==='CANCELADO'))],
-   ['Avance C1 en proceso',sum('total')?(100*sum('contadas')/sum('total')).toFixed(1)+' %':'—']];
-  for(const [label,total] of cards){
-   const tarjeta=nodo('article');tarjeta.append(nodo('span',label),nodo('strong',String(total)));indicadores.append(tarjeta);
+  const cards=[['Inventarios',unicos(universo),''],['En proceso',unicos(activos),'EN_PROCESO'],
+   ...['EN_VALIDACION','ENTREGADO','CANCELADO'].map((estado,k)=>[
+    ['En validación','Entregados','Cancelados'][k],unicos(universo.filter(i=>i.estado===estado)),estado]),
+   ['Avance C1 en proceso',sum('total')?(100*sum('contadas')/sum('total')).toFixed(1)+' %':'—','EN_PROCESO']];
+  for(const [label,total,estado] of cards){
+   const tarjeta=nodo('article');
+   const filtro=boton(label,()=>{situacion.value=estado;pintar();});
+   filtro.setAttribute('aria-pressed',String(situacion.value===estado));
+   filtro.append(nodo('strong',String(total)));tarjeta.append(filtro);indicadores.append(tarjeta);
   }
   if(!lista.length){tablaLista.textContent='Sin inventarios visibles con esta selección.';return;}
-  tabla(tablaLista,['Cliente','Sede','Inventario','Inicio','Entrega','Estado','Avance C1','Líneas C1','Reconteos','Finales','Detalle'],lista.map(i=>{
-   const box=nodo('div'),bar=nodo('progress');bar.max=Number(i.total)||1;bar.value=Number(i.contadas);
-   box.append(bar,nodo('small',(100*bar.value/bar.max).toFixed(1)+' %'));
-   const d=nodo('div',undefined,'acciones-lector');
-   d.append(boton('Ver líneas',()=>lineasLectura(i)));
+  const desplazamiento=tablaLista.firstElementChild?.scrollTop||0;
+  tablaLista.replaceChildren();
+  const grupo=nodo('div',undefined,'lista-ims');
+  tablaLista.append(grupo);
+  for(const i of lista.sort((a,b)=>Number(b.estado==='EN_PROCESO')-Number(a.estado==='EN_PROCESO'))){
+   const fila=nodo('article'),titulo=nodo('div'),d=nodo('div',undefined,'acciones-lector');
+   titulo.append(nodo('small',i.sede+' · '+i.cliente),nodo('h3',i.codigo),
+    nodo('small',i.estado.replaceAll('_',' ')+' · '+String(i.fecha_entrega||i.fecha_inicio||'Sin fecha').slice(0,10)));
+   d.append(boton('Abrir IMS',()=>lineasLectura(i),'principal'));
    if(puedeExcel)d.append(excel({cliente:i.cliente_id,inventario:i.id}));
    if(p.perfil.rol==='COORDINADOR')d.append(boton('Preparar correo',()=>redactar(i)));
-   return [i.cliente,i.sede,i.codigo,String(i.fecha_inicio||'—').slice(0,10),String(i.fecha_entrega||'—').slice(0,10),i.estado,box,i.contadas+' / '+i.total,i.recontadas,i.finales,d];
-  }));
+   fila.append(titulo,avanceLectura(i),d);grupo.append(fila);
+  }
+  grupo.scrollTop=desplazamiento;
  }
  sede.onchange=()=>{pintar();pintarAgenda();};situacion.onchange=pintar;buscar.oninput=pintar;mes.onchange=pintarAgenda;
  async function refrescar(){
@@ -773,22 +793,45 @@ async function panelLectura(p){
  $('volver-lectura')?.remove();volver.id='volver-lectura';$('vista-perfil').prepend(volver);
  intervaloConsulta=setInterval(()=>{if(!document.hidden)void refrescar();},60000);await refrescar();
 }
+function avanceLectura(i){
+ const box=nodo('div',undefined,'avance-ims'),bar=nodo('progress');
+ bar.max=Number(i.total)||1;bar.value=Number(i.contadas);
+ bar.setAttribute('aria-label','Avance del primer conteo');
+ box.append(nodo('strong',(100*bar.value/bar.max).toFixed(1)+' % · C1 '+i.contadas+' / '+i.total),bar,
+  nodo('small',(i.total-i.contadas)+' pendientes · C2 '+i.recontadas+' · Final '+i.finales));
+ return box;
+}
 async function lineasLectura(i){
  const d=nodo('div',undefined,'carga-detalle'),busca=nodo('input'),form=nodo('form',undefined,'barra'),salida=nodo('div',undefined,'scroll'),pie=nodo('div',undefined,'barra');
  busca.type='search';busca.placeholder='SKU, posición o serie';busca.setAttribute('aria-label',busca.placeholder);
- let texto='',turno=0;const paginas=[''];
- async function cargar(){
+ const avance=nodo('div'),estado=nodo('small'),dialog=$('dialog-detalle');
+ let texto='',turno=0,ocupado=false;const paginas=[''];
+ async function cargar(auto=false){
+  ocupado=true;
   const actual=++turno;
   const q=new URLSearchParams({cliente:i.cliente_id,inventario:i.id,cursor:paginas.at(-1),buscar:texto});
-  salida.textContent='Consultando…';pie.replaceChildren();
+  if(!auto){salida.textContent='Consultando…';pie.replaceChildren();}
   try{
    const r=await api('/api/centro/consulta-clientes?'+q);if(actual!==turno)return;
+   if(!r.avance)throw new Error('Inventario no disponible. Actualiza tus clientes.');
+   avance.replaceChildren(avanceLectura(r.avance));
+   estado.textContent=r.avance.estado.replaceAll('_',' ')+' · Actualizado '+new Date().toLocaleTimeString('es-EC')+' · Cada 15 s';
+   const scroll=[salida.scrollLeft,salida.scrollTop];
+   pie.replaceChildren();
    tabla(salida,['SKU','ABC','Descripción','Posición','Serie','Lote','Teórico','C1','C2','Final','Última operación IMS','Usuario'],r.lineas.map(x=>[x.sku,x.abc,x.descripcion,x.posicion,x.serie,x.lote,x.depot,x.conteo_1,x.conteo_2,x.conteo_final,x.ultimaOperacion?.fecha||'Sin registro local',x.ultimaOperacion?.usuario||'—']));
+   if(auto)salida.scrollTo(...scroll);
    if(paginas.length>1)pie.append(boton('Anterior',()=>{paginas.pop();return cargar();}));
    pie.append(nodo('span',r.lineas.length?'Página '+paginas.length:'Sin coincidencias'));
    if(r.siguiente)pie.append(boton('Siguiente',()=>{paginas.push(r.siguiente);return cargar();}));
-  }catch(e){if(actual===turno)salida.textContent=e.message;}
+  }catch(e){if(actual===turno){avance.replaceChildren();pie.replaceChildren();estado.textContent='Consulta interrumpida';salida.textContent=e.message;}}
+  finally{if(actual===turno)ocupado=false;}
  }
  form.append(busca,nodo('button','Buscar'));form.onsubmit=e=>{e.preventDefault();paginas.length=1;texto=busca.value;void cargar();};
- d.append(form,salida,pie);detalle(i.cliente+' · '+i.codigo,d);await cargar();
+ d.append(avance,estado,form,salida,pie);detalle('ITSANET IMS · '+i.codigo+' · '+i.cliente+' · Solo lectura',d);
+ const reloj=setInterval(()=>{
+  if(!dialog.open||!d.isConnected){clearInterval(reloj);return;}
+  if(!document.hidden&&!ocupado&&!salida.contains(document.activeElement))void cargar(true);
+ },15000);
+ dialog.addEventListener('close',()=>{clearInterval(reloj);turno++;},{once:true});
+ await cargar();
 }

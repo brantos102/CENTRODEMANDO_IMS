@@ -150,3 +150,28 @@ body.centro-mando #calendario .matriz-mensual>.matriz-fila:nth-child(2){position
 #vista-lectura h2{margin-top:24px;font-size:1.12rem}
 .acciones-lector{display:flex;gap:6px;align-items:center}
 a.lector-excel{display:inline-block;background:#086346;color:white!important;padding:9px 12px;text-decoration:none;border-radius:8px;white-space:nowrap;font-weight:650}
+
+/* Seguimiento de clientes */
+#vista-lectura .resumen-lector article{padding:0;overflow:hidden}
+#vista-lectura .resumen-lector button{width:100%;height:100%;text-align:left;padding:14px;border:0;background:transparent;color:inherit}
+#vista-lectura .resumen-lector button:is(:hover,[aria-pressed=true]){box-shadow:inset 0 -4px #4285ff;background:#4285ff19}
+.lista-ims{display:grid;gap:10px;max-height:55vh;overflow:auto;padding:4px}
+.lista-ims article{display:grid;grid-template-columns:minmax(160px,1fr) minmax(200px,1fr) minmax(240px,1.2fr);gap:18px;padding:16px;align-items:center;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.lista-ims article:hover{border-color:#4285ff}
+.lista-ims h3{margin:4px 0;overflow-wrap:anywhere}
+.lista-ims .acciones-lector{flex-wrap:wrap;justify-content:flex-end}
+.avance-ims{display:grid;gap:6px;font-variant-numeric:tabular-nums}
+.avance-ims progress{width:100%;height:12px;accent-color:#0eae86}
+.gantt-lector{overflow:auto;max-height:60vh}
+.gantt-lector .matriz-anual{width:calc(185px + var(--dias)*22px);min-width:100%}
+.gantt-lector .matriz-fila{grid-template-columns:185px 1fr}
+.gantt-lector .matriz-mensual>.matriz-fila:first-child{position:sticky;top:0;z-index:5;background:var(--panel)}
+.gantt-lector .matriz-mensual>.matriz-fila:nth-child(2){position:static}
+#dialog-detalle:has(.avance-ims){width:96vw;max-width:1600px}
+#dialog-detalle .avance-ims{margin:12px 0}
+@media(max-width:950px){
+ .lista-ims article{grid-template-columns:1fr;gap:10px}
+ .lista-ims .acciones-lector{justify-content:flex-start}
+ #vista-lectura .resumen-lector{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .gantt-lector .matriz-fila{grid-template-columns:130px 1fr}
+}

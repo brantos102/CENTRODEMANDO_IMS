@@ -1,6 +1,6 @@
 import {ambasSedes,recursoGlobal} from '../centro/dominio.mjs';
 import {xlsxLibro as libroLectura} from '../centro/archivos.mjs';
-import {lector,rutaLectura,hojaLectura} from '../centro/consulta-clientes.mjs';
+import {lector,rutaLectura,hojaLectura,nombreExcelLectura} from '../centro/consulta-clientes.mjs';
 import {permiteEscritura} from '../centro/dominio.mjs';
 import {diagnosticarAgenda} from '../centro/agenda-diagnostico.mjs';
 import {consultarCarpetasDrive,crearCarpetaDrive,clienteCarpetasDrive} from '../centro/drive-carpetas.mjs';
@@ -189,7 +189,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
          if(q.excel!=='1')return json(res,200,r);
          if(!r.lineas&&!r.filas)throw new ErrorAuth('SIN_PERMISO','Sin acceso al archivo.',403);
          const contenido=await libroLectura([hojaLectura(r)]);
-         res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="IMS-'+(q.inventario||q.cliente)+'.xlsx"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+         res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="'+nombreExcelLectura(r)+'"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
          return res.end(contenido);
         }
         if(req.method==='POST'&&ruta==='drive/carpetas')return json(res,200,await crearCarpetaDrive(pool,principal,claveCentro,await leerJson(req),{cliente:config=>clienteCarpetasDrive(config,{fetchImpl:fetchGoogle})}));

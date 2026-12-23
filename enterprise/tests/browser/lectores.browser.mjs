@@ -6,13 +6,14 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
  t.after(()=>b.close());
  for(const rol of ['AUDITOR','COORDINADOR']){
   const p=await b.newPage({viewport:{width:rol==='AUDITOR'?390:1380,height:820}});
-  p.setDefaultTimeout(5000);
+  p.setDefaultTimeout(12000);await p.clock.install();
   const errores=[];p.on('pageerror',e=>errores.push(e.message));
-  let asignado=true,fallo=true;
+  let asignado=true,fallo=true,capturas=4;
   await p.route('**/*',r=>{
    const u=new URL(r.request().url()),path=u.pathname;
    if(!path.startsWith('/api/'))return r.fulfill({path:'public/'+(path==='/centro'?'centro.html':path.slice(8))}).catch(()=>r.abort());
    if(fallo&&path.endsWith('/consulta-clientes'))return r.fulfill({status:500,json:{error:'Error'}});
+   if(u.searchParams.has('inventario'))return r.fulfill({json:{avance:{estado:'EN_PROCESO',total:10,contadas:capturas++,recontadas:0,finales:0},lineas:[{sku:'SKU001',conteo_1:0}]}});
    const api={sesion:{centroDisponible:true,usuario:{actorId:'demo',nombre:'Demo'}},perfil:{perfil:{rol,sedes:['UIO'],permisos:{},modulos:{}}},
     'consulta-clientes':u.searchParams.has('agenda')?{eventos:[{cliente:'HYCITE',sede:'UIO',titulo:'Cíclico diciembre',fecha_inicio:'2026-12-22'}]}:
      asignado?{clientes:[{id:'a',nombre:'HYCITE'}],inventarios:[{cliente_id:'a',id:'i',codigo:'261222_HYCITE',sede:'UIO',cliente:'HYCITE',total:10,contadas:4,estado:'EN_PROCESO'}]}:{clientes:[],inventarios:[]}};
@@ -25,10 +26,20 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
   assert.equal(await p.getByText(/Sin inventarios visibles/).count(),0);
   fallo=false;
   await p.locator('#vista-lectura').getByText('Actualizar',{exact:true}).click();
+  await p.getByLabel('Mes del cronograma').fill('2026-12');
+  await p.locator('.gantt-lector .matriz-barra').click();
+  await p.locator('#dialog-detalle').getByText('Cíclico diciembre').waitFor();
+  await p.keyboard.press('Escape');
+  await p.locator('#vista-lectura').getByLabel('Periodo del cronograma').selectOption('todo');
   await p.locator('td',{hasText:'Cíclico diciembre'}).waitFor();
   assert.equal(await p.getByLabel('Cliente autorizado',{exact:true}).inputValue(),'a');
   assert.match(await p.locator('.resumen-lector').innerText(),/40.0 %/);
   assert.match(await p.locator('a.lector-excel').getAttribute('href'),/cliente=a&inventario=i&excel=1/);
+  await p.getByText('Abrir IMS',{exact:true}).click();
+  await p.locator('#dialog-detalle').getByText(/C1 4 \/ 10/).waitFor();
+  await p.clock.fastForward(15100);
+  await p.locator('#dialog-detalle').getByText(/C1 5 \/ 10/).waitFor({timeout:20000});
+  await p.keyboard.press('Escape');
   asignado=false;await p.locator('#vista-lectura').getByText('Actualizar',{exact:true}).click();
   await p.getByText(/Sin asignaciones activas/).waitFor();
   assert.equal(await p.locator('a.lector-excel').count(),0);

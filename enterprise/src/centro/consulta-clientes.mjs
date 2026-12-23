@@ -110,7 +110,11 @@ export async function consultarClientes(c,p,pf,q){
     if(l&&!l.ultimaOperacion)l.ultimaOperacion={fecha:a.creado_en,usuario:a.nombre};
    }
   }
-  return {lineas:rows.slice(0,100),siguiente:rows.length>100?rows[99].id:null};
+  const [[avance]]=await c.execute(`SELECT i.estado, COUNT(*) total, COUNT(l.conteo_1) contadas,
+   COUNT(l.conteo_2) recontadas, COUNT(l.conteo_final) finales
+   ${base} WHERE ${alcance} AND i.id=? GROUP BY i.estado`,[...valores,q.inventario]);
+  if(!avance)return {lineas:[],siguiente:null};
+  return {avance,lineas:rows.slice(0,100),siguiente:rows.length>100?rows[99].id:null};
  }
  // El código operativo de un documento mixto puede contener nombres ajenos.
  const [inventarios]=await c.execute(`SELECT i.id,i.sede,i.estado,ic.cliente_id,cl.nombre cliente,n.fecha_inicio,n.fecha_entrega,
@@ -144,4 +148,10 @@ export function hojaLectura(r){
   return cantidades.has(k)&&valor&&valor.replace(/[^0-9]/g,'').length<=15?{numero:valor}:valor;
  }));
  return {nombre:consolidado?'Entregados':'Inventario',formato:true,filas:[titulos,...filas]};
+}
+
+export function nombreExcelLectura(r){
+ const nombre=r.lineas?.[0]?.codigo||'Consolidado de entregados';
+ return nombre.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9 _.-]+/g,'_')
+  .slice(0,150).replace(/^[. ]+|[. ]+$/g,'')+'.xlsx';
 }

@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID as id} from 'node:crypto';
-import {hojaLectura,guardarClientes,consultarClientes,rutaLectura} from '../src/centro/consulta-clientes.mjs';
+import {nombreExcelLectura,hojaLectura,guardarClientes,consultarClientes,rutaLectura} from '../src/centro/consulta-clientes.mjs';
 
 test('lectores solo consultan datos propios y cambian su clave',()=>{
  for(const ruta of ['dashboard','contexto','trabajos','usuarios','evento','reportes','avisos']){
@@ -69,7 +69,11 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
  await assert.rejects(ver({...x,inventario:j}));
  await assert.rejects(ver({...x,cliente:b}));
  for(let k=0;k<104;k++)db.prepare('INSERT INTO ims_op_linea VALUES(?,?,?,?,0,NULL,NULL)').run(id(),i,a,'SKU'+k);
- const libro=hojaLectura(await lector({}));
+ const datosExcel=await lector({});
+ assert.match(nombreExcelLectura(datosExcel),/^Mixto _ [a-f0-9]{8}\.xlsx$/);
+ assert.equal(nombreExcelLectura({lineas:[{codigo:'261222_HYCITE'}]}),'261222_HYCITE.xlsx');
+ assert.equal((await ver({cliente:a,inventario:i,buscar:'SKU'})).avance.total,105);
+ const libro=hojaLectura(datosExcel);
  assert.equal(libro.filas.length,106);
  assert.ok(libro.filas.slice(1).every(row=>row[3].startsWith('Mixto')&&row[4]!=='002'));
  assert.equal((await xlsxLibro([libro])).subarray(0,2).toString(),'PK');
