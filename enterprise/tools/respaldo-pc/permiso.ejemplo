@@ -1,0 +1,1 @@
+enicolalde apps = (root) NOPASSWD: /usr/bin/mysqldump --no-defaults --protocol=socket --single-transaction --quick --skip-lock-tables --no-tablespaces --hex-blob --routines --events --triggers --set-gtid-purged=OFF --databases centromando_ims_ensayo ims_indicadores iv_itsanet rrhh
