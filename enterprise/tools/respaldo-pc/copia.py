@@ -48,7 +48,7 @@ def encrypt(proc, part, budget):
     import threading
     import zlib
     recipient = (BASE/'destino.txt').read_text(encoding='ascii').strip()
-    if not re.fullmatch('age1[a-z0-9]{58}', recipient):
+    if not re.fullmatch('age1([a-z0-9]{58}|pq1[a-z0-9]{1800,2200})', recipient):
         raise ValueError('Destino age invalido')
     errors = []
     def feed(pipe):

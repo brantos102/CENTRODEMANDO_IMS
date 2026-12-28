@@ -17,7 +17,7 @@ if (!(Test-Path .\recuperacion.age)) {
 }
 Write-Host 'Repite la frase para validar la recuperacion.'
 $publica = & cmd.exe /d /c '.\age.exe -d recuperacion.age | .\age-keygen.exe -y'
-if ($LASTEXITCODE -or "$publica" -notmatch '^age1[a-z0-9]{58}$') { throw 'Clave no validada' }
+if ($LASTEXITCODE -or "$publica" -notmatch '^age1([a-z0-9]{58}|pq1[a-z0-9]{1800,2200})$') { throw 'Clave no validada' }
 if ((Test-Path .\destino.txt) -and ((Get-Content .\destino.txt -Raw).Trim() -cne "$publica")) { throw 'El destino no coincide' }
 Set-Content .\destino.txt -Encoding ascii -Value "$publica"
 Write-Host 'DESTINO_CIFRADO_OK'
