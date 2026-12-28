@@ -10,7 +10,7 @@ $copia = Get-ChildItem (Join-Path $PSScriptRoot 'copias') -Filter '*.sql.gz.age'
 & $python $script --verificar $copia.FullName (Join-Path $PSScriptRoot 'recuperacion.age')
 if ($LASTEXITCODE -ne 0) { throw 'Fallo la recuperacion. No se programa.' }
 $accion = New-ScheduledTaskAction -Execute $python -Argument ('"'+$script+'" '+$Servidor)
-$hora = New-ScheduledTaskTrigger -Daily -At '18:30'
+$hora = New-ScheduledTaskTrigger -Daily -At '16:30'
 $config = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 4)
 $usuario = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive
 Register-ScheduledTask -TaskName 'IMS-Copia-Diaria' -Action $accion -Trigger $hora -Settings $config -Principal $usuario -Force
