@@ -6,6 +6,9 @@ $script = Join-Path $PSScriptRoot 'copia.py'
 if ($LASTEXITCODE -ne 0) { throw 'Se necesita Python 3.9 o superior' }
 & $python $script $Servidor
 if ($LASTEXITCODE -ne 0) { throw 'Primera copia fallida. No se programa la tarea.' }
+$copia = Get-ChildItem (Join-Path $PSScriptRoot 'copias') -Filter '*.sql.gz.age' | Sort-Object Name -Descending | Select-Object -First 1
+& $python $script --verificar $copia.FullName (Join-Path $PSScriptRoot 'recuperacion.age')
+if ($LASTEXITCODE -ne 0) { throw 'Fallo la recuperacion. No se programa.' }
 $accion = New-ScheduledTaskAction -Execute $python -Argument ('"'+$script+'" '+$Servidor)
 $hora = New-ScheduledTaskTrigger -Daily -At '18:30'
 $config = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 4)
