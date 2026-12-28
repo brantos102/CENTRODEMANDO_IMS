@@ -1,6 +1,10 @@
 param([Parameter(Mandatory=$true)][ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')][string]$Servidor)
 $ErrorActionPreference = 'Stop'
-$python = (Get-Command python.exe -CommandType Application).Source
+$python = Get-Command python.exe -CommandType Application -All |
+    Where-Object { $_.Source -notlike '*\WindowsApps\*' } |
+    Select-Object -First 1 -ExpandProperty Source
+if (-not $python) { throw 'No se encontro Python fuera de WindowsApps.' }
+Write-Host "Python seleccionado: $python"
 $script = Join-Path $PSScriptRoot 'copia.py'
 & $python -c "import sys;sys.exit(sys.version_info < (3,9))"
 if ($LASTEXITCODE -ne 0) { throw 'Se necesita Python 3.9 o superior' }
