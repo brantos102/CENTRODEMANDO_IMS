@@ -13,15 +13,7 @@ import time
 G = 1024**3
 BASE = Path(__file__).resolve().parent
 DB = ['centromando_ims_ensayo', 'ims_indicadores', 'iv_itsanet', 'rrhh']
-DUMP = '/usr/bin/mysqldump --no-defaults --protocol=socket --single-transaction --quick --skip-lock-tables --no-tablespaces --hex-blob --routines --events --triggers --set-gtid-purged=OFF --databases ' + ' '.join(DB)
-REMOTE = """bash -o pipefail -c 'set -e
-exec 9<"$HOME/bryan/centro_mando_ims_datos/piloto/actualizacion.lock"
-flock -n 9
-test "$(hostname)" = apps
-test "$(df -B1 --output=avail / | tail -1)" -gt 8589934592
-curl -fsS --max-time 10 http://127.0.0.1:3003/salud >/dev/null
-nice -n 15 sudo -n %s | gzip -1
-'""" % DUMP
+REMOTE = 'ims-copia'
 
 
 def verify(path):
@@ -64,7 +56,8 @@ def run(host):
     if budget <= 0 or shutil.disk_usage(folder).free <= 80*G:
         raise RuntimeError('Sin espacio dentro del limite')
     dest = folder / (time.strftime('ims-%Y%m%d-%H%M%S.sql.gz', time.gmtime()))
-    cmd = ['ssh.exe', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
+    cmd = [str(Path(os.environ['SystemRoot'])/'System32/OpenSSH/ssh.exe'), '-T',
+           '-oIdentitiesOnly=yes', '-i', str(Path.home()/'.ssh/ims_respaldo'), '-oBatchMode=yes', '-oStrictHostKeyChecking=yes',
            '-oConnectTimeout=15', '-oServerAliveInterval=30', '-oServerAliveCountMax=3',
            'enicolalde@'+host, REMOTE]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL) as proc:
