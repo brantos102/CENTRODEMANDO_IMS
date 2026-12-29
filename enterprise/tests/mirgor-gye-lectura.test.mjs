@@ -8,3 +8,17 @@ test('diagnóstico GYE sin datos sensibles',async()=>{
  }
  assert.equal(clasificar(JSON.stringify(Array(100001).fill({}))).motivo,'MAS_DE_100000');
 });
+test('GYE pide JSON solo al consultar stock y reconoce señales sin filtrar datos', async()=>{
+ for(const [body,marca] of [['<html><title>504 Gateway Time-out</title>privado</html>','ESPERA'],['<?xml version="1.0"?><Error>Token privado</Error>','AUTORIZACION']]){
+  const r=await probar('privado','privado',async(url,op)=>{
+   if(url.endsWith('gettoken')){
+    assert.equal(op.headers.Accept,undefined);
+    return new Response('{"token":"privado"}');
+   }
+   assert.equal(op.headers.Accept,'application/json');
+   return new Response(body);
+  });
+  assert.ok(r.indicios.includes(marca));
+  assert.ok(!JSON.stringify(r).includes('privado'));
+ }
+});
