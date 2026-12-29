@@ -177,3 +177,28 @@ body.suite-ims table tr>:is(td,th).ims-col-oculta{display:none!important}
 .ims-columnas-panel button{min-height:42px;flex:1}
 .ims-columnas-panel footer button:last-child{background:#1455da;color:white}
 .ims-columnas-panel p:empty{display:none}
+
+/* Trazabilidad histórica y detalle de inventario. */
+.trazabilidad-modal .trazabilidad-scroll thead th,
+.trazabilidad-modal .trazabilidad-scroll thead th :is(.tabla-orden,summary,.tabla-filtro-boton){
+  background:#15385e!important;
+  color:#fff!important;
+  opacity:1;
+  font-weight:650;
+  font-size:13px;
+  line-height:1.4;
+  letter-spacing:normal;
+}
+.trazabilidad-modal .trazabilidad-scroll thead th{padding:8px;box-shadow:inset -1px 0 #426589}
+.trazabilidad-modal .trazabilidad-scroll thead th :is(.tabla-orden,summary,.tabla-filtro-boton):is(:hover,:focus-visible){
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.trazabilidad-modal .trazabilidad-scroll thead th :is(.tabla-orden,summary,.tabla-filtro-boton):focus-visible{outline:2px solid #ffda79;outline-offset:1px}
+.trazabilidad-modal .trazabilidad-scroll thead th :is(input,select,option){
+  background:#f5f8fc!important;
+  color:#15385e!important;
+}
+.trazabilidad-modal .trazabilidad-scroll thead th input::placeholder{color:#405978;opacity:1}
+.trazabilidad-modal .trazabilidad-scroll thead th .tabla-filtro-panel{color:#15385e;background:white}
+.trazabilidad-modal .trazabilidad-scroll thead th .tabla-filtro-boton.activo{box-shadow:inset 0 -3px #ffda79}
