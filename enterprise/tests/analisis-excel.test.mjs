@@ -26,3 +26,32 @@ test('libro respeta cantidades, totales y conteo ciego',async()=>{
  assert.ok(dibujo.includes('<xdr:from><xdr:col>1</xdr:col><xdr:colOff>285750</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>180975</xdr:rowOff></xdr:from>'));
  assert.equal(construirPlanilla(n,filas,tabla,[],[],{ciego:true})[0].codigos,undefined);
 });
+
+test('efectividad real de 68.675 unidades con siete faltantes en seis SKU y seis posiciones',async()=>{
+ const {analisisWms}=await import('../src/dominio/analisis-wms.mjs');
+ const filas=Array.from({length:432},(_,i)=>{
+  const depot=i===0?68244:1;
+  return {id:String(i),sku:'S'+i,posicion:'P'+i%183,depot:String(depot),conteo_1:String(depot-(i===0?2:i<6?1:0))};
+ });
+ for(const f of filas)f.resultado=resultadoWms(f);
+ const r=analisisWms(filas);
+ assert.deepEqual(r.avance,{lineas:432,contadas:432,porcentaje:100});
+ const n={sede:'GYE',codigo_operativo:'Prueba',estado:'EN_PROCESO'};
+ const [hoja]=construirPlanilla(n,filas,tablaInventario(n,filas));
+ const excel=analisisExcel(hoja);
+ for(const [clave,col,detalle,validas,total,dif,pct] of [
+  ['uni',2,'unidades',68668,68675,7,'99.99'],
+  ['ref',7,'referencias',426,432,6,'98.61'],
+  ['pos',12,'posiciones',177,183,6,'96.72']
+ ]){
+  const d=r.detalleEfectividad[detalle];
+  assert.equal(Number(d.validadas),validas);
+  assert.equal(Number(d.total),total);
+  assert.equal(Number(d.conDiferencia),dif);
+  assert.equal(Number(r.kpis[clave+'Validadas']),validas);
+  assert.equal(r.kpis[{uni:'efectividadUnidades',ref:'efectividadRef',pos:'efectividadPos'}[clave]],pct);
+  assert.equal(Number(excel[7][col]),validas);
+  assert.equal(Number(excel[8][col]),dif);
+  assert.equal(excel[9][col],pct+' %');
+ }
+});

@@ -13,8 +13,13 @@ export function construirPlanilla(n,filas,tabla,series=[],alterna=[],{ciego=fals
  const analisis=Array.from({length:28},()=>Array(15).fill(''));
  analisis[0][1]='ITSANET IMS · ANÁLISIS';analisis[1][1]=n.codigo_operativo;analisis[2][1]=n.sede+' · '+n.estado;analisis[3][1]=ciego?'Conteo ciego':'Resultados actuales · diferencias conservadas';analisis[5][1]='Líneas del inventario';analisis[5][2]=filas.length;analisis[6][1]='Líneas con C1';analisis[6][2]=filas.filter(f=>f.conteo_1!==null).length;
  if(filas.some(f=>f.resultado_series==='SERIES NO VALIDADAS'))analisis[4][1]='SERIES NO VALIDADAS · Ver observaciones de conteo por cantidad';
- const faltan={u:0n,refs:new Set(),pos:new Set()},sobran={u:0n,refs:new Set(),pos:new Set()};if(!ciego)for(const f of filas){if(f.categoria==='DIF_INV')continue;const r=resultadoWms(f),dest=r.resultado==='FALTANTE'?faltan:r.resultado==='SOBRANTE'?sobran:null;if(dest){const d=decimal(r.desfase);dest.u+=d<0n?-d:d;dest.refs.add(f.sku);dest.pos.add(f.posicion);}}
- for(const [col,titulo,total,validas,ef,falta,sobra]of [[1,'Unidades',k.kpis.uniTotal,k.kpis.uniValidadas,k.kpis.efectividadUnidades,textoDecimal(faltan.u),textoDecimal(sobran.u)],[6,'Referencias',k.kpis.refTotal,k.kpis.refValidadas,k.kpis.efectividadRef,faltan.refs.size,sobran.refs.size],[11,'Posiciones',k.kpis.posTotal,k.kpis.posValidadas,k.kpis.efectividadPos,faltan.pos.size,sobran.pos.size]]){
+ for(const [col,titulo,datos,ef] of [
+  [1,'Unidades',k.detalleEfectividad.unidades,k.kpis.efectividadUnidades],
+  [6,'Referencias',k.detalleEfectividad.referencias,k.kpis.efectividadRef],
+  [11,'Posiciones',k.detalleEfectividad.posiciones,k.kpis.efectividadPos]
+ ]){
+  const {total,validadas:validas,faltantes:falta,sobrantes:sobra}=datos;
+  analisis[23][col+1]=ciego?'—':cantidadExportable(datos.conDiferencia);
   analisis[8][col]='Efectividad '+titulo+' %';analisis[9][col]=ciego?'—':cantidadExportable(ef);analisis[11][col]='Faltantes';analisis[11][col+1]=ciego?'—':cantidadExportable(falta);analisis[12][col]='Sobrantes';analisis[12][col+1]=ciego?'—':cantidadExportable(sobra);
   analisis[20][col]=titulo;analisis[20][col+1]='Netos';analisis[21][col]=titulo+' totales a contar';analisis[21][col+1]=ciego?'—':cantidadExportable(total);analisis[21][col+2]='Diferencias';analisis[22][col]=titulo+' validadas';analisis[22][col+1]=ciego?'—':cantidadExportable(validas);analisis[22][col+2]='Faltantes';analisis[22][col+3]='Sobrantes';analisis[23][col]=titulo+' con diferencia';analisis[23][col+2]=ciego?'—':cantidadExportable(falta);analisis[23][col+3]=ciego?'—':cantidadExportable(sobra);analisis[24][col]='Efectividad del inventario %';analisis[24][col+1]=ciego?'—':cantidadExportable(ef);
  }
