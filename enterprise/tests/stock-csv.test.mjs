@@ -54,3 +54,10 @@ test('Depot conserva pulgadas y comillas escapadas. La plantilla exportada sigue
  assert.throws(()=>leerCsv('sku;depot\n00"1;3'),/Registro 2, columna 1/);
  assert.throws(()=>prepararCsv(txt+'\nMIRGOR\t0003\t"sin cerrar\t3',cfg),/Registro 4, columna 3/);
 });
+test('Depot directo con pulgadas dentro de una descripción entrecomillada y formato automático',()=>{
+ const texto='CODIGO_CLIENTE;CODIGO_PRODUCTO;DESCRIPCION_PRODUCTO;CANTIDAD\nMIRGOR;001;"TV 55" UHD";1,50';
+ const [f]=prepararCsv(texto,{...cfg,formato:'auto'});
+ assert.equal(f.descripcion,'TV 55" UHD');assert.equal(f.depot,'1.500000000');
+ assert.throws(()=>prepararCsv(texto.replace('1,50','1,500'),{...cfg,formato:'auto'}),/interpretaciones/);
+ assert.equal(prepararCsv(texto.replace('1,50','1.500'),{...cfg,formato:'auto'})[0].depot,'1.500000000');
+});

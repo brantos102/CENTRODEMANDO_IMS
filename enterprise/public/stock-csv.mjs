@@ -5,11 +5,20 @@ export function leerTablaCsv(text){
  const primera=text.split(/\r?\n/,1)[0];
  const separador=primera.includes(';')?';':primera.includes('\t')?'\t':primera.includes('|')?'|':primera.includes(',')?',':'   ';
  const depot=['CODIGO_CLIENTE','CODIGO_PRODUCTO','CANTIDAD'].every(k=>primera.toUpperCase().split(separador).some(h=>h.trim().replace(/^"|"$/g,'')===k));
+ const encabezados=primera.split(separador).map(k=>k.trim().replace(/^"|"$/g,'').toUpperCase());
+ const textoDepot=()=>depot&&['DESCRIPCION_PRODUCTO','DESCRIPCION_CLIENTE','FAMILIA_DESCIPCION','FAMILIA_DESCRIPCION','DESCRIP_CAT_LOGICA'].includes(encabezados[row.length]);
  const ubicacion=()=> ' Registro '+(rows.length+1)+', columna '+(row.length+1)+'.';
  const rows=[];let row=[],cell='',quoted=false,closed=false;
  for(let i=0;i<text.length;i++){
   const ch=text[i];
-  if(quoted){if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=ch;continue;}
+  if(quoted){
+   if(ch!=='"'){cell+=ch;continue;}
+   if(text[i+1]==='"'){cell+='"';i++;continue;}
+   if(textoDepot()&&i+1<text.length&&!text.startsWith(separador,i+1)&&!/[\r\n]/.test(text[i+1])){
+    cell+=ch;continue;
+   }
+   quoted=false;closed=true;continue;
+  }
   if(ch==='"'){
    // Un TXT de Depot puede indicar pulgadas en texto sin delimitar.
    // Conserva la comilla literal sin cambiar el tratamiento de campos entrecomillados.
@@ -72,7 +81,17 @@ export function cantidadCsv(v,formato){
  return n+'.'+d.padEnd(9,'0');
 }
 export function prepararCsv(text,{clienteId,formato,codigosCliente}){
- return leerCsv(text,{codigosCliente}).map((r,i)=>{
+ const registros=leerCsv(text,{codigosCliente});
+ if(formato==='auto'){
+  const cantidades=registros.map(r=>r.depot.trim());
+  const opciones=['punto_decimal','coma_decimal','coma_miles'].filter(f=>cantidades.every(v=>{
+   try{cantidadCsv(v,f);return true;}catch{return false;}
+  }));
+  if(!opciones.length)throw Error('Revisa CANTIDAD. El archivo contiene valores inválidos o formatos mezclados.');
+  if(opciones.length>1&&cantidades.some(v=>v.includes(',')))throw Error('CANTIDAD admite dos interpretaciones. Elige coma decimal o coma de miles para continuar.');
+  formato=opciones[0];
+ }
+ return registros.map((r,i)=>{
   let depot;
   try{depot=cantidadCsv(r.depot,formato);}catch(e){throw Error('Registro '+(i+1)+'. '+e.message);}
   if(!r.sku.trim())throw Error('Falta SKU en el registro '+(i+1));
