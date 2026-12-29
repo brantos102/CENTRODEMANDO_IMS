@@ -1,15 +1,15 @@
 // CSV textual: conserva SKU, ceros, celdas vacías y filas repetidas.
 export function leerTablaCsv(text){
  if(typeof text!=='string'||text.length>24*1024*1024)throw Error('CSV demasiado grande.');
- text=text.replace(/^\uFEFF/,'');
+ text=text.replace(/^\uFEFF/,'').replace(/^(?:[ \t]*\r?\n)+/,'').replace(/^sep=[;,|\t]\r?\n/i,'');
  const primera=text.split(/\r?\n/,1)[0];
- const separador=primera.includes(';')?';':primera.includes('\t')?'\t':',';
+ const separador=primera.includes(';')?';':primera.includes('\t')?'\t':primera.includes('|')?'|':primera.includes(',')?',':'   ';
  const rows=[];let row=[],cell='',quoted=false,closed=false;
  for(let i=0;i<text.length;i++){
   const ch=text[i];
   if(quoted){if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=ch;continue;}
   if(ch==='"'){if(cell||closed)throw Error('Comillas CSV inválidas.');quoted=true;continue;}
-  if(ch===separador){row.push(cell);cell='';closed=false;continue;}
+  if(ch===separador||(separador==='   '&&text.startsWith(separador,i))){i+=separador.length-1;row.push(cell);cell='';closed=false;continue;}
   if(ch==='\n'||ch==='\r'){
    if(ch==='\r'&&text[i+1]==='\n')i++;
    row.push(cell);if(row.some(v=>v!==''))rows.push(row);row=[];cell='';closed=false;
@@ -20,12 +20,37 @@ export function leerTablaCsv(text){
  if(rows.length<2||rows.length>100001)throw Error('El CSV debe tener cabecera y de 1 a 100.000 líneas.');
  return rows;
 }
-export function leerCsv(text){
+const camposDepot={
+ codigo_producto:'sku',cantidad:'depot',descripcion_producto:'descripcion',posicion:'posicion',
+ nro_serie:'serie',nro_lote:'lote',nro_despacho:'despacho',nro_partida:'partida',
+ categoria_logica:'categoria',estado_mercaderia:'estado_mercancia',unidad_id:'unidad'
+};
+export function leerCsv(text,{codigosCliente=[]}={}){
  const rows=leerTablaCsv(text);
- const head=rows.shift().map(v=>v.trim().toLowerCase());
+ const alias=new Map(Object.entries({
+  codigo:'sku',codigo_producto:'sku',cod_producto:'sku',codigo_de_producto:'sku',codigo_sku:'sku',
+  cantidad:'depot',stock:'depot',nro_serie:'serie',nro_lote:'lote',nro_despacho:'despacho',
+  nro_partida:'partida',cat_log:'categoria',est_merc:'estado_mercancia',ubicacion:'posicion'
+ }));
+ const original=rows.shift().map(v=>{
+  const k=v.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f.]/g,'').replace(/\s+/g,'_');
+  return k;
+ });
+ if(original.includes('codigo_cliente')&&original.includes('codigo_producto')&&original.includes('cantidad')){
+  if(original.some(k=>!k)||new Set(original).size!==original.length||original.some(k=>['cliente_id','sku','depot'].includes(k)))throw Error('Cabecera Depot ambigua.');
+  const permitidos=new Set(codigosCliente.map(k=>k.trim().toUpperCase()).filter(Boolean));
+  const indice=original.indexOf('codigo_cliente');
+  const campos=Object.entries(camposDepot).map(([k,v])=>[original.indexOf(k),v]).filter(([i])=>i>=0);
+  return rows.map((r,i)=>{
+   if(r.length!==original.length)throw Error('Ancho distinto a la cabecera Depot en fila '+(i+2)+'. Exporta delimitado por tabulaciones o punto y coma.');
+   if(!permitidos.has(r[indice].trim().toUpperCase()))throw Error('El código de cliente no corresponde a la cuenta y sede elegidas en fila '+(i+2));
+   return Object.fromEntries(campos.map(([j,v])=>[v,r[j]]));
+  });
+ }
+ const head=original.map(k=>alias.get(k)??k);
  if(new Set(head).size!==head.length||head.some(x=>!x)||!head.includes('sku')||!head.includes('depot'))throw Error('Cabeceras inválidas: requiere sku y depot, sin duplicados.');
  const permitidos=['cliente_id','sku','depot','descripcion','posicion','serie','lote','unidad','abc','despacho','partida','categoria','estado_mercancia'];
- if(head.some(h=>!permitidos.includes(h)))throw Error('Columna desconocida; usa la plantilla de stock.');
+ if(head.some(h=>!permitidos.includes(h)))throw Error('Revisa las columnas fuera de la plantilla de stock. '+head.filter(h=>!permitidos.includes(h)).slice(0,8).join(', '));
  return rows.map((r,i)=>{if(r.length!==head.length)throw Error('Ancho distinto a la cabecera en fila '+(i+2));return Object.fromEntries(head.map((h,k)=>[h,r[k]]));});
 }
 export function cantidadCsv(v,formato){
@@ -39,9 +64,14 @@ export function cantidadCsv(v,formato){
  let [n,d='']=v.split('.');n=n.replace(/^0+(?=\d)/,'');if(n.length>21)throw Error('Cantidad fuera de precisión.');
  return n+'.'+d.padEnd(9,'0');
 }
-export function prepararCsv(text,{clienteId,formato}){
- return leerCsv(text).map((r,i)=>({numero:i+1,clienteId:r.cliente_id||clienteId,sku:r.sku.trim(),depot:cantidadCsv(r.depot,formato),
-  ...Object.fromEntries(['descripcion','posicion','serie','lote','unidad','abc','despacho','partida','categoria'].map(k=>[k,r[k]??''])),estadoMercancia:r.estado_mercancia??''}));
+export function prepararCsv(text,{clienteId,formato,codigosCliente}){
+ return leerCsv(text,{codigosCliente}).map((r,i)=>{
+  let depot;
+  try{depot=cantidadCsv(r.depot,formato);}catch(e){throw Error('Registro '+(i+1)+'. '+e.message);}
+  if(!r.sku.trim())throw Error('Falta SKU en el registro '+(i+1));
+  if(!['','0','N/A'].includes((r.serie??'').trim().toUpperCase())&&depot!=='1.000000000')throw Error('Una serie física requiere una unidad en el registro '+(i+1));
+  return {numero:i+1,clienteId:r.cliente_id||clienteId,sku:r.sku.trim(),depot,
+  ...Object.fromEntries(['descripcion','posicion','serie','lote','unidad','abc','despacho','partida','categoria'].map(k=>[k,r[k]??''])),estadoMercancia:r.estado_mercancia??''};});
 }
 export function sumaStock(rows){const sum=rows.reduce((s,r)=>s+BigInt(r.depot.replace('.','')),0n);return (sum/1000000000n)+'.'+String(sum%1000000000n).padStart(9,'0');}
 
@@ -68,4 +98,27 @@ export function filtrarAlcance(filas,filtros={}){
   return fila=>valores.has(claveStock(fila[k]))===(f.modo==='incluir');
  });
  return filas.filter(f=>pruebas.every(p=>p(f))).map((f,i)=>({...f,numero:i+1}));
+}
+
+export function decodificarStock(buffer){
+ const b=new Uint8Array(buffer);
+ if(b[0]===255&&b[1]===254)return new TextDecoder('utf-16le',{fatal:true}).decode(b);
+ if(b[0]===254&&b[1]===255)return new TextDecoder('utf-16be',{fatal:true}).decode(b);
+ try{return new TextDecoder('utf-8',{fatal:true}).decode(b);}
+ catch{return new TextDecoder('windows-1252').decode(b);}
+}
+export function codigosStock(filas){
+ const codigos=new Set();
+ for(const [i,f] of filas.entries()){
+  const sku=f.sku.trim();
+  if(!sku||/[\r\n\0]/.test(sku))throw Error('SKU vacío o inválido en el registro '+(i+1));
+  codigos.add(sku);
+ }
+ return [...codigos];
+}
+export function csvCodigos(codigos){
+ return '\uFEFFsku\r\n'+codigos.map(k=>{
+  if(/^[\s]*[=+@-]/.test(k))throw Error('Hay códigos que Excel interpretaría como fórmulas. Usa la lista de texto.');
+  return '"'+k.replaceAll('"','""')+'"';
+ }).join('\r\n')+'\r\n';
 }
