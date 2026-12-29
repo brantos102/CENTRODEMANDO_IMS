@@ -1,0 +1,7 @@
+[Unit]
+Description=IMS Ecuador - domingo 02:15 Guayaquil
+[Timer]
+OnCalendar=Sun *-*-* 02:15:00 America/Guayaquil
+Persistent=false
+[Install]
+WantedBy=timers.target

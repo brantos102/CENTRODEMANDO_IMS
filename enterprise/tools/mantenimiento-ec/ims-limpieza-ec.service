@@ -1,0 +1,17 @@
+[Unit]
+Description=IMS Ecuador - versiones inactivas de VS Code y control de disco
+ConditionHost=apps
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=enicolalde
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+TimeoutStartSec=20min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=-/home/enicolalde/.vscode-server/cli/servers
+ExecStart=/bin/bash /usr/local/lib/ims-limpieza-ec/revisar.sh
