@@ -46,3 +46,11 @@ test('Otro cliente, coma decimal y exportación segura con más de 15 códigos',
  assert.equal(sumaStock(fs),'11.000000000');assert.match(csvCodigos(codigosStock(fs)),/"0021"/);
  assert.throws(()=>csvCodigos(['=1+1']));assert.throws(()=>prepararCsv(text+'\nMIRGOR;X;1',{...cfg,codigosCliente:['OTRO'],formato:'coma_decimal'}),/sede/);
 });
+test('Depot conserva pulgadas y comillas escapadas. La plantilla exportada sigue siendo CSV estricto',()=>{
+ const txt='CODIGO_CLIENTE\tCODIGO_PRODUCTO\tDESCRIPCION_PRODUCTO\tCANTIDAD\nMIRGOR\t0001\tTV 55" UHD\t3\nMIRGOR\t0002\t"TV 42"" HD"\t1';
+ const fs=prepararCsv(txt,cfg);
+ assert.deepEqual(fs.map(f=>f.descripcion),['TV 55" UHD','TV 42" HD']);
+ assert.equal(sumaStock(fs),'4.000000000');
+ assert.throws(()=>leerCsv('sku;depot\n00"1;3'),/Registro 2, columna 1/);
+ assert.throws(()=>prepararCsv(txt+'\nMIRGOR\t0003\t"sin cerrar\t3',cfg),/Registro 4, columna 3/);
+});
