@@ -1,3 +1,11 @@
+// Solo para presentación. Las referencias y los datos enviados al inventario no cambian.
+export function nombreVisibleERP(sede,nombre,codigos){
+ return sede==='UIO'&&nombre==='MIRGOR'&&codigos?.length===1&&codigos[0]==='MIRGOR_UIO'?'MIRGOR_UIO':nombre;
+}
+export function descripcionERP(sede,nombre,codigos){
+ if(nombreVisibleERP(sede,nombre,codigos)!==nombre)return 'MIRGOR_UIO';
+ return [nombre,...codigos].join(' · ');
+}
 export async function iniciarAltaERP(sesion,actualizar){
  const root=document.getElementById('erp-alta');
  const api=async(path,body)=>{const r=await fetch('/api/erp/administracion'+path,{method:body?'POST':'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json','X-IMS-CSRF':sesion.csrf}:{},body:body?JSON.stringify(body):undefined});let d;try{d=await r.json();}catch{throw Error('Respuesta incompleta. Consulta el estado antes de repetir.');}if(!r.ok)throw Error(d.mensaje||'No se pudo completar el alta.');return d;};
@@ -5,7 +13,7 @@ export async function iniciarAltaERP(sesion,actualizar){
  root.hidden=false;
  const $=id=>document.getElementById('alta-'+id),form=$('form'),aviso=$('aviso');let prueba=null,revision=0,ocupado=false;
  $('sede').replaceChildren(...contexto.sedes.map(s=>new Option(s,s)));
- const listar=cs=>{$('lista').replaceChildren(...cs.map(c=>{const li=document.createElement('li');li.textContent=c.sede+' · '+c.clienteNombre+' · '+c.codigosCliente.join(', ');return li;}));};listar(contexto.conexiones);
+ const listar=cs=>{$('lista').replaceChildren(...cs.map(c=>{const li=document.createElement('li');li.textContent=c.sede+' · '+descripcionERP(c.sede,c.clienteNombre,c.codigosCliente);return li;}));};listar(contexto.conexiones);
  const invalidar=()=>{revision++;prueba=null;$('guardar').disabled=true;};
  form.addEventListener('input',invalidar);
  form.addEventListener('submit',async e=>{e.preventDefault();if(ocupado)return;invalidar();const version=revision;ocupado=true;$('campos').disabled=true;$('detalle').hidden=true;$('diagnostico').textContent='';aviso.textContent='Validando acceso y código del cliente en Depot…';

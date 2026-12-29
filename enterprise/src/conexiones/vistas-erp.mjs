@@ -32,6 +32,15 @@ export function filaSeleccionadaERP(r,s){
 }
 /** Caché temporal de consultas de solo lectura, ligada al actor y a su sede.
  * Una extracción a la vez; sin conexiones SQL retenidas durante peticiones ERP. */
+export function motivoExtraccion(e){
+ const etapa={AUTENTICACION:'autenticación',LECTURA_STOCK:'lectura del stock',FORMATO_STOCK:'validación del stock'}[e.etapaERP];
+ if(!etapa)return 'No se pudo completar la extracción.';
+ if(e.tiempoAgotadoERP)return 'Depot superó los '+(e.etapaERP==='AUTENTICACION'?20:90)+' segundos de espera durante la '+etapa+'.';
+ if(Number.isInteger(e.httpERP)&&e.httpERP>=300&&e.httpERP<=599)return 'Depot respondió HTTP '+e.httpERP+' durante la '+etapa+'.';
+ if(e.excesoERP)return 'La respuesta de Depot superó el tamaño permitido durante la '+etapa+'.';
+ if(e.etapaERP==='FORMATO_STOCK')return 'Revisa el formato del stock y el límite de 100.000 filas de Depot.';
+ return 'Falló la '+etapa+' de Depot.';
+}
 export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,ttlMs=3600000,maxFilas=100000,maxBytes=16*1024*1024,presupuestoMs=240000}){
  const trabajos=new Map();let ejecutando=false;
  const limpiar=()=>{for(const [id,j] of trabajos)if(j.expira<=ahora())trabajos.delete(id);};
@@ -66,7 +75,7 @@ export function crearGestorVistasERP({conexiones,fetchImpl=fetch,ahora=Date.now,
    j.resultado={filas,cuentas,diagnostico,totales:{lineas:filas.length,unidades:textoDecimal(unidades),cuentas:cuentas.length}};j.estado='LISTA';j.expira=ahora()+ttlMs;j.bytes=bytes;
   }catch(e){
    j.resultado=null;j.estado='ERROR';
-   j.error={codigo:['ERP_LIMITE_EXCEDIDO','ERP_CUENTA_CAMBIO','SIN_PERMISO','NO_AUTENTICADO'].includes(e.codigo)?e.codigo:'ERP_NO_DISPONIBLE',mensaje:'No se pudo completar la extracción. No se crearon inventarios ni se publicaron resultados parciales.'};
+   j.error={codigo:['ERP_LIMITE_EXCEDIDO','ERP_CUENTA_CAMBIO','SIN_PERMISO','NO_AUTENTICADO'].includes(e.codigo)?e.codigo:'ERP_NO_DISPONIBLE',mensaje:motivoExtraccion(e)+' No se crearon inventarios ni se publicaron resultados parciales.'};
   }finally{ejecutando=false;}
  }
  function aplicar(j,filtros){

@@ -311,7 +311,14 @@ def main():
                 validar_centro(datos,args.revision)
             else:
                 operacion.grants(erp_extras=operacion.ERP_TABLES if args.erp_creacion else ())
-            operacion.triggers(repo, series=True, centro=args.centro)
+            if args.actualizar_conteo and previa == 'a53c23aa4ceafd980004a96e6690e16a52f37df5':
+                def solo_consultar_triggers(sql):
+                    exigir(sql.startswith("SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE ") and ';' not in sql.rstrip(';'),
+                           'Esta actualización ERP no permite modificar protecciones SQL.')
+                    return p.admin_mysql(sql)
+                operacion.triggers(repo, admin=solo_consultar_triggers, series=True, centro=True)
+            else:
+                operacion.triggers(repo, series=True, centro=args.centro)
             verificar_perfil = preparar_verificacion_operativa(release, entorno, args.conteos_esperados, args.filas_esperadas)
         erp_meta=None
         if args.erp_consulta:

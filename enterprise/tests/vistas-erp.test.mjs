@@ -92,3 +92,31 @@ test('GYE y UIO filtran lotes dinámicos, vacíos, partida, despacho, categoría
   assert.equal(lecturas,2);
  }
 });
+
+test('MIRGOR UIO se distingue solo en pantalla y conserva su referencia',async()=>{
+ const {nombreVisibleERP,descripcionERP}=await import('../public/erp-alta.mjs');
+ const uio=cuenta('UIO','MIRGOR','MIRGOR_UIO'),gye=cuenta('GYE','MIRGOR');
+ assert.equal(nombreVisibleERP('UIO','MIRGOR',uio.codigosCliente),'MIRGOR_UIO');
+ assert.equal(descripcionERP('UIO','MIRGOR',uio.codigosCliente),'MIRGOR_UIO');
+ assert.equal(nombreVisibleERP('GYE','MIRGOR',gye.codigosCliente),'MIRGOR');
+ assert.equal(nombreVisibleERP('UIO','MIRGOR',['OTRO']),'MIRGOR');
+ for(const c of [uio,gye]){
+  assert.deepEqual(seleccionERP(solicitud(c),[uio,gye]).referencias,[c.referencia]);
+  assert.equal(c.clienteNombre,'MIRGOR');
+ }
+});
+test('diagnóstico seguro de Depot por etapa',async()=>{
+ const c=cuenta('GYE','MIRGOR');
+ for(const [status,motivo] of [[401,/401.*autenticación/],[504,/504.*lectura/],[0,/90 segundos/],[200,/formato/]]){
+  const g=crearGestorVistasERP({conexiones:[c],fetchImpl:async url=>{
+   if(status===401)return new Response(PASS,{status});
+   if(url.endsWith('gettoken'))return new Response(JSON.stringify({token:TOKEN}));
+   if(!status)throw new DOMException(PASS,'TimeoutError');
+   return new Response(PASS,{status});
+  }});
+  const a=solicitud(c);g.iniciar('actor',a,async()=>{});
+  const r=await terminar(g,'actor',a.consultaId);
+  assert.equal(r.estado,'ERROR');assert.match(r.error.mensaje,motivo);
+  for(const secreto of [USER,PASS,TOKEN])assert.ok(!JSON.stringify(r).includes(secreto));
+ }
+});

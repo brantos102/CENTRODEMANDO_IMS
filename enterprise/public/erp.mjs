@@ -1,4 +1,4 @@
-import {iniciarAltaERP} from './erp-alta.mjs';
+import {iniciarAltaERP,nombreVisibleERP,descripcionERP} from './erp-alta.mjs';
 import {formatearCantidad as decimal} from './cantidades.mjs';
 const $=id=>document.getElementById(id),state={sesion:null,conexiones:[],consulta:null,resultado:null,siguiente:null,ocupado:false,epoch:0,pendiente:null,almacen:false,creadoConsulta:null,codigoSugerido:''};
 function aviso(t,error=false){$('erp-aviso').textContent=t;$('erp-aviso').className=error?'error':'nota';}
@@ -11,11 +11,15 @@ async function api(path,body){
 function modo(){const posiciones=$('erp-modo').value==='POSICIONES';$('erp-panel-cuentas').hidden=posiciones;$('erp-panel-posiciones').hidden=!posiciones;}
 function cuentas(){
  $('erp-cuentas').replaceChildren();const lista=state.conexiones.filter(c=>c.sede===$('erp-sede').value),grupos=new Map();
- for(const c of lista){if(!grupos.has(c.clienteNombre))grupos.set(c.clienteNombre,[]);grupos.get(c.clienteNombre).push(c);}
+ for(const c of lista){
+  const nombre=nombreVisibleERP(c.sede,c.clienteNombre,c.codigosCliente);
+  if(!grupos.has(nombre))grupos.set(nombre,[]);
+  grupos.get(nombre).push(c);
+ }
  const preferida=lista.find(c=>c.etiqueta===(c.sede==='UIO'?'BELIA':'ALU'))?.referencia??lista[0]?.referencia;
  for(const [grupo,cs] of grupos){
   const bloque=document.createElement('div'),titulo=document.createElement('strong');titulo.textContent=grupo;bloque.append(titulo);
-  for(const c of cs){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=c.referencia;input.checked=c.referencia===preferida;input.dataset.cuenta='1';label.append(input,document.createTextNode(' '+c.etiqueta+' · '+c.codigosCliente.join(', ')));bloque.append(label);}
+  for(const c of cs){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=c.referencia;input.checked=c.referencia===preferida;input.dataset.cuenta='1';label.append(input,document.createTextNode(' '+descripcionERP(c.sede,c.etiqueta,c.codigosCliente)));bloque.append(label);}
   $('erp-cuentas').append(bloque);
  }
 }
@@ -27,9 +31,9 @@ function mostrar(r,mas=false){
   state.resultado=r;limpiarTablas();$('erp-resultados').hidden=false;
   $('erp-fecha').textContent='Extracción iniciada: '+new Date(r.creadaEn).toLocaleString('es-EC',{timeZone:'America/Guayaquil'});
   $('erp-totales').textContent=r.totales.lineas+' líneas · '+decimal(r.totales.unidades)+' unidades · '+r.totales.cuentas+' cuentas';
-  for(const c of r.cuentas)celdas($('erp-resumen'),[c.etiqueta+' · '+c.clienteNombre,c.filasRecibidas,c.filasSeleccionadas,c.lineas,decimal(c.unidades)]);
+  for(const c of r.cuentas)celdas($('erp-resumen'),[nombreVisibleERP(r.sede,c.etiqueta,c.codigosCliente)!==c.etiqueta?'MIRGOR_UIO':c.etiqueta+' · '+c.clienteNombre,c.filasRecibidas,c.filasSeleccionadas,c.lineas,decimal(c.unidades)]);
  }
- for(const f of r.filas)celdas($('erp-filas'),[f.numero,f.clienteNombre+' · '+f.codigoClienteERP,f.sku+' · '+f.descripcion,f.posicion,[f.serie,f.lote].filter(Boolean).join(' / '),decimal(f.depot)+' '+f.unidad]);
+ for(const f of r.filas)celdas($('erp-filas'),[f.numero,descripcionERP(r.sede,f.clienteNombre,[f.codigoClienteERP]),f.sku+' · '+f.descripcion,f.posicion,[f.serie,f.lote].filter(Boolean).join(' / '),decimal(f.depot)+' '+f.unidad]);
  state.siguiente=r.siguiente;$('erp-mas').hidden=r.siguiente===null;
  if(!mas){
   const grupos=[...new Set(r.filas.map(f=>f.clienteNombre))],dia=$('erp-inicio').value;
@@ -42,7 +46,7 @@ function ocupado(v){state.ocupado=v;$('erp-controles').disabled=v||!!state.pendi
 async function consultar(id,epoch){
  const r=await api('/api/erp/consultas/'+id);if(epoch!==state.epoch||state.consulta!==id)return;
  if(r.consultaId!==id)throw Error('La respuesta corresponde a otra consulta.');
- $('erp-progreso').textContent='Cuentas consultadas: '+r.progreso.completadas+' de '+r.progreso.total+(r.progreso.cuentaActual?' · '+r.progreso.cuentaActual:'')+(r.estado==='CONSULTANDO'?' · En proceso: esperando respuesta y validación del ERP. La lectura puede tardar hasta 90 segundos por cuenta.':'');
+ $('erp-progreso').textContent='Cuentas consultadas: '+r.progreso.completadas+' de '+r.progreso.total+(r.progreso.cuentaActual?' · '+nombreVisibleERP(r.sede,r.progreso.cuentaActual,state.conexiones.find(c=>c.sede===r.sede&&c.etiqueta===r.progreso.cuentaActual)?.codigosCliente):'')+(r.estado==='CONSULTANDO'?' · En proceso: esperando respuesta y validación del ERP. La lectura puede tardar hasta 90 segundos por cuenta.':'');
  if(r.estado==='CONSULTANDO'){setTimeout(()=>{consultar(id,epoch).catch(fallo);},1500);return;}
  ocupado(false);$('erp-recuperar').hidden=true;
  if(r.estado==='ERROR'){state.consulta=null;throw Error(r.error?.mensaje||'No se completó la extracción.');}

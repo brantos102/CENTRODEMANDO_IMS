@@ -43,7 +43,7 @@ async function obtener(fetchImpl,url,headers,limite,diagnostico=null){
  }
  exigir(response.ok,'CONEXION_INVALIDA',response.status===401?'Credencial ERP rechazada.':'El ERP no respondió correctamente.');
  const chunks=[];let size=0;
- for await(const b of response.body??[]){size+=b.length;if(size>limite){await response.body.cancel().catch(()=>{});exigir(false,'CONEXION_INVALIDA','Respuesta ERP demasiado grande.');}chunks.push(b);}
+ for await(const b of response.body??[]){size+=b.length;if(size>limite){if(diagnostico)diagnostico.exceso=true;await response.body.cancel().catch(()=>{});exigir(false,'CONEXION_INVALIDA','Respuesta ERP demasiado grande.');}chunks.push(b);}
  return Buffer.concat(chunks).toString('utf8');
 }
 function camposFilaERP(r,clienteId,depot){
@@ -98,13 +98,22 @@ export async function consultarERP({sede,clienteId,userid,password,codigosClient
  * Las filas de este resultado nunca se envían directamente al navegador. */
 export async function leerStockERP({sede,userid,password},{fetchImpl=fetch}={}){
  exigir(Object.hasOwn(BASE,sede)&&typeof userid==='string'&&userid&&typeof password==='string'&&password&&!/[\r\n\x00]/.test(userid+password),'CONEXION_INVALIDA','Configuración ERP incompleta.');
+ let etapa="AUTENTICACION";const detalle={};
  try{
-  const token=leerTokenERP(await obtener(fetchImpl,BASE[sede]+'/gettoken',{userid,password},65536));
-  const body=await obtener(fetchImpl,BASE[sede]+'/getstock',{token},24*1024*1024);
+  const token=leerTokenERP(await obtener(fetchImpl,BASE[sede]+'/gettoken',{userid,password},65536,detalle));
+  etapa='LECTURA_STOCK';detalle.http=null;
+  const body=await obtener(fetchImpl,BASE[sede]+'/getstock',{token},24*1024*1024,detalle);
+  etapa='FORMATO_STOCK';
   const data=body.trim()?jsonExacto(body):[],rows=Array.isArray(data)?data:data?.Result??data?.result??data?.data;
   exigir(Array.isArray(rows)&&rows.length<=100000&&rows.every(r=>r&&typeof r==='object'&&!Array.isArray(r)),'CONEXION_INVALIDA','Formato de stock no verificado.');
   return rows;
- }catch(e){throw new ErrorConteo('CONEXION_INVALIDA',e.name==='TimeoutError'?'El ERP agotó el tiempo de espera. No confirma falta de conexión ni credenciales incorrectas; no se guardaron existencias.':'No se pudo consultar el stock ERP. No se guardaron existencias.');}
+ }catch(e){const fallo=new ErrorConteo('CONEXION_INVALIDA',e.name==='TimeoutError'?'El ERP agotó el tiempo de espera. No confirma falta de conexión ni credenciales incorrectas; no se guardaron existencias.':'No se pudo consultar el stock ERP. No se guardaron existencias.');
+  fallo.etapaERP=etapa;
+  fallo.tiempoAgotadoERP=e.name==='TimeoutError';
+  fallo.httpERP=detalle.http;
+  fallo.excesoERP=detalle.exceso;
+  throw fallo;
+ }
 }
 /** Diagnóstico de lectura: solo devuelve códigos de cliente y recuentos.
  * No aplica equivalencias de clientes, no crea stock ni exporta filas. */
