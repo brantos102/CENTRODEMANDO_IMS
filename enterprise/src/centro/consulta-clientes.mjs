@@ -1,3 +1,4 @@
+import {avanceDetalle} from '../dominio/avance-detalle.mjs';
 import {consolidadoAsignado} from './consolidado-visor.mjs';
 import {construirPlanilla,resumenCodigos} from './planilla.mjs';
 import {tablaInventario} from './reportes.mjs';
@@ -89,12 +90,13 @@ export async function consultarClientes(c,p,pf,q){
  const alcance=`i.sede IN (${pf.sedes.map(()=>'?').join(',')}) AND ic.cliente_id IN (${clientes.map(()=>'?').join(',')}) AND COALESCE(n.borrador,0)=0`;
  if(detalle){
   if(q.vista){
-   exigir(!excel&&['mapa','analisis','series','adicionales'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
-   const [filas]=await c.execute(`SELECT i.sede,i.estado,l.sku,d.posicion,d.descripcion,d.serie,d.lote,x.abc,x.categoria,COALESCE(x.depot,h.depot) depot,COALESCE(x.ajuste,h.ajuste) ajuste,h.datos legado,l.conteo_1,l.conteo_2,l.conteo_final
+   exigir(!excel&&['mapa','analisis','series','adicionales','avance'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
+   const [filas]=await c.execute(`SELECT i.sede,i.estado,l.cliente_id,l.sku,d.posicion,d.descripcion,d.serie,d.lote,x.abc,x.categoria,COALESCE(x.depot,h.depot) depot,COALESCE(x.ajuste,h.ajuste) ajuste,h.datos legado,l.conteo_1,l.conteo_2,l.conteo_final
     ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id LEFT JOIN ims_cm_linea_historica h ON h.linea_id=l.id
     WHERE ${alcance} AND i.id=?`,[...valores,q.inventario]);
    exigir(filas.length,'SIN_PERMISO','Inventario no disponible.');
    filas.forEach(completarHistorico);
+   if(q.vista==='avance')return avanceDetalle(filas,pf.modulos.analitica===false);
    const avance={total:filas.length};
    for(const [k,campo] of [['contadas','conteo_1'],['recontadas','conteo_2'],['finales','conteo_final']])
     avance[k]=filas.filter(f=>f[campo]!=null).length;

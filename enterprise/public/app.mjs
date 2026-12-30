@@ -40,6 +40,13 @@ document.addEventListener('ims:avance',({detail:r})=>{
  if(!panelCampos.open)for(const c of opcionesCampos.querySelectorAll('input'))c.checked=r.camposFila.includes(c.value);
  if(fijos.join()!==r.camposFila.join()){fijos=r.camposFila;if(!$('lineas').contains(document.activeElement))pintarLineas();}
 });
+function guardarPausa(){
+ if(!state.inv||!state.usuario||restaurando||location.pathname!=='/ims')return;
+ recordar();
+ memoriaVista(state.usuario.actorId,'terminal','pausa').guardar({id:state.inv.id,hora:Date.now(),y:window.scrollY});
+}
+window.addEventListener('pagehide',guardarPausa);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)guardarPausa();});
 function recordar(){
  if(!memoria||restaurando||!state.inv)return;
  memoria.guardar({posicion:state.posicionLineas,buscar:state.busquedaLineas,filtros:filtrosTabla,orden:$('orden-lineas').value,
@@ -266,6 +273,7 @@ async function api(path,{method='GET',body,csrf=state.csrf}={}){
   finally{clearTimeout(timer);}
 }
 function mostrarAcceso(message=''){
+  guardarPausa();
   state.cancelarEleccion?.();
   cerrarEvidencias();ultimaCaptura=null;metaTabla=null;filtrosTabla={};$('ims-resultado-captura').hidden=true;
   document.dispatchEvent(new Event('ims:sesion-cerrada'));
@@ -291,7 +299,19 @@ $('modo-lectura').hidden=!state.soloLectura;
   $('form-inventarios').reset();$('form-lineas').reset();limpiarResumen();
   await actualizarPendientes();if(!state.usuario)return;
   await Promise.all([cargarResumen(),cargarInventarios()]);
+  const pausa=memoriaVista(state.usuario.actorId,'terminal','pausa').leer();
   const id=new URLSearchParams(window.location.search).get('inventario');
+  if(location.pathname==='/ims'&&sesion.centroDisponible&&!id&&Date.now()-pausa.hora<12*3600000&&/^[a-f0-9-]{36}$/.test(pausa.id)){
+   const c=contexto();
+   try{
+    const r=await api('/api/centro/inventario?inventario='+pausa.id);
+    if(!actual(c))return;
+    if(r.inventario?.estado==='EN_PROCESO'){
+     await seleccionar(r.inventario);
+     return;
+    }
+   }catch(e){if(!actual(c))return;if(e.status===401)throw e;}
+  }
   if(location.pathname==='/ims'&&!id)abrirSelectorBase();
   if(sesion.centroDisponible&&/^[a-f0-9-]{36}$/.test(id||'')){const q=new URLSearchParams(location.search),r=await api('/api/centro/inventario?inventario='+id);await seleccionar(r.inventario);if(q.get('sku')||q.get('posicion'))document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:id,sku:q.get('sku')||'',posicion:q.get('posicion')||''}}));}
 }
@@ -457,6 +477,10 @@ async function seleccionar(inv){
   $('codigo').textContent=inv.codigo_operativo;$('sede').textContent='SEDE '+inv.sede;
   $('estado-inventario').textContent=inv.estado.replaceAll('_',' ')+(inv.estado==='EN_PROCESO'?' · Captura por etapas':' · Consulta');
   const contextoB=contexto();try{const ds=state.almacen?await leerBorradores(state.usuario.actorId,inv.id):[];if(actual(contextoB))borradores=new Map(ds.map(d=>[d.lineaId,d]));}catch(e){if(actual(contextoB))aviso(e.message,true);}pintarInventarios();pintarLineas();await cargarLineas();
+  if(actual(contextoB)){
+   const pausa=memoriaVista(state.usuario.actorId,'terminal','pausa').leer();
+   if(pausa.id===inv.id&&Date.now()-pausa.hora<43200000&&Number.isFinite(pausa.y))window.scrollTo(0,pausa.y);
+  }
 }
 function tablaStock(titulo,columnas,filas,totales=[]){
  const tabla=el('table',undefined,'ims-stock-detalle');
@@ -750,7 +774,7 @@ $('sincronizar').addEventListener('click',async()=>{
 });
 $('salir').addEventListener('click',async()=>{
   const c=contexto();$('salir').disabled=true;
-  try{await api('/api/sesion/cerrar',{method:'POST'});if(actual(c)){mostrarAcceso();if(window.parent!==window)window.parent.postMessage({tipo:'ims:salida'},location.origin);}}
+  try{await api('/api/sesion/cerrar',{method:'POST'});if(actual(c)){const usuario=state.usuario.actorId;mostrarAcceso();memoriaVista(usuario,'terminal','pausa').guardar({});if(window.parent!==window)window.parent.postMessage({tipo:'ims:salida'},location.origin);}}
   catch(e){if(e.status===401)mostrarAcceso();else if(actual(c))aviso('No se pudo cerrar sesión. La sesión sigue activa; reintenta el cierre.',true);}
   finally{$('salir').disabled=false;}
 });
@@ -1049,7 +1073,7 @@ async function procesarLectura({c,id,valor,etapa,cantidadEntrada,posicionIntento
   }
   if(!actual(c)||state.inv?.id!==id||posicionCaptura()!==posicionIntento||filtrosTabla.cliente!==clienteIntento||state.soloLectura||state.inv.estado!=='EN_PROCESO'||state.bloquearScope||borradores.get(row.id)!==anterior)throw Error('La captura cambió. Revisa el inventario antes de continuar.');
   if(!vistaPlanilla)state.lineas=state.lineas.some(l=>l.id===row.id)?state.lineas.map(l=>l.id===row.id?row:l):[row,...state.lineas];
-  filaElegida=JSON.stringify([id,row.id]);
+  filaElegida=JSON.stringify([id,row.id]);recordar();
   indicarLinea(row);
   await encolarBorrador(row,cantidad,politica.serie&&String(row.serie).trim().toUpperCase()===valor.trim().toUpperCase()?{serieEscaneada:valor}:{});ultimaCaptura=null;
   const box=$('ims-resultado-captura');box.hidden=false;box.className='resultado-captura resultado-borrador';box.replaceChildren(el('strong',(r.ean?valor+' → ':'Lectura preparada · ')+row.sku),el('p','C'+etapa+': '+mostrarCantidad(cantidad)+' · '+[row.posicion,row.partida&&'Partida '+row.partida,row.pallet&&'Pallet '+row.pallet,row.lote&&'Lote '+row.lote].filter(Boolean).join(' · ')),el('p',politica.serie?'Serie identificada: se registra exactamente 1 unidad.':registrar?'Registrando el total…':'Acumulado por unidades sin confirmar. Guardar masivo confirma las capturas seleccionadas.'));

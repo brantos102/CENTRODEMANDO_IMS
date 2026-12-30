@@ -10,8 +10,20 @@ import {errorRespuestaGoogle,errorRedGoogle} from './google-diagnostico.mjs';
 export function cuerpoPlanillaGoogle(codigo,hojas){
  return {properties:{title:codigo+' · revisión IMS',locale:'es_EC',timeZone:'America/Guayaquil'},sheets:hojas.map((h,i)=>({properties:{sheetId:i,title:h.nombre,gridProperties:{rowCount:Math.max(2,h.filas.length),columnCount:Math.max(...h.filas.map(r=>r.length)),frozenRowCount:1}},basicFilter:{range:{sheetId:i,startRowIndex:0,endRowIndex:h.filas.length}},protectedRanges:[{range:{sheetId:i},description:'Copia de revisión: registra conteos y ajustes en IMS',warningOnly:false}],data:[{startRow:0,startColumn:0,rowData:h.filas.map((r,ri)=>({values:r.map(c=>({userEnteredValue:c&&typeof c==='object'&&c.formula?{formulaValue:'='+c.formula}:c&&typeof c==='object'&&c.numero?{numberValue:Number(c.numero)}:{stringValue:String(c??'')},userEnteredFormat:{wrapStrategy:'WRAP',verticalAlignment:'MIDDLE',...(ri===0?{backgroundColor:{red:.208,green:.408,blue:.329},textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}}}:{numberFormat:{type:'NUMBER',pattern:'0.#########'}})}}))})),columnMetadata:Array.from({length:Math.max(...h.filas.map(r=>r.length))},(_,j)=>({pixelSize:j===7?300:145}))}]}))};
 }
-export async function crearPlanillaGoogle(pool,p,k,id,{fetchImpl=fetch}={}){
+export async function crearPlanillaGoogle(pool,p,k,id,{fetchImpl=fetch,cancelacionPanel=false}={}){
  const inicioCreacion=Date.now();uuid(id);const config=await obtenerConector(pool,'GOOGLE_CALENDAR',k);exigir(config?.reportesSheets===true,'NO_CONFIGURADO','Autoriza la escritura de Sheets en Conexiones para crear una planilla.');
+ if(cancelacionPanel){
+  const [[n]]=await pool.execute(`SELECT i.sede,i.estado,o.archivo,(SELECT COUNT(*) FROM ims_cm_origen_google g WHERE g.archivo=o.archivo) vinculos FROM ims_op_inventario i
+   LEFT JOIN ims_cm_origen_google o ON o.inventario_id=i.id WHERE i.id=?`,[id]);
+  if(!n?.archivo||n.estado!=='CANCELADO')return {omitido:true,motivo:'SIN_CANCELACION_VINCULADA'};
+  exigir(Number(n.vinculos)===1,'GOOGLE_REFERENCIA_DISCORDANTE','Hay más de un inventario vinculado al archivo.');
+  exigir(/^[A-Za-z0-9_-]{20,120}$/.test(n.archivo),'GOOGLE_PANEL_INVALIDO','Identificador de archivo inválido.');
+  const t=await json('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',client_id:config.clienteId,client_secret:config.clienteSecreto,refresh_token:config.refreshToken})});
+  exigir(typeof t.access_token==='string','NO_CONFIGURADO','Google no confirmó el acceso.');
+  const panel=await registrarPanelOperativo(json,{Authorization:'Bearer '+t.access_token,'Content-Type':'application/json'},{archivo:n.archivo,n});
+  await pool.execute("UPDATE ims_cm_origen_google SET estado='Cancelado' WHERE inventario_id=? AND archivo=?",[id,n.archivo]);
+  return {inventarioId:id,panel,estado:'Cancelado'};
+ }
  const datos=await transaccionOperativa(pool,p,async c=>{exigir((await perfilCentro(c,p)).permisos.planillas,'SIN_PERMISO','Tu perfil ya no permite generar planillas Google.');const r=await datosReporteAutorizado(c,p,id);exigir(!r.ciego,'SIN_PERMISO','El conteo ciego no permite crear copias con stock teórico.');const [[origen]]=await c.execute('SELECT archivo FROM ims_cm_origen_google WHERE inventario_id=?',[id]);if(origen?.archivo)return {url:'https://docs.google.com/spreadsheets/d/'+origen.archivo+'/edit',original:true,n:r.inventario,hojas:[{}, {filas:r.tabla}]};exigir(r.filas.length<=10000,'SOLICITUD_INVALIDA','La creación de Sheets admite 10.000 líneas; descarga XLSX para inventarios mayores.');const hojas=config.plantillasInventario?[{}, {filas:r.tabla}]:await hojasInventario(c,p,r.inventario,r.filas,r.tabla);return {n:r.inventario,hojas,body:config.plantillasInventario?null:cuerpoPlanillaGoogle(r.inventario.codigo_operativo,hojas)};});if(datos.url&&!config.plantillasInventario)return {url:datos.url,original:true};
  if(datos.n)datos.n=await metadatosPanel(pool,id,datos.n);
  const body=JSON.stringify(datos.body||{});exigir(Buffer.byteLength(body)<=12*1024*1024,'SOLICITUD_INVALIDA','La planilla supera el límite para crear Sheets. Descarga el XLSX completo.');

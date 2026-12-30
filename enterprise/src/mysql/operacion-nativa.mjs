@@ -1,3 +1,4 @@
+import {avanceDetalle} from '../dominio/avance-detalle.mjs';
 import {validarNombreSede} from './nombre-inventario.mjs';
 import {completarABC} from '../mysql/abc.mjs';
 import {permisoSeries} from './series-acumuladas.mjs';
@@ -257,6 +258,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    const motivo=texto(s.motivo,2000,true);
    exigir(s.codigo===n.codigo_operativo&&motivo.trim().length>=10,'SOLICITUD_INVALIDA','Confirma el código exacto y un motivo de al menos diez caracteres.');
    await c.execute("UPDATE ims_op_inventario SET estado='CANCELADO' WHERE id=?",[n.id]);
+   if(legadoCentro&&claveCentro)await c.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,'PLANILLA_GOOGLE',?,'{}')",[randomUUID(),p.actorId,JSON.stringify({inventarioId:n.id,cancelacionPanel:true})]);
    result={inventarioId:n.id,estado:'CANCELADO',motivo:motivo.trim(),version:await nuevaVersion(c,n)};
   }else if(tipo==='nota'){
    exigir(!n.borrador&&n.estado==='EN_PROCESO','INVENTARIO_NO_EDITABLE','Inventario cerrado para edición.');
@@ -407,7 +409,14 @@ export async function historialCapturas(pool,p,id,{clienteId,cursor='',tipo='ser
  });
 }
 
-export async function avanceOperacion(pool,p,id){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);const [[config]]=await c.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='campos_fila' ORDER BY CAST(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.version')) AS UNSIGNED) DESC LIMIT 1",[id]);
+export async function avanceOperacion(pool,p,id,detalle=false){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);
+ if(detalle){
+  const [filas]=await c.execute(`SELECT l.cliente_id,l.sku,l.conteo_1,d.posicion,x.categoria,x.depot FROM ims_op_linea l
+   JOIN ims_nat_perfil z ON z.inventario_id=l.inventario_id AND z.cliente_id=l.cliente_id AND z.actor_id=?
+   JOIN ims_nat_linea x ON x.linea_id=l.id LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE l.inventario_id=?`,[p.actorId,id]);
+  return avanceDetalle(filas,politica.conteoCiego!==false);
+ }
+ const [[config]]=await c.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='campos_fila' ORDER BY CAST(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.version')) AS UNSIGNED) DESC LIMIT 1",[id]);
  const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,versionCampos:String(n.version),camposFila:config?JSON.parse(config.resultado).campos:[],stockVisibleOperarios:[true,1,'1'].includes(n.mostrar_depot),puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}
 
 export function prepararAmpliacion(n,s,vista,actuales){

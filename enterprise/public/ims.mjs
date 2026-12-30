@@ -1,3 +1,4 @@
+import {abrirAvance} from './avance-detalle.mjs';
 import {memoriaVista} from './presentacion-conteo.mjs';
 import {icono} from './iconos.mjs';
 import {pintarResumenOcupacion} from './ocupacion-resumen.mjs';
@@ -25,7 +26,7 @@ function pintarRecorrido(){
 function contar(posicion){lineaActiva=null;ubicacionActiva=posicion;$('ims-ubicacion-nombre').textContent=posicion;$('ims-etiqueta').href='/api/centro/inventarios/'+inv.id+'/etiqueta?'+new URLSearchParams({posicion});$('ims-etiqueta').hidden=false;pintarRecorrido();void latido();vista('conteo');document.dispatchEvent(new CustomEvent('ims:contar-posicion',{detail:{inventarioId:inv.id,posicion}}));}
 function lista(){pintarRecorrido();const q=$('ims-posicion-buscar').value.trim().toUpperCase(),rows=progreso.filter(p=>!q||p.posicion.toUpperCase().includes(q));$('ims-posiciones').replaceChildren(...rows.map(p=>{const b=nodo('button');b.type='button';b.className='ims-ubicacion';b.append(nodo('strong',p.posicion||'Sin ubicación'),nodo('span',p.c1+'/'+p.lineas+' líneas con C1 · C2 '+p.c2+' · C3 '+p.c3));b.disabled=!p.posicion;b.onclick=()=>contar(p.posicion);return b;}));mapa?.filtrarTexto(q);}
 async function cargarMapa(forzar=false){if(!inv||!centro||consultando||(!forzar&&!sucio&&cargado))return;consultando=true;const id=inv.id,e=epoca;$('ims-mapa-estado').textContent='Consultando el maestro y las capturas de este inventario…';$('ims-catalogo').hidden=true;
- try{const r=await api('/api/centro/mapa-inventario?inventario='+id);if(e!==epoca)return;progreso=r.posiciones.slice().sort((a,b)=>String(a.posicion).localeCompare(String(b.posicion),'es',{numeric:true}));lista();const total=progreso.reduce((a,p)=>({lineas:a.lineas+p.lineas,c1:a.c1+p.c1,validadas:a.validadas+(p.validadas??p.c1)}),{lineas:0,c1:0,validadas:0});$('ims-porcentaje').textContent=(total.lineas?Math.round(100*total.validadas/total.lineas):0)+'%';$('ims-referencias').textContent=total.validadas+' / '+total.lineas+' Refs';$('ims-ocupacion-sql').textContent='Actualizar ocupación SQL · '+inv.sede;$('ims-ocupacion-sql').hidden=!(r.puedeCargar&&['UIO','GYE'].includes(inv.sede));$('ims-totales').textContent=total.c1+' / '+total.lineas+' líneas con C1 · '+(total.lineas?Math.floor(100*total.c1/total.lineas):0)+'%';
+ try{const r=await api('/api/centro/mapa-inventario?inventario='+id);if(e!==epoca)return;progreso=r.posiciones.slice().sort((a,b)=>String(a.posicion).localeCompare(String(b.posicion),'es',{numeric:true}));lista();const total=progreso.reduce((a,p)=>({lineas:a.lineas+p.lineas,c1:a.c1+p.c1,validadas:a.validadas+(p.validadas??p.c1)}),{lineas:0,c1:0,validadas:0});$('ims-porcentaje').textContent=(total.lineas?Math.round(100*total.c1/total.lineas):0)+'%';$('ims-referencias').textContent=total.c1+' / '+total.lineas+' líneas';$('ims-ocupacion-sql').textContent='Actualizar ocupación SQL · '+inv.sede;$('ims-ocupacion-sql').hidden=!(r.puedeCargar&&['UIO','GYE'].includes(inv.sede));$('ims-totales').textContent=total.c1+' / '+total.lineas+' líneas con C1 · '+(total.lineas?Math.floor(100*total.c1/total.lineas):0)+'%';
  const ocup=await api('/api/centro/ocupacion-inventario?inventario='+id);if(e!==epoca)return;pintarResumenOcupacion($('ims-ocupacion-resumen'),ocup.resumen,{titulo:'Ocupación de las posiciones de este inventario',fuente:ocup.corte?'SQL Server · posiciones autorizadas del documento':'Sin corte SQL; posiciones del documento pendientes de verificar',fecha:ocup.corte?.actualizado_en});
  if(!r.catalogo){cargado='';mapa?.establecerDatos([]);$('ims-mapa-estado').textContent='El maestro de posiciones no está cargado en '+inv.sede+'. Las capturas están disponibles; carga '+(inv.sede==='GYE'?'POSICIONES_GYE.xlsx':'POS_ITSANET.csv')+' para dibujar las medidas reales en cm.';$('ims-catalogo').hidden=!r.puedeCargar;return;}
  if(cargado!==r.catalogo.id){let desde=null,filas=[];do{const q=new URLSearchParams({sede:inv.sede,tipo:'WTW',version:r.catalogo.id});if(desde!==null)q.set('desde',desde);const d=await api('/api/centro/catalogos?'+q);if(e!==epoca)return;if(d.catalogo?.id!==r.catalogo.id||!Array.isArray(d.filas)||filas.length+d.filas.length>50000)throw Error('El maestro cambió o está incompleto. Actualiza el mapa.');filas.push(...d.filas);desde=d.siguiente;}while(desde!==null);if(filas.length!==Number(r.catalogo.filas))throw Error('El maestro no se recibió completo. Actualiza el mapa.');mapa??=crearVisorAlmacen($('ims-mapa'),{alcance:'INVENTARIO',nombreUsuario:()=>$('ims-persona').textContent,alContarPosicion:p=>contar(p.posicion),alSeleccionarPosicion:p=>{if(!progreso.some(x=>x.posicion===p.posicion))return;lineaActiva=null;ubicacionActiva=p.posicion;$('ims-ubicacion-nombre').textContent=p.posicion;void latido();}});const layout=await api('/api/centro/layout?'+new URLSearchParams({sede:inv.sede,almacen:inv.sede==='UIO'?'CD_QUITO1':'CD_GUAYAQUIL1'}));if(e!==epoca)return;mapa.establecerPerfil(layout.perfil);mapa.establecerProgreso(progreso);mapa.establecerDatos(filas);cargado=r.catalogo.id;mapa.establecerPresencia(otros);}
@@ -68,7 +69,7 @@ document.addEventListener('ims:sesion-cerrada',()=>{inv=null;resultadoUbicacione
 
 document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId!==inv?.id)return;const anterior=conteoCiego;conteoCiego=e.detail.conteoCiego!==false||modulosUI.analitica===false;tabs.querySelector('[data-vista=analisis]').hidden=false;if(tab==='analisis'&&anterior!==conteoCiego)void vista('analisis');tabs.querySelector('[data-vista=supervision]').hidden=e.detail.puedeSupervisar===false;$('ims-admin').hidden=e.detail.puedeSupervisar===false;$('ims-entregar').hidden=e.detail.puedeSupervisar===false;});
 
-document.addEventListener('ims:tabla-resumen',e=>{if(e.detail?.inventarioId!==inv?.id)return;const t=e.detail.totales;if(t){$('ims-porcentaje').textContent=(t.lineas?Math.round(100*t.contadas/t.lineas):0)+'%';$('ims-referencias').textContent=t.contadas+' / '+t.lineas+' Refs';}});
+document.addEventListener('ims:tabla-resumen',e=>{if(e.detail?.inventarioId!==inv?.id)return;const t=e.detail.totales;if(t){$('ims-porcentaje').textContent=(t.lineas?Math.round(100*t.contadas/t.lineas):0)+'%';$('ims-referencias').textContent=t.contadas+' / '+t.lineas+' líneas';}});
 document.addEventListener('ims:actualizar-capturas',()=>{sucio=true;if(['inicio','mapa'].includes(tab))void cargarMapa();});
 
 $('ims-tema').onclick=()=>{document.body.classList.toggle('claro');try{localStorage.setItem('ims_terminal_tema',document.body.classList.contains('claro')?'claro':'oscuro');}catch{}};$('ims-salir').onclick=()=>$('salir').click();$('ims-admin').onclick=()=>vista('supervision');$('ims-entregar').onclick=async()=>{const id=inv?.id;await vista('supervision');if(id!==inv?.id)return;aux?.abrirEstadoIMS('ENTREGADO');};
@@ -117,7 +118,7 @@ async function latido(){
   const r=await api('/api/centro/presencia',{inventarioId:id,posicion:pos,lineaId:lineaActiva});
   if(e!==epoca)return;
   verActividad(r);$('ims-presencia').textContent=r.personas.length+' activos';
-  if(r.avance){$('ims-porcentaje').textContent=(r.avance.lineas?Math.round(100*r.avance.contadas/r.avance.lineas):0)+'%';$('ims-referencias').textContent=r.avance.contadas+' / '+r.avance.lineas+' Refs';}
+  if(r.avance){$('ims-porcentaje').textContent=(r.avance.lineas?Math.round(100*r.avance.contadas/r.avance.lineas):0)+'%';$('ims-referencias').textContent=r.avance.contadas+' / '+r.avance.lineas+' líneas';}
   otros=r.personas.filter(u=>u.actor_id!==actorActual);
   pintarEquipo();mapa?.establecerPresencia?.(otros);
   if(Date.now()-ultimaClasificacion>=20000){
@@ -200,7 +201,7 @@ for(const tipo of ['ims:inventario','ims:sesion-cerrada'])document.addEventListe
 document.addEventListener('ims:avance',e=>mostrarModo(e.detail));
 document.addEventListener('ims:modo-guardado',e=>{if(inv?.id===e.detail.id)rotuloModo(e.detail.visible);});
 
-function pintarAvanceVivo(r){const t=r.totales;if(!t)return;const porcentaje=Number(t.lineas)?Math.round(Number(t.c1)*100/Number(t.lineas)):0;$('ims-porcentaje').textContent=porcentaje+'%';$('ims-referencias').textContent=t.c1+' / '+t.lineas+' Refs';$('ims-porcentaje').title='Avance C1 · última consulta '+new Date().toLocaleTimeString('es-EC');}
+function pintarAvanceVivo(r){const t=r.totales;if(!t)return;const porcentaje=Number(t.lineas)?Math.round(Number(t.c1)*100/Number(t.lineas)):0;$('ims-porcentaje').textContent=porcentaje+'%';$('ims-referencias').textContent=t.c1+' / '+t.lineas+' líneas';$('ims-porcentaje').title='Avance C1 · última consulta '+new Date().toLocaleTimeString('es-EC');}
 document.addEventListener('ims:avance',e=>{if(e.detail?.inventarioId===inv?.id)pintarAvanceVivo(e.detail);});
 let consultandoAvance=false;setInterval(async()=>{if(document.hidden||!inv||consultandoAvance)return;const id=inv.id;consultandoAvance=true;try{const r=await api('/api/operacion/inventarios/'+id+'/avance');if(inv?.id===id){
  pintarAvanceVivo(r);mostrarModo(r);
@@ -319,3 +320,9 @@ async function revisarRuta(){
   }
  }catch(e){if(vigente())box.textContent=e.message;}
 }
+
+$('ims-detalle-avance').onclick=()=>{
+ if(!inv)return;
+ const id=inv.id;
+ abrirAvance(inv.codigo_operativo,()=>api('/api/operacion/inventarios/'+id+'/avance?detalle=1'));
+};

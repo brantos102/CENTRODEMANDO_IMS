@@ -74,6 +74,26 @@ export async function registrarPanelOperativo(json,headers,{archivo,n,hojas}){
  if(!matches.length)exigir(!rows.slice(1).some(r=>text(r.values?.[1])===n.codigo_operativo),'CODIGO_EXISTENTE','El código ya figura en el panel; revisa su vínculo.');
  const ri=matches[0]?.i??(rows.reduce((last,r,i)=>r.values?.some(c=>c.userEnteredValue||c.formattedValue)?i:last,0)+1),sid=sheet.properties.sheetId;
  exigir(ri<10000,'GOOGLE_PANEL_LLENO','El panel supera el rango operativo admitido.');
+ if(n.estado==='CANCELADO'){
+  exigir(matches.length===1&&ri<table.range.endRowIndex&&normalizar(text(rows[0]?.values?.[2]))==='ID'&&normalizar(text(rows[0]?.values?.[5]))==='SEDE'&&normalizar(text(rows[0]?.values?.[6]))==='AVANCE','GOOGLE_PANEL_INVALIDO','Revisa la fila y los encabezados antes de cancelar.');
+  const validar=row=>{
+   const v=row?.values;
+   exigir(text(v?.[2])===archivo&&text(v?.[5]).trim()===n.sede&&!v?.[6]?.userEnteredValue?.formulaValue,'GOOGLE_REFERENCIA_DISCORDANTE','Revisa el archivo, la sede y el avance.');
+   return text(v[6]).trim();
+  };
+  const rango="'PANEL DE CONTROL'!A"+(ri+1)+':P'+(ri+1);
+  const leer=async()=>{const h=(await read(rango)).sheets?.[0],g=h?.data?.[0];
+   exigir(h?.properties?.sheetId===sid&&g?.startRow===ri,'GOOGLE_PANEL_SIN_CONFIRMAR','La fila del panel cambió.');
+   return validar(g.rowData?.[0]);
+  };
+  validar(matches[0].r);
+  if(await leer()!=='Cancelado'){
+   const updateCells={start:{sheetId:sid,rowIndex:ri,columnIndex:6},rows:[{values:[{userEnteredValue:{stringValue:'Cancelado'}}]}],fields:'userEnteredValue'};
+   await json(base+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests:[{updateCells}]})});
+   exigir(await leer()==='Cancelado','GOOGLE_PANEL_SIN_CONFIRMAR','No se confirmó Cancelado en Avance.');
+  }
+  return {fila:ri+1,estado:'Cancelado'};
+ }
  // Primero amplía la tabla nativa: copiar formatos de filas con banding provoca un conflicto de Google.
  const preparar=[];if(ri>=(prop.properties.gridProperties?.rowCount??10000))preparar.push({appendDimension:{sheetId:sid,dimension:'ROWS',length:ri+1-prop.properties.gridProperties.rowCount}});
  if(table.range.endRowIndex<ri+1)preparar.push({updateTable:{table:{tableId:table.tableId,range:{...table.range,endRowIndex:ri+1}},fields:'range'}});

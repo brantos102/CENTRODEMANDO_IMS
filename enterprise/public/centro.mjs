@@ -1,3 +1,4 @@
+import {abrirAvance} from './avance-detalle.mjs';
 import {pintarCarga} from './carga-operarios.mjs';
 import {instalarReportesClientes} from './reportes-clientes.mjs';
 import {icono} from './iconos.mjs';
@@ -797,6 +798,7 @@ async function panelLectura(p){
     aro.style.setProperty('--avance',pct+'%');tarjeta.dataset.nivel=pct===100?'listo':pct?'curso':'inicio';
     tarjeta.prepend(aro,nodo('strong','Avance por líneas · C1'));if(detalle)tarjeta.append(novedades([i]));
    }
+   tarjeta.append(boton('Avance detallado',()=>abrirAvance(i.codigo,()=>api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente:i.cliente_id,inventario:i.id,vista:'avance'})))));
    cuadros.append(tarjeta);
   }
   if(!ahora.length)cuadros.textContent='Sin actividad para esta selección.';
@@ -1020,7 +1022,7 @@ async function lineasLectura(i){
    if(!r.avance)throw new Error('Inventario no disponible. Actualiza tus clientes.');
    if(r.posiciones){posiciones=r.posiciones;opcionesPosicion();}
    ubicacion.textContent='UBICACIÓN · '+(exacta||'Todas las ubicaciones')+'   ·   '+r.avance.total+' líneas · '+(r.avance.total-r.avance.contadas)+' sin C1';
-   avance.replaceChildren(avanceLectura(r.avance));
+   avance.replaceChildren(avanceLectura(r.avance),boton('Avance detallado',()=>abrirAvance(i.codigo,()=>api('/api/centro/consulta-clientes?'+new URLSearchParams({cliente:i.cliente_id,inventario:i.id,vista:'avance'})))));
    estado.textContent=r.avance.estado.replaceAll('_',' ')+' · Actualizado '+new Date().toLocaleTimeString('es-EC')+' · Cada 15 s';
    const scroll=[salida.scrollLeft,salida.scrollTop];
    pie.replaceChildren();

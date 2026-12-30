@@ -12,6 +12,7 @@ await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname,key=path.s
  return r.fulfill({json:{...body,ok:true,version:row.version}});
 }
 const params=new URL(r.request().url()).searchParams;
+if(key==='avance'&&params.has('detalle'))return r.fulfill({json:{capturadas:'2',unidades:null,referencias:{completas:1,total:1},posiciones:{completas:1,total:1}}});
 if(params.has('rutaConteo'))return r.fulfill({json:{total:1,contadas:1,tareas:[{estado:'Recontar',posicion:row.posicion,cliente:row.cliente,sku:row.sku}]}});
 if(params.has('sugerir'))return r.fulfill({json:{sugerencias:[row]}});
 if(path==='/api/centro/evidencias'){
@@ -465,6 +466,21 @@ test('detalle compacto y filtros por ruta sobreviven a recarga en móvil y escri
   assert.equal(await col.inputValue(),'56');
   assert.equal(await el('#ims-ubicacion-nombre').innerText(),row.posicion);
   assert.equal(await p.evaluate(()=>document.body.dataset.imsVista),'conteo');
+  assert.deepEqual(errores,[]);
+ }finally{await b.close();}
+});
+test('detalle ciego y regreso a la posición después de una pausa',async()=>{
+ const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ try{
+  const {p,el,row,envios,errores}=await terminalDemo(b);
+  await el('#ims-posiciones button').first().click();
+  await el('#ims-detalle-avance').click();
+  await p.getByText('Unidades capturadas en C1 · 2').waitFor();
+  await p.locator('#avance-detallado').getByText('Cerrar').click();
+  await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await p.goto('http://localhost/ims');
+  await el('#ims-ubicacion-nombre').filter({hasText:row.posicion}).waitFor();
+  assert.deepEqual(envios,[]);
   assert.deepEqual(errores,[]);
  }finally{await b.close();}
 });

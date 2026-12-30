@@ -121,7 +121,7 @@ function iniciarCola({pool,clave,publicUrl,separarPlanillas=false,soloPlanillas=
    else if(job.tipo==='CONTEOS_GOOGLE')r=await sincronizarConteosGoogle(pool,p,clave,{onProgress:async resultado=>{await pool.execute('UPDATE ims_cm_trabajo SET resultado=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[JSON.stringify(resultado),job.id]);}});
    else if(job.tipo==='GOOGLE_DELTA')r=await prepararDeltaGoogle(pool,p,clave,job.id,{archivos:s.archivos??null,...(clienteHojas?{cliente:clienteHojas}:{}),onProgress:async n=>{await pool.execute('UPDATE ims_cm_trabajo SET progreso=?,actualizado_en=CURRENT_TIMESTAMP(6) WHERE id=?',[n,job.id]);}});
    else if(job.tipo==='GOOGLE_APLICAR')r=await aplicarDeltaGoogle(pool,p,clave,{...s,operacionId:uuidEstable('google-aplicar-trabajo',job.id)});
-   else if(job.tipo==='PLANILLA_GOOGLE'){const inicio=Date.now();r=await crearPlanillaGoogle(pool,p,clave,s.inventarioId);r.duracionProcesamientoMs=Date.now()-inicio;}
+   else if(job.tipo==='PLANILLA_GOOGLE'){const inicio=Date.now();r=await crearPlanillaGoogle(pool,p,clave,s.inventarioId,{cancelacionPanel:s.cancelacionPanel===true});r.duracionProcesamientoMs=Date.now()-inicio;}
    else if(job.tipo==='CONSOLIDADO_PROCESO')r=await consolidadoEnProceso(pool,p,job.id);
    else if(job.tipo==='PANEL_METRICAS'){const pf=await transaccionOperativa(pool,p,c=>perfilCentro(c,p));exigir(pf.rol==='ADMIN'&&pf.sedes.includes('UIO'),'SIN_PERMISO');r=await actualizarMetricasPanel(pool,await obtenerConector(pool,'GOOGLE_CALENDAR',clave));}
    else if(job.tipo==='REPORTES_CLIENTES'){
