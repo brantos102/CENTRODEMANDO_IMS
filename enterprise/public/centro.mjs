@@ -792,10 +792,10 @@ async function panelLectura(p){
    const tarjeta=nodo('article');
    tarjeta.append(boton(i.codigo,()=>lineasLectura(i),'principal'),nodo('span',i.cliente+' · '+i.sede+' · '+i.estado),avanceLectura(i));
    if(p.perfil.rol==='COORDINADOR'){
-    const n=Number(i.contadas),t=Number(i.total),pct=t?(n===t?100:Math.min(99,Math.round(n*100/t))):0;
-    const aro=nodo('span',pct+'%','monitor-progreso');
+    const n=Number(i.contadas),t=Number(i.total),pct=porcentajeC1(i);
+    const aro=nodo('span',String(pct).replace('.',',')+'%','monitor-progreso');
     aro.style.setProperty('--avance',pct+'%');tarjeta.dataset.nivel=pct===100?'listo':pct?'curso':'inicio';
-    tarjeta.prepend(aro);if(detalle)tarjeta.append(novedades([i]));
+    tarjeta.prepend(aro,nodo('strong','Avance por líneas · C1'));if(detalle)tarjeta.append(novedades([i]));
    }
    cuadros.append(tarjeta);
   }
@@ -891,12 +891,17 @@ async function panelLectura(p){
  $('volver-lectura')?.remove();volver.id='volver-lectura';$('vista-perfil').prepend(volver);
  intervaloConsulta=setInterval(()=>{if(!document.hidden)void refrescar();},60000);await refrescar();
 }
+function porcentajeC1(i){
+ const n=Number(i.contadas),t=Number(i.total);
+ return t>0?(n===t?100:Math.min(99.99,Math.round(n*10000/t)/100)):0;
+}
 function avanceLectura(i){
  const box=nodo('div',undefined,'avance-ims'),bar=nodo('progress');
  bar.max=Number(i.total)||1;bar.value=Number(i.contadas);
  bar.setAttribute('aria-label','Avance del primer conteo');
- box.append(nodo('strong',(100*bar.value/bar.max).toFixed(1)+' % · C1 '+i.contadas+' / '+i.total),bar,
+ box.append(nodo('strong',String(porcentajeC1(i)).replace('.',',')+' % · C1 '+i.contadas+' / '+i.total),bar,
   nodo('small',(i.total-i.contadas)+' pendientes · C2 '+i.recontadas+' · Final '+i.finales));
+ if(i.estado==='ENTREGADO'&&i.total>i.contadas)box.append(nodo('strong','Entregado con líneas sin primer conteo.'));
  return box;
 }
 function insigniaIMS(valor){
@@ -945,6 +950,9 @@ async function lineasLectura(i){
    for(const [k,label] of [['total','Totales a contar'],['validadas','Validadas'],['conDiferencia','Con diferencia'],['faltantes','Faltantes'],['sobrantes','Sobrantes']]){
     const linea=nodo('div',label);linea.append(nodo('b',formatearCantidad(datos.detalleEfectividad[campo][k])));tarjeta.append(linea);
    }
+   const det=datos.detalleEfectividad[campo],base=campo==='unidades'?det.total:Number(det.validadas)+Number(det.conDiferencia);
+   tarjeta.append(nodo('small','Base de efectividad · '+formatearCantidad(det.validadas)+' / '+formatearCantidad(base)+(campo==='unidades'?' unidades previstas':' con conteo')));
+   if(campo!=='unidades')tarjeta.append(nodo('small','Sin conteo · '+(Number(det.total)-base)));
    tarjetas.append(tarjeta);
   }
   const resumen=nodo('div',undefined,'barra');
