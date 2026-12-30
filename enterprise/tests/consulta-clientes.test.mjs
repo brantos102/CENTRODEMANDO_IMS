@@ -16,7 +16,7 @@ test('lectores solo consultan datos propios y cambian su clave',()=>{
 test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y revocación',async()=>{
  const db=new DatabaseSync(':memory:');
  db.function('LOCATE',(a,b)=>b?.indexOf(a)+1||0);
- const c={execute:(sql,args)=>[db.prepare(sql.replace(' COLLATE utf8mb4_0900_bin','').replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)')).all(...args)]};
+ const c={execute:(sql,args)=>[db.prepare(sql.replace('UTC_TIMESTAMP(6)-INTERVAL 90 SECOND','90').replace(' COLLATE utf8mb4_0900_bin','').replace('LEFT(t.inventario_id_ims,8)','substr(t.inventario_id_ims,1,8)')).all(...args)]};
  const a=id(),b=id(),i=id(),j=id(),actorId=id();
  db.exec(`CREATE TABLE ims_cm_auditoria(actor_id,operacion_id,tipo,hash,resultado,antes,despues,creado_en INTEGER PRIMARY KEY);
  CREATE TABLE ims_op_operacion(linea_id,inventario_id,actor_id,operacion_id,creado_en);
@@ -79,7 +79,17 @@ test('consulta por cliente y sede, mixtos, primera captura cero, ampliación y r
   }
   await assert.rejects(descargar({cliente:b}));
  }
+ db.exec(`CREATE TABLE ims_op_actor(id,activo);
+ ALTER TABLE ims_op_permiso ADD COLUMN puede_contar;
+ CREATE TABLE ims_cm_presencia(actor_id,inventario_id,posicion,actualizado_en);
+ CREATE TABLE ims_cm_presencia_linea(actor_id,inventario_id,linea_id);
+ INSERT INTO ims_op_actor VALUES('uno',1),('dos',1),('tres',1);
+ INSERT INTO ims_auth_usuario VALUES('uno','Ana'),('dos','privado'),('tres','anterior');
+ INSERT INTO ims_op_permiso VALUES('${i}','${a}','uno',1),('${i}','${b}','dos',1),('${i}','${a}','tres',1);
+ INSERT INTO ims_cm_presencia SELECT id,'${i}','BM-F-01-1',CASE WHEN id='tres' THEN 10 ELSE 100 END FROM ims_op_actor;
+ INSERT INTO ims_cm_presencia_linea SELECT p.actor_id,p.inventario_id,l.id FROM ims_op_permiso p JOIN ims_op_linea l ON l.inventario_id=p.inventario_id AND l.cliente_id=p.cliente_id;`);
  const mapa=await ver({cliente:a,inventario:i,vista:'mapa'});
+ assert.deepEqual(mapa.personas,[{nombre:'Ana',posicion:'BM-F-01-1'}]);
  assert.deepEqual(mapa.geometria.map(f=>f.posicion),['BM-F-01-1']);
  assert.ok(!JSON.stringify(mapa).includes('privado'));
  assert.deepEqual((await ver({cliente:a,inventario:i,vista:'series'})).series.map(f=>f.serie),['propia']);

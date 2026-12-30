@@ -776,9 +776,9 @@ async function panelLectura(p){
   let monitor=panel.querySelector('.monitor-lectura');
   if(!monitor){monitor=nodo('section',undefined,'monitor-lectura');indicadores.after(monitor);}
   const hoy=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Guayaquil'}).format(new Date());
-  const ahora=universo.filter(i=>i.estado!=='CANCELADO'&&(['EN_PROCESO','EN_VALIDACION'].includes(i.estado)||[i.fecha_inicio,i.fecha_entrega].includes(hoy)));
+  const ahora=universo.filter(i=>['EN_PROCESO','EN_VALIDACION'].includes(i.estado));
   const cuadros=nodo('div',undefined,p.perfil.rol==='COORDINADOR'?'avance-coordinador':'lista-ims');
-  monitor.replaceChildren(nodo('h3','Monitor operativo de hoy · '+hoy+' · Activos y entregas de hoy'),cuadros);
+  monitor.replaceChildren(nodo('h3','Monitor operativo de hoy · '+hoy+' · En proceso y pre-entrega'),cuadros);
   const novedades=items=>{
    const box=nodo('div',undefined,'novedades-coordinador');
    for(const [texto,valor] of [['Faltantes',i=>i.faltantes],['Sobrantes',i=>i.sobrantes],['Pendientes C1',i=>i.total-i.contadas]]){
@@ -1000,9 +1000,10 @@ async function lineasLectura(i){
     }));lista.scrollTop=scroll;
    };
    filtro.oninput=refrescarLista;layout.append(lateral,host);salida.replaceChildren(layout);
-   visor=crearVisorAlmacen(caja,{alcance:'INVENTARIO',etiquetaPosicion:'Ver líneas',alContarPosicion:p=>cambiar('conteo',p.posicion)});
+   visor=crearVisorAlmacen(caja,{alcance:'INVENTARIO',etiquetasIniciales:false,nombreUsuario:()=>'Vista previa',etiquetaPosicion:'Ver líneas',alContarPosicion:p=>cambiar('conteo',p.posicion)});
    visor.establecerPerfil(r.perfil);visor.establecerProgreso(r.posiciones);visor.establecerDatos(r.geometria);
   }else visor.establecerProgreso(r.posiciones);
+  if(r.personas)visor.establecerPresencia(r.personas);
   refrescarLista();
   pie.append(nodo('span','Solo posiciones autorizadas · Doble clic para consultar líneas'));
  }

@@ -126,7 +126,8 @@ export async function consultarClientes(c,p,pf,q){
    }
    const [[layout]]=await c.execute('SELECT l.datos FROM ims_cm_layout_actual a JOIN ims_cm_layout l ON l.id=a.layout_id WHERE a.sede=? AND a.almacen=?',
     [sede,sede==='UIO'?'CD_QUITO1':'CD_GUAYAQUIL1']);
-   return {avance,posiciones,geometria,perfil:layout?JSON.parse(layout.datos):null};
+   const personas=await presenciaCoordinador(c,pf,q,geometria,avance.estado);
+   return {avance,posiciones,geometria,...(pf.rol==='COORDINADOR'?{personas}:{}),perfil:layout?JSON.parse(layout.datos):null};
   }
   if(q.resumenSKU==='1'){
    exigir(pf.rol==='COORDINADOR','SIN_PERMISO','Solo coordinación.');
@@ -278,4 +279,21 @@ async function libroAlcance(c,p,pf,q){
  const hojas=construirPlanilla(n,rows,tabla,series,extras);
  hojas[3].nombre='ADICIONALES';
  return {hojas,titulo};
+}
+
+export async function presenciaCoordinador(c,pf,q,geometria,estado){
+ if(pf.rol!=='COORDINADOR'||!['EN_PROCESO','EN_VALIDACION'].includes(estado)||!geometria.length)return [];
+ const [rows]=await c.execute(`SELECT pr.actor_id,u.nombre,pr.posicion
+ FROM ims_cm_presencia pr JOIN ims_op_actor a ON a.id=pr.actor_id AND a.activo=1
+ JOIN ims_auth_usuario u ON u.actor_id=a.id
+ JOIN ims_op_permiso pe ON pe.inventario_id=pr.inventario_id AND pe.actor_id=a.id AND pe.cliente_id=? AND pe.puede_contar=1
+ LEFT JOIN ims_cm_presencia_linea pl ON pl.actor_id=a.id AND pl.inventario_id=pr.inventario_id
+ WHERE pr.inventario_id=? AND pr.actualizado_en>UTC_TIMESTAMP(6)-INTERVAL 90 SECOND
+ AND pr.posicion<>'' AND EXISTS(SELECT 1 FROM ims_op_linea l JOIN ims_op_detalle_linea d ON d.linea_id=l.id
+ WHERE l.inventario_id=pr.inventario_id AND l.cliente_id=pe.cliente_id AND d.posicion=pr.posicion
+ AND (l.id=pl.linea_id OR (pl.linea_id IS NULL AND NOT EXISTS
+ (SELECT 1 FROM ims_op_inventario_cliente ic WHERE ic.inventario_id=pr.inventario_id AND ic.cliente_id<>pe.cliente_id))))
+ ORDER BY u.nombre,pr.actor_id`,[q.cliente,q.inventario]);
+ const visibles=new Set(geometria.map(p=>p.posicion));
+ return rows.filter(r=>visibles.has(r.posicion)).map(({nombre,posicion})=>({nombre,posicion}));
 }

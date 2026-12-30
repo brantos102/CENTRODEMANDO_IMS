@@ -383,3 +383,11 @@ dialog.ims-revision-stock .ims-stock-detalle:has(tfoot) :is(th,td):first-child{w
   color:#15385e!important;
 }
 .ims-resultados .tabla-scroll table thead th input::placeholder{color:#405978;opacity:1}
+
+.mapa-claves:not([hidden]),.mapa-equipo:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:12px 14px;margin:8px 0;border:1px solid #cadbf1;background:#f5f9ff;color:#142f55;border-radius:12px;font:500 13px/1.4 system-ui}
+.mapa-claves span{display:inline-flex;align-items:center;gap:6px}
+.mapa-claves i{width:13px;height:13px;border-radius:4px;box-shadow:inset 0 0 0 1px #0f294535}
+.mapa-claves small{flex-basis:100%;color:#435777}
+.mapa-equipo:not(:empty){background:#effbf7;border-color:#bde5d9;max-height:130px;overflow:auto}
+.mapa-equipo button{padding:7px 11px;border:1px solid #94d1be;background:white;color:#065945;border-radius:8px;cursor:pointer;font:600 13px system-ui}
+.mapa-equipo button:hover,.mapa-equipo button:focus-visible{background:#075e50;color:white}
