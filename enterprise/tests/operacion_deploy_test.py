@@ -270,3 +270,19 @@ class AmpliarDeployTests(unittest.TestCase):
   corte=False
   for _ in range(2):op.triggers(repo,admin,series=True,centro=True)
   self.assertEqual(len(triggers),13)
+
+class HistoricoUIOTests(unittest.TestCase):
+ def test_unica_excepcion_y_proteccion(self):
+  from comprobar_operacion import validar_historico, MIRGOR_UIO, PublicacionError
+  inv=dict(id=MIRGOR_UIO,estado='EN_PROCESO',sede='UIO',codigo_operativo='250805_MIRGOR_UIO')
+  def lectura(metodo,ruta):
+   self.assertEqual(metodo,'GET')
+   self.assertIn(MIRGOR_UIO,ruta)
+   return 200,{},dict(totales=dict(lineas=1121),datos=[dict(cliente='MIRGOR_UIO',puede_contar=False)])
+  validar_historico(inv,True,lectura)
+  for cambio in [dict(id='otro'),dict(sede='GYE'),dict(estado='EN_VALIDACION'),dict(codigo_operativo='250805_MIRGOR')]:
+   with self.assertRaises(PublicacionError): validar_historico({**inv,**cambio},True,lectura)
+  with self.assertRaises(PublicacionError): validar_historico(inv,False,lectura)
+  for n,permiso,cliente in [(1120,False,'MIRGOR_UIO'),(1121,True,'MIRGOR_UIO'),(1121,False,'MIRGOR')]:
+   with self.assertRaises(PublicacionError):
+    validar_historico(inv,True,lambda *_:(200,{},dict(totales=dict(lineas=n),datos=[dict(cliente=cliente,puede_contar=permiso)])))

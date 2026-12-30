@@ -7,6 +7,23 @@ import uuid
 from publicar_piloto_https import exigir, PublicacionError, consulta_diagnostico
 
 
+MIRGOR_UIO = 'efa7b088-d551-86ee-822d-4235e4e2024c'
+
+
+def validar_historico(inv, centro, consultar):
+    if inv['estado'] == 'ENTREGADO':
+        return
+    exigir(centro and inv['id'] == MIRGOR_UIO and inv.get('sede') == 'UIO'
+           and inv.get('codigo_operativo') == '250805_MIRGOR_UIO'
+           and inv['estado'] == 'EN_PROCESO', 'El histórico dejó su estado de entrega.')
+    status, _, r = consultar('GET', '/api/inventarios/'+MIRGOR_UIO+'/lineas?limite=1')
+    datos = r.get('datos') or []
+    exigir(status == 200 and r.get('totales', {}).get('lineas') == 1121
+           and len(datos) == 1 and datos[0].get('cliente') == 'MIRGOR_UIO'
+           and datos[0].get('puede_contar') is False,
+           'Revisar las 1121 líneas, cliente y protección de MIRGOR UIO.')
+
+
 def lector_interactivo(lector):
     """Usa la identidad preparada y una clave temporal en memoria."""
     import getpass
@@ -106,7 +123,7 @@ def comprobar(request, usuario, conteos, filas, erp_conexiones=None, erp_creacio
                 exigir(inv['id'] not in ids, 'Inventario repetido en la paginación.')
                 ids.add(inv['id'])
                 if inv['id'] not in natives:
-                    exigir(inv['estado'] == 'ENTREGADO', 'El histórico dejó su estado de entrega.')
+                    validar_historico(inv, centro, consultar)
                     historicos.append(inv['id'])
             exigir(len(ids) <= conteos+len(natives), 'El listado excede los permisos esperados.')
             nxt = r.get('siguiente')
