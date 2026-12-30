@@ -91,7 +91,10 @@ export async function consultarClientes(c,p,pf,q){
  if(detalle){
   if(q.vista){
    exigir(!excel&&['mapa','analisis','series','adicionales','avance'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
-   const [filas]=await c.execute(`SELECT i.sede,i.estado,l.cliente_id,l.sku,d.posicion,d.descripcion,d.serie,d.lote,x.abc,x.categoria,COALESCE(x.depot,h.depot) depot,COALESCE(x.ajuste,h.ajuste) ajuste,h.datos legado,l.conteo_1,l.conteo_2,l.conteo_final
+   const campos=q.vista==='avance'
+    ? 'l.cliente_id,l.sku,d.posicion,x.categoria,COALESCE(x.depot,h.depot) depot,h.datos legado,l.conteo_1'
+    : 'i.sede,i.estado,l.cliente_id,l.sku,d.posicion,d.descripcion,d.serie,d.lote,x.abc,x.categoria,COALESCE(x.depot,h.depot) depot,COALESCE(x.ajuste,h.ajuste) ajuste,h.datos legado,l.conteo_1,l.conteo_2,l.conteo_final';
+   const [filas]=await c.execute(`SELECT ${campos}
     ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id LEFT JOIN ims_cm_linea_historica h ON h.linea_id=l.id
     WHERE ${alcance} AND i.id=?`,[...valores,q.inventario]);
    exigir(filas.length,'SIN_PERMISO','Inventario no disponible.');

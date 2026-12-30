@@ -5,7 +5,7 @@ import {registrarPanelOperativo} from '../src/centro/plantilla-operativa.mjs';
 test('avance C1 sin compensar diferencias ni duplicar códigos parciales',()=>{
  const f={sku:'001',posicion:'B',depot:'2.5',conteo_1:'0'};
  const filas=[f,{...f,posicion:'C',conteo_1:null},{...f,sku:'002',conteo_1:'9'},{...f,sku:'x',categoria:'DIF_INV'}];
- assert.deepEqual(avanceDetalle(filas),{capturadas:'9.000000000',unidades:{completas:'5.000000000',total:'7.500000000'},referencias:{completas:1,total:2},posiciones:{completas:1,total:2}});
+ assert.deepEqual(avanceDetalle(filas),{capturadas:'9.000000000',unidades:{completas:'5.000000000',total:'7.500000000'},referencias:{completas:1,total:2,contadas:2},posiciones:{completas:1,total:2}});
  assert.equal(avanceDetalle(filas,true).unidades,null);
  assert.equal(avanceDetalle([{...f,depot:null}]).unidades,null);
 });
@@ -31,4 +31,12 @@ test('cancelación por vínculo y sede solo modifica Avance, confirma e impide d
  rows.push(row);
  await assert.rejects(registrarPanelOperativo(json,{},{n,archivo}));
  assert.equal(escritos,1);
+});
+test('388 códigos, 224 con C1, de ellos 48 completos y 176 parciales',()=>{
+ const filas=Array.from({length:388},(_,i)=>[i<224?'0':null,i<48?'1':null].map(conteo_1=>({sku:String(i),conteo_1,depot:'1'}))).flat();
+ for(const f of [filas,filas.slice().reverse()]){
+  const r=avanceDetalle(f,true).referencias;
+  assert.deepEqual(r,{total:388,contadas:224,completas:48});
+  assert.equal((100*r.contadas/r.total).toFixed(2),'57.73');
+ }
 });

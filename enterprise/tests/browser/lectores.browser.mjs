@@ -8,12 +8,12 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
   const p=await b.newPage({viewport:{width:rol==='AUDITOR'?390:1380,height:820}});
   p.setDefaultTimeout(12000);await p.clock.install();
   const errores=[];p.on('pageerror',e=>errores.push(e.message));
-  let asignado=true,fallo=true,capturas=4;
+  let asignado=true,fallo=true,capturas=4,lecturas=0;
   await p.route('**/*',r=>{
    const u=new URL(r.request().url()),path=u.pathname;
    if(!path.startsWith('/api/'))return r.fulfill({path:'public/'+(path==='/centro'?'centro.html':path.slice(8))}).catch(()=>r.abort());
    if(fallo&&path.endsWith('/consulta-clientes'))return r.fulfill({status:500,json:{error:'Error'}});
-   if(u.searchParams.get('vista')==='avance')return r.fulfill({json:{capturadas:'8',unidades:{completas:9,total:20},referencias:{completas:1,total:3},posiciones:{completas:2,total:4}}});
+   if(u.searchParams.get('vista')==='avance')return r.fulfill({json:{capturadas:'8',unidades:{completas:9,total:20},referencias:{completas:48,contadas:224+lecturas++,total:388},posiciones:{completas:2,total:4}}});
    if(u.searchParams.get('vista')==='consolidado')return r.fulfill({json:{total:1,columnas:['ID','PRODUCTO'],filas:[{ID:'261222_HYCITE',PRODUCTO:'ABC123'}]}});
    if(u.searchParams.has('resumenSKU'))return r.fulfill({json:{codigos:[{sku:'XYZ',abc:'A',fisico:'0',depot:'0',resultado:'CORRECTO'}],fuera:['SINCONFIRMAR'],analisis:{kpis:{efectividadUnidades:'100.0',efectividadPos:'100.0',efectividadRef:'100.0'},detalleEfectividad:{unidades:{total:'0',validadas:'0',conDiferencia:'0',faltantes:'0',sobrantes:'0'}},avance:{lineas:1,contadas:1}}}});
    if(u.searchParams.has('inventario'))return r.fulfill({json:{avance:{estado:'EN_PROCESO',total:10,contadas:capturas++,recontadas:0,finales:0},lineas:[{sku:'SKU001',abc:'A',resultado:'FALTANTE',depot:'24.000000000',conteo_1:'0.000000000',conteo_2:'2.500000000'}],
@@ -34,6 +34,15 @@ test('panel de solo lectura, asignación única y cuenta vacía',async t=>{
   await p.locator('#vista-lectura').getByText('Actualizar',{exact:true}).click();
   await p.locator('.monitor-lectura').getByText('Avance detallado').click();
   await p.locator('#avance-detallado').getByText('45 %').waitFor();
+  const modal=p.locator('#avance-detallado');
+  await modal.getByText('57,73 %').waitFor();
+  await modal.getByText('48 completas').waitFor();
+  await modal.getByText('176 parciales').waitFor();
+  assert.equal(await modal.locator('article b').count(),3);
+  assert.ok(await modal.locator('b').first().evaluate(e=>getComputedStyle(e).backgroundImage.includes('conic-gradient')));
+  assert.ok(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth));
+  await p.clock.fastForward(5100);
+  await modal.getByText('225 de 388').waitFor();
   await p.keyboard.press('Escape');
   await p.getByLabel('Mes del cronograma').fill('2026-12');
   await p.locator('.gantt-lector .matriz-barra').click();
