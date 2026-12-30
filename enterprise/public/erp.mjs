@@ -1,3 +1,4 @@
+import {aliasSede,codigoSede} from './sede-inventario.mjs';
 import {iniciarAltaERP,nombreVisibleERP,descripcionERP} from './erp-alta.mjs';
 import {formatearCantidad as decimal} from './cantidades.mjs';
 const $=id=>document.getElementById(id),state={sesion:null,conexiones:[],consulta:null,resultado:null,siguiente:null,ocupado:false,epoch:0,pendiente:null,almacen:false,creadoConsulta:null,codigoSugerido:''};
@@ -37,7 +38,7 @@ function mostrar(r,mas=false){
  state.siguiente=r.siguiente;$('erp-mas').hidden=r.siguiente===null;
  if(!mas){
   const grupos=[...new Set(r.filas.map(f=>f.clienteNombre))],dia=$('erp-inicio').value;
-  if(!$('erp-codigo').value||$('erp-codigo').value===state.codigoSugerido){state.codigoSugerido=dia.slice(8,10)+dia.slice(5,7)+dia.slice(2,4)+'_'+(r.cuentas.length&&new Set(r.cuentas.filter(c=>c.lineas>0).map(c=>c.clienteNombre)).size===1?grupos[0]:'VARIOS');$('erp-codigo').value=state.codigoSugerido;}
+  if(!$('erp-codigo').value||$('erp-codigo').value===state.codigoSugerido){state.codigoSugerido=dia.slice(2,4)+dia.slice(5,7)+dia.slice(8,10)+'_'+(r.cuentas.length&&new Set(r.cuentas.filter(c=>c.lineas>0).map(c=>c.clienteNombre)).size===1?aliasSede(r.sede,grupos[0]):'VARIOS');$('erp-codigo').value=state.codigoSugerido;}
   sincronizarCreacion();
  }
 }
@@ -116,7 +117,7 @@ async function crearORecuperar(){
 }
 $('erp-crear').addEventListener('submit',async e=>{
  e.preventDefault();if(state.ocupado||state.pendiente||!state.almacen||!state.resultado)return;
- const body={operacionId:crypto.randomUUID(),consultaId:state.resultado.consultaId,codigo:$('erp-codigo').value,fechaInicio:$('erp-inicio').value,fechaProgramada:$('erp-programada').value,responsable:$('erp-responsable').value,filasEsperadas:state.resultado.totales.lineas,unidadesEsperadas:state.resultado.totales.unidades},p={actor:state.sesion.usuario.actorId,body};
+ const body={operacionId:crypto.randomUUID(),consultaId:state.resultado.consultaId,codigo:codigoSede(state.resultado.sede,state.resultado.filas?.[0]?.clienteNombre||'', $('erp-codigo').value),fechaInicio:$('erp-inicio').value,fechaProgramada:$('erp-programada').value,responsable:$('erp-responsable').value,filasEsperadas:state.resultado.totales.lineas,unidadesEsperadas:state.resultado.totales.unidades},p={actor:state.sesion.usuario.actorId,body};
  try{sessionStorage.setItem(clavePendiente(),JSON.stringify(p));state.pendiente=p;}catch{$('erp-creacion-estado').textContent='No se pudo guardar el identificador de recuperación. No se envió la creación.';return;}
  await crearORecuperar();
 });

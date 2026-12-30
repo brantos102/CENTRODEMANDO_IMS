@@ -167,7 +167,7 @@ export function tabla(contenedor,cabeceras,rows){const table=nodo('table'),h=nod
 // El servidor bloquea el evento y compara su versión. Repetir la misma
 // decisión recupera la respuesta auditada, incluso después de recargar.
 export async function decidirEvento(e,accion,extras={}){
- if(!['finalizar','eliminar'].includes(accion))throw Error('Acción desconocida.');
+ if(!['finalizar','eliminar','preentrega'].includes(accion))throw Error('Acción desconocida.');
  const body={eventoId:e.id,version:e.version,accion,...extras};
  const datos=new TextEncoder().encode(JSON.stringify([estado.sesion.usuario.actorId,body]));
  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',datos)).slice(0,16);

@@ -1,3 +1,4 @@
+import {validarNombreSede} from './nombre-inventario.mjs';
 import {completarABC} from '../mysql/abc.mjs';
 import {permisoSeries} from './series-acumuladas.mjs';
 import {encolarAsignaciones} from '../centro/asignaciones.mjs';
@@ -86,7 +87,7 @@ const CAMPOS={
  ampliar:['inventarioId','versionEsperada','motivo','consultaId','indices','filas','unidades'],
  lineas:['inventarioId','versionEsperada','filas'],activar:['inventarioId','versionEsperada','filasEsperadas','depotEsperado'],
  asignar:['inventarioId','versionEsperada','actorId','clienteId','rol'],
- estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
+ estado:['inventarioId','versionEsperada','estado','confirmarIncompleto','confirmarDiferencias','fechaEntrega','motivo','asuntoEntrega','justificacionEntrega'],
  campos_fila:['inventarioId','versionEsperada','campos'],
  modo_series:['inventarioId','versionEsperada','activo'],
  depot:['inventarioId','versionEsperada','visible'],
@@ -144,11 +145,11 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   let antes=n?{estado:n.estado,version:n.version,borrador:!!n.borrador}:null;
   let result,persistir;
   if(tipo==='crear'){
-   const codigo=texto(s.codigo,255,false);exigir(/^\d{6}_.+/.test(codigo),'SOLICITUD_INVALIDA','Usa el código literal DDMMAA_CLIENTE; la fecha se registra por separado.');
+   const codigo=texto(s.codigo,255,false);exigir(/^\d{6}_.+/.test(codigo),'SOLICITUD_INVALIDA','Usa el código literal AAMMDD_CLIENTE; la fecha se registra por separado.');
    const inicio=fecha(s.fechaInicio),programada=s.fechaProgramada?fecha(s.fechaProgramada):null;
    const responsable=texto(s.responsable??'',255);
    exigir(Array.isArray(s.clientes)&&s.clientes.length>0&&s.clientes.length<=50&&new Set(s.clientes).size===s.clientes.length);
-   for(const cli of s.clientes){uuid(cli);const [[r]]=await c.execute('SELECT id FROM ims_op_cliente WHERE id=? FOR SHARE',[cli]);exigir(r,'SOLICITUD_INVALIDA','Cliente no catalogado.');}
+   for(const cli of s.clientes){uuid(cli);const [[r]]=await c.execute('SELECT id,nombre FROM ims_op_cliente WHERE id=? FOR SHARE',[cli]);exigir(r,'SOLICITUD_INVALIDA','Cliente no catalogado.');if(cli===s.clientes[0])await validarNombreSede(c,s.sede,r.nombre,codigo);}
    const id=randomUUID();
    await c.execute("INSERT INTO ims_op_inventario(id,sede,codigo_operativo,estado) VALUES (?,?,?,'EN_PROCESO')",[id,s.sede,codigo]);
    await c.execute('INSERT INTO ims_nat_inventario(inventario_id,creador_id,fecha_inicio,fecha_programada,responsable) VALUES (?,?,?,?,?)',[id,p.actorId,inicio,programada,responsable]);
@@ -305,11 +306,15 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    const reapertura=n.estado==='ENTREGADO';if(reapertura){texto(s.motivo,2000,true);exigir(s.motivo.trim().length>=10,'SOLICITUD_INVALIDA','Justifica la reapertura del inventario entregado. Se conservan todas las capturas.');}
    const permitidos={EN_PROCESO:['EN_VALIDACION','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'],EN_VALIDACION:['EN_PROCESO','ENTREGADO','CANCELADO','CERRADO_SIN_CONSOLIDAR'],CERRADO_SIN_CONSOLIDAR:['EN_PROCESO'],ENTREGADO:['EN_PROCESO','EN_VALIDACION'],CANCELADO:[]};
    exigir(permitidos[n.estado].includes(s.estado),'INVENTARIO_NO_EDITABLE','Transición no permitida. Los inventarios entregados quedan protegidos.');
-   const [[av]]=await c.execute(`SELECT COUNT(*) AS total,SUM(l.conteo_1 IS NOT NULL OR l.conteo_2 IS NOT NULL OR l.conteo_final IS NOT NULL) AS contadas
+   const [[av]]=await c.execute(`SELECT COUNT(*) AS total,COUNT(l.conteo_1) AS contadas,
+    SUM(CASE WHEN l.conteo_1 IS NOT NULL AND (x.depot IS NULL OR
+     (CASE WHEN l.conteo_2 IS NULL OR l.conteo_final IS NULL OR l.conteo_1=l.conteo_2 THEN l.conteo_1 ELSE l.conteo_final END + COALESCE(x.ajuste,0))<>x.depot)
+     THEN 1 ELSE 0 END) diferencias
     FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id WHERE l.inventario_id=? AND TRIM(UPPER(x.categoria))<>'DIF_INV' AND TRIM(l.sku)<>''`,[n.id]);
    const incompleto=Number(av.contadas)<Number(av.total)||Number(av.total)===0;
    if(s.estado==='ENTREGADO'){
     exigir(typeof s.confirmarIncompleto==='boolean');fecha(s.fechaEntrega);
+    exigir((!incompleto&&!Number(av.diferencias))||s.confirmarDiferencias===true,'PREENTREGA_REQUERIDA','Líneas con diferencias: '+Number(av.diferencias||0)+'. Contadas: '+Number(av.contadas)+' de '+Number(av.total)+'. Las pendientes no son auditables. Cancelar deja el inventario en pre-entrega, fuera del consolidado de entregados. ¿Deseas marcarlo como ENTREGADO e incluirlo en el próximo consolidado con los datos actuales?');
     exigir(!incompleto||s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','Solo se contaron '+Number(av.contadas)+' de '+Number(av.total)+' líneas. Las pendientes no son auditables. Marca la confirmación para entregar de todos modos.');evidenciaEntrega(s);
    }else exigir(s.confirmarIncompleto===undefined&&s.fechaEntrega===undefined);
    await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?',[s.estado,n.id]);
@@ -319,7 +324,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    if(legadoCentro&&s.estado==='ENTREGADO'&&claveCentro){const [[propio]]=await c.execute("SELECT o.archivo FROM ims_cm_origen_google o WHERE o.inventario_id=? AND EXISTS(SELECT 1 FROM ims_cm_auditoria a WHERE a.tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.inventarioId'))=o.inventario_id)",[n.id]);if(propio)await c.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,'PLANILLA_GOOGLE',?,'{}')",[randomUUID(),p.actorId,JSON.stringify({inventarioId:n.id,actualizarPanelEntrega:true})]);}
    if(legadoCentro&&s.estado==='ENTREGADO')await entregarCronograma(c,{inventarioId:n.id,actorId:p.actorId,operacionId:s.operacionId});
    if(legadoCentro&&!cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
-   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?evidenciaEntrega(s):{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
+   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?{...evidenciaEntrega(s),confirmarDiferencias:s.confirmarDiferencias===true,diferencias:Number(av.diferencias||0)}:{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
   }
   const salida={ok:true,operacionId:s.operacionId,...result};
   await c.execute('INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,?,?,?,?,?,?)',

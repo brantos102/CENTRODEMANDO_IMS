@@ -59,6 +59,7 @@ const FILES={
   '/plantilla-stock.csv':['plantilla-stock.csv','text/csv; charset=utf-8'],
   '/assets/camara.mjs':['camara.mjs','text/javascript; charset=utf-8'],
   '/assets/operacion.mjs':['operacion.mjs','text/javascript; charset=utf-8'],
+  '/assets/sede-inventario.mjs':['sede-inventario.mjs','text/javascript; charset=utf-8'],
   '/assets/stock-csv.mjs':['stock-csv.mjs','text/javascript; charset=utf-8'],
   '/':['index.html','text/html; charset=utf-8'],
   '/assets/estilos.css':['estilos.css','text/css; charset=utf-8'],

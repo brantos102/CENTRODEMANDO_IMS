@@ -189,12 +189,18 @@ export async function consultarClientes(c,p,pf,q){
   if(!avance)return {lineas:[],siguiente:null};
   return {avance,lineas:rows.slice(0,100),siguiente:rows.length>100?rows[99].id:null};
  }
+ // Solo se agregan las líneas de la sede y el cliente autorizados. Igual criterio que fisicoWms.
+ const fisico='(CASE WHEN l.conteo_2 IS NULL OR l.conteo_final IS NULL OR l.conteo_1=l.conteo_2 THEN l.conteo_1 ELSE l.conteo_final END + COALESCE(mx.ajuste,mh.ajuste,0))';
+ const evaluable="l.conteo_1 IS NOT NULL AND TRIM(l.sku)<>'' AND UPPER(TRIM(COALESCE(mx.categoria,'')))<>'DIF_INV'";
+ const resumen=pf.rol==='COORDINADOR'&&pf.modulos.analitica!==false;
  // El código operativo de un documento mixto puede contener nombres ajenos.
  const [inventarios]=await c.execute(`SELECT i.id,i.sede,i.estado,ic.cliente_id,cl.nombre cliente,n.fecha_inicio,n.fecha_entrega,
  CASE WHEN EXISTS(SELECT 1 FROM ims_op_inventario_cliente otro WHERE otro.inventario_id=i.id AND otro.cliente_id<>ic.cliente_id)
  THEN NULL ELSE i.codigo_operativo END codigo,
  COUNT(*) total,COUNT(l.conteo_1) contadas,COUNT(l.conteo_2) recontadas,COUNT(l.conteo_final) finales
- ${base} WHERE ${alcance} GROUP BY i.id,i.sede,i.estado,ic.cliente_id,cl.nombre,n.fecha_inicio,n.fecha_entrega,i.codigo_operativo
+ ${resumen?`, SUM(CASE WHEN ${evaluable} AND ${fisico}<COALESCE(mx.depot,mh.depot) THEN 1 ELSE 0 END) faltantes,
+ SUM(CASE WHEN ${evaluable} AND ${fisico}>COALESCE(mx.depot,mh.depot) THEN 1 ELSE 0 END) sobrantes`:''}
+ ${base} ${resumen?'LEFT JOIN ims_nat_linea mx ON mx.linea_id=l.id LEFT JOIN ims_cm_linea_historica mh ON mh.linea_id=l.id':''} WHERE ${alcance} GROUP BY i.id,i.sede,i.estado,ic.cliente_id,cl.nombre,n.fecha_inicio,n.fecha_entrega,i.codigo_operativo
  ORDER BY n.fecha_inicio DESC,i.id,cl.nombre`,valores);
  for(const fila of inventarios)fila.codigo??='Mixto · '+fila.id.slice(0,8);
  const [catalogo]=await c.execute('SELECT id,nombre FROM ims_op_cliente WHERE id IN ('+ids.map(()=>'?').join(',')+') ORDER BY nombre',ids);

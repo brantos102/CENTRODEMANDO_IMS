@@ -45,6 +45,7 @@ export function transicion(e,accion,p,actorId){
  exigir(perm.crear,'SIN_PERMISO','Esta acción corresponde al responsable de la tarea.');
  exigir(e.estado!=='Entregado','INVENTARIO_NO_EDITABLE','El evento ya se entregó.');
  if(accion==='iniciar'||accion==='reanudar')return {estado:'En curso',responsable_id:e.responsable_id||actorId};
+ if(accion==='preentrega'){exigir(e.categoria?.trim().toUpperCase()==='SLOTTING');return {estado:'Pausado'};}
  if(accion==='pausar'){exigir(e.estado==='En curso','INVENTARIO_NO_EDITABLE','Solo puedes pausar una tarea en curso.');return {estado:'Pausado'};}
  if(accion==='finalizar')return {estado:'Entregado',avance:'100'};
  exigir(false);

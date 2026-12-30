@@ -210,3 +210,13 @@ a.lector-excel{display:inline-block;background:#086346;color:white!important;pad
 .consolidado-modal .consolidado-hoja tbody td{padding:3px 7px;font-variant-numeric:tabular-nums}
 .consolidado-modal .consolidado-hoja tbody tr:hover td{background:#347cee20}
 .consolidado-modal .consolidado-hoja .marca-ims{font-size:11px;padding:2px 6px}
+.avance-coordinador{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px;margin:14px 0}
+.avance-coordinador article{display:grid;justify-items:center;gap:10px;padding:16px 10px;border:1px solid #cbd9ec;border-radius:18px;background:#fff;color:#15385e;text-align:center;overflow-wrap:anywhere}
+.avance-coordinador .monitor-progreso{--color:#2764dc;display:grid;place-items:center;isolation:isolate;position:relative;width:76px;height:76px;border-radius:50%;background:conic-gradient(var(--color) var(--avance),#e6edf6 0);font-size:17px;font-weight:750}
+.avance-coordinador .monitor-progreso:before{content:"";position:absolute;inset:8px;border-radius:50%;background:white;z-index:-1}
+.avance-coordinador [data-nivel=listo] .monitor-progreso{--color:#008967}
+.novedades-coordinador{display:grid;grid-template-columns:repeat(3,1fr);width:100%;gap:4px;text-align:center;font-size:12px}
+.novedades-coordinador span{padding:7px 2px;border-radius:7px;color:#903018;background:#fff1e9}
+.novedades-coordinador span:nth-child(2){color:#61439d;background:#f4efff}
+.novedades-coordinador span:last-child{color:#234f89;background:#eff5fe}
+.novedades-coordinador strong{display:block;font-size:17px}

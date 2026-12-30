@@ -153,6 +153,11 @@ formulario('op-asignar',async()=>{await mutar('asignar',{...solicitud(),actorId:
 function sincronizarCierre(){const cerrado=['CERRADO_SIN_CONSOLIDAR','ENTREGADO'].includes(state.inv?.estado),cierre=cerrado||$('op-destino').value==='CERRADO_SIN_CONSOLIDAR';$('op-cierre-label').hidden=!cierre;$('op-cierre-nota').hidden=!cierre;$('op-cierre-motivo').required=cierre;if(cerrado)$('op-destino').value='EN_PROCESO';}
 $('op-destino').onchange=sincronizarCierre;
 formulario('op-estado',async()=>{const b={...solicitud(),estado:$('op-destino').value};if(b.estado==='CERRADO_SIN_CONSOLIDAR'||['CERRADO_SIN_CONSOLIDAR','ENTREGADO'].includes(state.inv.estado))b.motivo=$('op-cierre-motivo').value;if(b.estado==='ENTREGADO'){b.asuntoEntrega=$('op-entrega-asunto').value;b.justificacionEntrega=$('op-entrega-justificacion').value;b.fechaEntrega=$('op-entrega').value;b.confirmarIncompleto=$('op-incompleto').checked;}try{await mutar('estado',b);}catch(e){
+ if(e.codigo==='PREENTREGA_REQUERIDA'){
+  if(confirm(e.message))await mutar('estado',{...b,confirmarIncompleto:true,confirmarDiferencias:true});
+  else if(state.inv.estado!=='EN_VALIDACION')await mutar('estado',{...solicitud(),estado:'EN_VALIDACION'});
+  $('op-estado').closest('dialog')?.close();await contexto();return;
+ }
  if(e.codigo==='CONFIRMACION_REQUERIDA'){
   $('op-incompleto').closest('label').hidden=false;
   $('op-incompleto').focus();

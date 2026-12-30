@@ -1,7 +1,7 @@
 import {transaccionOperativa} from '../mysql/operacion-nativa.mjs';
 import {perfilCentro} from './servicio.mjs';
 import {requiereInicio,equipoRecordatorio} from './recordatorios.mjs';
-import {obtenerConector,verificarEventoGoogle} from './conectores.mjs';
+import {obtenerConector,calendarioEvento,verificarEventoGoogle} from './conectores.mjs';
 import {cuentaCorreo} from './google-oauth.mjs';
 import {leerPoliticaUI} from './politica-ui.mjs';
 import {exigir,uuid,diaEcuador,sumarDias} from './dominio.mjs';
@@ -14,11 +14,11 @@ export async function diagnosticarAgenda(pool,p,id,clave,{fetchImpl=fetch}={}){
   exigir(pf.permisos.recordatorios&&e&&pf.sedes.includes(e.sede),'SIN_PERMISO','Evento no autorizado.');
   const equipo=await equipoRecordatorio(c,id,{invitarMandos:cfgAgenda?.invitarMandos===true});
   const [jobs]=await c.execute("SELECT id,tipo,estado,actualizado_en,resultado FROM ims_cm_trabajo WHERE tipo IN ('RECORDATORIO','PLAZO','CALENDARIO','CALENDARIO_CAMBIO') AND JSON_UNQUOTE(JSON_EXTRACT(parametros,'$.eventoId'))=? ORDER BY creado_en DESC LIMIT 20",[id]);
-  return {equipo,requiereInicio:await requiereInicio(c,id),estado:e.estado,inicio:String(e.fecha_inicio instanceof Date?e.fecha_inicio.toISOString():e.fecha_inicio).slice(0,10),
+  return {sede:e.sede,equipo,requiereInicio:await requiereInicio(c,id),estado:e.estado,inicio:String(e.fecha_inicio instanceof Date?e.fecha_inicio.toISOString():e.fecha_inicio).slice(0,10),
    asignados:(await equipoRecordatorio(c,id)).map(x=>x.correo),trabajos:jobs.map(j=>{const r=parse(j.resultado)||{};return {id:j.id,tipo:j.tipo,estado:j.estado,fecha:j.actualizado_en,enviado:r.enviado===true,sincronizado:r.sincronizado===true,omitido:r.omitido===true,destinatarios:Array.isArray(r.destinatariosConfirmados)?r.destinatariosConfirmados.filter(x=>typeof x==='string'):null};})};
  });
  let calendar,correo;
- try{const cfg=cfgAgenda;calendar={invitarMandos:cfg.invitarMandos===true,automatico:cfg.sincronizarAgenda===true,notificarEquipo:cfg.notificarEquipo===true,...await verificarEventoGoogle(cfg,id,local.equipo.map(x=>x.correo),fetchImpl)};}catch{calendar={error:'No se pudo verificar Calendar. Revisa la autorización en Conexiones.'};}
+ try{const cfg=await calendarioEvento(cfgAgenda,{id,sede:local.sede},fetchImpl);calendar={invitarMandos:cfg.invitarMandos===true,automatico:cfg.sincronizarAgenda===true,notificarEquipo:cfg.notificarEquipo===true,...await verificarEventoGoogle(cfg,id,local.equipo.map(x=>x.correo),fetchImpl)};}catch{calendar={error:'No se pudo verificar Calendar. Revisa la autorización en Conexiones.'};}
  try{const cfg=await cuentaCorreo(pool,clave);correo={configurado:true,canal:cfg.tipo,automaticos:cfg.config.automaticos===true};}catch{correo={configurado:false,automaticos:false};}
  const hoy=diaEcuador(),dias=(await leerPoliticaUI(pool)).politica.correo.dias;
  correo.desde=sumarDias(local.inicio,-Number(dias));

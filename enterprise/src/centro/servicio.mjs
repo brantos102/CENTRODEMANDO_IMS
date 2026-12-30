@@ -1,3 +1,4 @@
+import {pendienteSQL} from './seguimiento.mjs';
 import {letraABC} from '../mysql/abc.mjs';
 import {misAsignaciones} from './asignaciones.mjs';
 import {ambasSedes,administraCuenta} from './dominio.mjs';
@@ -77,7 +78,7 @@ export async function consultarCentro(pool,p,recurso,query={}){
    JOIN ims_cm_acceso ac ON ac.actor_id=? AND ac.sede=JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.sede'))
    WHERE a.tipo='solicitud' AND (a.actor_id=? OR ?=1) ORDER BY atendida,a.creado_en DESC LIMIT 50`,[p.actorId,p.actorId,Number(pf.permisos.crear)]);
   const [tareas]=await c.execute(`SELECT e.id,e.sede,e.titulo,e.estado,e.fecha_inicio FROM ims_cm_evento e JOIN ims_cm_acceso a ON a.actor_id=? AND a.sede=e.sede
-   WHERE e.eliminado=0 AND e.estado<>'Entregado' AND (e.responsable_id=? OR EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.actor_id=? AND q.evento_id=e.id AND q.estado='ACTIVO')) ORDER BY e.fecha_inicio LIMIT 20`,[p.actorId,p.actorId,p.actorId]);
+   WHERE e.eliminado=0 AND e.estado IN ('Pendiente','En curso','Pausado') AND ${pendienteSQL} AND (e.responsable_id=? OR EXISTS(SELECT 1 FROM ims_cm_equipo q WHERE q.actor_id=? AND q.evento_id=e.id AND q.estado='ACTIVO')) ORDER BY e.fecha_inicio LIMIT 20`,[p.actorId,p.actorId,p.actorId]);
   const [disponibles]=pf.permisos.solicitar&&pf.permisos.contar&&pf.rol_wms!=='AUDITOR'?await c.execute(`SELECT DISTINCT i.id,i.codigo_operativo,i.sede,
     EXISTS(SELECT 1 FROM ims_cm_auditoria t WHERE t.tipo='tomar' AND t.actor_id=a.actor_id AND JSON_UNQUOTE(JSON_EXTRACT(t.resultado,'$.inventarioId'))=i.id) tomado FROM ims_op_inventario i
    JOIN ims_cm_acceso a ON a.actor_id=? AND a.sede=i.sede JOIN ims_nat_inventario n ON n.inventario_id=i.id AND n.borrador=0
@@ -352,6 +353,11 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
     exigir(pf.permisos.contar&&pf.rol_wms!=='AUDITOR'&&(asignado||e.responsable_id===p.actorId),'SIN_PERMISO','Solo puedes participar en tareas asignadas.');
    }
    if(s.accion==='apoyar')await asignarEquipo(c,e.id,p.actorId,'APOYO');
+   if(s.accion==='preentrega'||(s.accion==='finalizar'&&e.categoria?.trim().toUpperCase()==='SLOTTING')){
+    const [[v]]=await c.execute('SELECT 1 vinculado FROM ims_cm_vinculo WHERE evento_id=? LIMIT 1',[e.id]);
+    if(s.accion==='preentrega')exigir(!v,'SOLICITUD_INVALIDA','Gestiona la pre-entrega en el inventario vinculado.');
+    else if(!v)exigir(['completo','diferencias'].includes(s.calidadSlotting),'SOLICITUD_INVALIDA','Indica el resultado de Slotting antes de entregar.');
+   }
    if(s.accion==='finalizar'){
     evidenciaEntrega(s);const fin=fecha(s.fechaFin);exigir(fin>=date(e.fecha_inicio),'SOLICITUD_INVALIDA','La entrega no puede ser anterior al inicio.');cambios.fecha_fin=fin;
     const [[n]]=await c.execute(`SELECT COUNT(*) n FROM ims_cm_vinculo v JOIN ims_nat_inventario n ON n.inventario_id=v.inventario_id JOIN ims_op_inventario i ON i.id=n.inventario_id WHERE v.evento_id=? AND i.estado<>'ENTREGADO'`,[e.id]);
@@ -362,7 +368,7 @@ export async function mutarCentro({pool,principal:p,tipo,solicitud:s,conexion,cl
    if(Object.keys(cambios).length)await c.execute(`UPDATE ims_cm_evento SET ${Object.keys(cambios).map(k=>'`'+k+'`=?').join(',')},version=version+1 WHERE id=?`,[...Object.values(cambios),e.id]);
    else await c.execute('UPDATE ims_cm_evento SET version=version+1 WHERE id=?',[e.id]);
    if(cambios.responsable_id)await asignarEquipo(c,e.id,cambios.responsable_id,'RESPONSABLE');await permisosEquipo(c,e.id);
-   despues={...cambios,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),accion:s.accion,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};
+   despues={...cambios,...(s.accion==='finalizar'?evidenciaEntrega(s):{})};resultado={eventoId:e.id,version:String(BigInt(e.version)+1n),accion:s.accion,...(s.calidadSlotting?{calidadSlotting:s.calidadSlotting}:{}),...(s.accion==='finalizar'?evidenciaEntrega(s):{})};
   }else if(tipo==='vincular'){
    exigir(pf.permisos.crear,'SIN_PERMISO','Tu rol no vincula inventarios.');
    const [[e]]=await c.execute('SELECT * FROM ims_cm_evento WHERE id=? AND eliminado=0 FOR UPDATE',[uuid(s.eventoId)]);

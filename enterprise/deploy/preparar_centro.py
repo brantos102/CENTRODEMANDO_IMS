@@ -168,7 +168,7 @@ ORIGEN_FILTROS = 'a4b7b18a7aebf3c1021e24e4a1eb4ed0021271c0'
 ORIGEN_HYCITE = '45bade365447d67f0d5fef1a5a8c6db9cc9bb929'
 ORIGEN_VISOR = 'b6d6f0dbbf0f879d69133830096a853f04ca6837'
 ORIGENES_CONTEO = (
-    'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef',
+    'a3099b5ecde97c3953583ee3822ed0e3471e6d8b', 'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef',
     'a53c23aa4ceafd980004a96e6690e16a52f37df5',
     '497b65d03042efaca8456d42adcec7564a0db1b6',
     ORIGEN_VISOR, ORIGEN_FILTROS, ORIGEN_HYCITE,
@@ -315,7 +315,7 @@ def preparar_mejoras_conteo(release, datos, anterior, revision):
             p.escribir(destino, contenido)
     validar_entorno(datos, revision)
     erp.validar_entorno(release, datos, revision, creacion=True)
-    if anterior in ('bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef', 'a53c23aa4ceafd980004a96e6690e16a52f37df5', revision, ORIGEN_CON_ESQUEMA_ACTUAL, ORIGEN_VISUAL, ORIGEN_LECTORES, ORIGEN_PANEL, ORIGEN_SEGUIMIENTO, ORIGEN_GANTT, ORIGEN_VISOR, ORIGEN_FILTROS, ORIGEN_HYCITE):
+    if anterior in ('a3099b5ecde97c3953583ee3822ed0e3471e6d8b', 'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef', 'a53c23aa4ceafd980004a96e6690e16a52f37df5', revision, ORIGEN_CON_ESQUEMA_ACTUAL, ORIGEN_VISUAL, ORIGEN_LECTORES, ORIGEN_PANEL, ORIGEN_SEGUIMIENTO, ORIGEN_GANTT, ORIGEN_VISOR, ORIGEN_FILTROS, ORIGEN_HYCITE):
         # Misma estructura y permisos. Comprobar sin repetir DDL ni GRANT.
         validar_privilegios(completo=True)
         return

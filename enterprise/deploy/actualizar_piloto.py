@@ -311,7 +311,7 @@ def main():
                 validar_centro(datos,args.revision)
             else:
                 operacion.grants(erp_extras=operacion.ERP_TABLES if args.erp_creacion else ())
-            if args.actualizar_conteo and previa in ('a53c23aa4ceafd980004a96e6690e16a52f37df5', 'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef'):
+            if args.actualizar_conteo and previa in ('a53c23aa4ceafd980004a96e6690e16a52f37df5', 'a3099b5ecde97c3953583ee3822ed0e3471e6d8b', 'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef'):
                 def solo_consultar_triggers(sql):
                     exigir(sql.startswith("SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE ") and ';' not in sql.rstrip(';'),
                            'Esta actualización ERP no permite modificar protecciones SQL.')

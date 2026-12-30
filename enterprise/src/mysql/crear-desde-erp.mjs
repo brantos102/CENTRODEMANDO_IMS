@@ -1,3 +1,4 @@
+import {validarNombreSede} from './nombre-inventario.mjs';
 import {completarABC} from '../mysql/abc.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {exigirOperacion as exigir,uuid,texto,fecha,campos,filaStock} from '../dominio/operacion.mjs';
@@ -8,7 +9,7 @@ const canon=v=>v.trim().toUpperCase();
 export function solicitudCrearERP(s){
  campos(s,['operacionId','consultaId','codigo','fechaInicio','fechaProgramada','responsable','filasEsperadas','unidadesEsperadas']);
  const r={operacionId:uuid(s.operacionId),consultaId:uuid(s.consultaId),codigo:texto(s.codigo,255,false),fechaInicio:fecha(s.fechaInicio),fechaProgramada:s.fechaProgramada?fecha(s.fechaProgramada):null,responsable:texto(s.responsable??'',255),filasEsperadas:s.filasEsperadas,unidadesEsperadas:s.unidadesEsperadas};
- exigir(/^\d{6}_.+/.test(r.codigo),'SOLICITUD_INVALIDA','Usa el código literal DDMMAA_CLIENTE; la fecha se registra por separado.');
+ exigir(/^\d{6}_.+/.test(r.codigo),'SOLICITUD_INVALIDA','Usa el código literal AAMMDD_CLIENTE; la fecha se registra por separado.');
  exigir(Number.isInteger(r.filasEsperadas)&&r.filasEsperadas>0&&r.filasEsperadas<=100000&&typeof r.unidadesEsperadas==='string'&&/^\d{1,31}\.\d{9}$/.test(r.unidadesEsperadas));return r;
 }
 async function ambito(c,p,sede){const [[r]]=await c.execute("SELECT rol FROM ims_nat_ambito WHERE actor_id=? AND sede=? AND rol IN ('ADMIN','SUPERVISOR') FOR SHARE",[p.actorId,sede]);exigir(r,'SIN_PERMISO','No tienes autorización para crear inventarios ERP de esta sede.');}
@@ -37,6 +38,7 @@ export async function crearInventarioERP({pool,principal:p,solicitud,obtenerVist
    const [rows]=f.clienteId?await c.execute('SELECT id,nombre FROM ims_op_cliente WHERE id=? FOR SHARE',[f.clienteId]):await c.execute('SELECT id,nombre FROM ims_op_cliente WHERE UPPER(TRIM(nombre)) COLLATE utf8mb4_0900_bin=? FOR SHARE',[canon(f.clienteNombre)]);
    exigir(rows.length===1&&canon(rows[0].nombre)===canon(f.clienteNombre),'ERP_CLIENTE_PENDIENTE','Falta una asociación exacta y única del cliente en el catálogo. No se creó el inventario.');clientes.set(key,rows[0].id);
   }
+  await validarNombreSede(c,v.sede,v.filas[0]?.clienteNombre||'',s.codigo);
   const preparadas=v.filas.map((f,i)=>({id:randomUUID(),origen:{referencia:f.referencia,etiqueta:f.cuenta,codigo:f.codigoClienteERP,cliente:f.clienteNombre},fila:filaStock(Object.fromEntries(['numero','clienteId','sku','descripcion','posicion','serie','lote','unidad','depot','abc','despacho','partida','categoria','estadoMercancia'].map(k=>[k,k==='numero'?i+1:k==='clienteId'?clientes.get(JSON.stringify([f.clienteId,f.clienteNombre])):f[k]??''])))}));
   const suma=preparadas.reduce((a,r)=>a+decimal(r.fila.depot),0n);exigir(textoDecimal(suma)===s.unidadesEsperadas,'SOLICITUD_INVALIDA','Las unidades de la extracción no coinciden.');
   if(prepararSinActivar||p.centroHabilitado)await completarABC(c,v.sede,preparadas.map(r=>r.fila));
