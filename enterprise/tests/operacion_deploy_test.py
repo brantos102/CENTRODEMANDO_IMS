@@ -120,6 +120,23 @@ class OperacionDeployTests(unittest.TestCase):
    else:raise AssertionError(path)
    return status,h,json.dumps(data).encode()
   return request,calls,{'actorId':actor,'correo':'sintetico@prueba.invalid','contrasena':'sintetica'}
+ def test_previa_interactiva_mirgor(self):
+  from comprobar_operacion import MIRGOR_UIO
+  request,calls,usuario=self.transporte(centro=True)
+  def transporte(method,path,body=None,headers=None):
+   status,h,data=request(method,path,body,headers)
+   if path.startswith('/api/inventarios?'):
+    data=json.dumps(dict(datos=[dict(id=MIRGOR_UIO,sede='UIO',codigo_operativo='250805_MIRGOR_UIO',estado='EN_PROCESO')])).encode()
+   elif path=='/api/resumen':
+    data=json.dumps(dict(totales=dict(conteos='1',lineas='1121'))).encode()
+   elif '/lineas?' in path:
+    d=json.loads(data);d['datos'][0]['cliente']='MIRGOR_UIO';d['totales']={'lineas':1121};data=json.dumps(d).encode()
+   return status,h,data
+  args=SimpleNamespace(centro=True,conteos_esperados=1,filas_esperadas=1121)
+  with redirect_stdout(io.StringIO()):
+   r=actualizar.comprobar_previa(transporte,usuario,args)
+  self.assertTrue(r['historico_protegido'] and r['centro_mando'])
+
  def test_comprobacion_centro_identifica_timeout_sin_exponer_datos_y_logout_no_oculta_el_fallo(self):
   request,_,user=self.transporte(centro=True);progreso=[]
   def lento(method,path,body=None,headers=None):

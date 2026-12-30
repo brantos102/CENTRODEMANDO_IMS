@@ -22,6 +22,13 @@ import publicar_piloto_https as https
 SERVICIO = 'centro-mando-ims-ensayo.service'
 
 
+def comprobar_previa(transporte, lector, args):
+    from comprobar_operacion import comprobar
+    return comprobar(transporte, lector, args.conteos_esperados, args.filas_esperadas,
+                     centro=args.centro,
+                     progreso=lambda dato: print(json.dumps({'comprobacion_previa': dato}), flush=True))
+
+
 def sha(body):
     return hashlib.sha256(body.encode() if isinstance(body, str) else body).hexdigest()
 
@@ -270,10 +277,9 @@ def main():
                                         **({'tiempo_espera': 45, 'limite_respuesta': 8 * 1024 * 1024} if args.centro else {}))
         esperar(transporte, previa)
         if args.actualizar_conteo and os.environ.get('IMS_LOGIN_INTERACTIVO') == '1':
-            from comprobar_operacion import lector_interactivo, comprobar
+            from comprobar_operacion import lector_interactivo
             s['lector'] = lector_interactivo(s['lector'])
-            comprobar(transporte, s['lector'], args.conteos_esperados, args.filas_esperadas,
-                      progreso=lambda dato: print(json.dumps({'comprobacion_previa': dato}), flush=True))
+            comprobar_previa(transporte, s['lector'], args)
             print('Acceso IMS y cierre de sesión verificados antes de actualizar.', flush=True)
         releases = datos / 'releases'
         if releases.exists():
