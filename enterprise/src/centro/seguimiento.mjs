@@ -36,7 +36,7 @@ export async function extenderEventos(c,p,pf,clave,hoy){
 }
 const lideres=`SELECT DISTINCT u.actor_id,u.correo FROM ims_cm_acceso a JOIN ims_cm_perfil p ON p.actor_id=a.actor_id
  JOIN ims_op_actor o ON o.id=a.actor_id JOIN ims_auth_usuario u ON u.actor_id=o.id
- WHERE a.sede=? AND o.activo=1 AND p.rol='LIDER' AND u.correo LIKE '%@%'`;
+ WHERE a.sede=? AND (a.sede='UIO' OR LOWER(TRIM(u.correo))<>'inventariosuio@itsanet.com') AND o.activo=1 AND p.rol='LIDER' AND u.correo LIKE '%@%'`;
 export async function programarViernes(c,p,pf,hoy){
  if(!viernes(hoy)||!pf.permisos.recordatorios)return;
  for(const sede of pf.sedes){

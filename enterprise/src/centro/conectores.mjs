@@ -22,8 +22,10 @@ export function validarConector(tipo,s){
  if(tipo==='GOOGLE_APP'){
   const clienteId=texto(s.clienteId,255,true);exigir(/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clienteId),'SOLICITUD_INVALIDA','Revisa el ID del cliente OAuth de Google.');
   const calendarioUio=s.calendarioUio?.trim()?correoCanonico(s.calendarioUio):'';
+  const base=s.calendario==='primary'?'primary':correoCanonico(s.calendario);
+  exigir(base!=='inventariosuio@itsanet.com'&&(!calendarioUio||base!==calendarioUio&&correoCanonico(s.correo)!==calendarioUio),'SOLICITUD_INVALIDA','Separa el calendario general de GYE y el calendario compartido de UIO.');
   exigir(calendarioUio!=='inventariosuio@itsanet.com','SOLICITUD_INVALIDA','Introduce el ID del calendario compartido de UIO. El correo del grupo no identifica un calendario.');
-  return {...(calendarioUio?{calendarioUio}:{}),ingresoUsuarios:s.ingresoUsuarios===true,clienteId,clienteSecreto:texto(s.clienteSecreto,8192,true),correo:correoCanonico(s.correo),calendario:s.calendario==='primary'?'primary':correoCanonico(s.calendario),automaticos:s.automaticos===true,permitirScripts:s.permitirScripts===true,plantillasInventario:s.plantillasInventario===true,permitirDrive:s.permitirDrive===true,permitirHojas:s.permitirHojas===true,reportesSheets:s.reportesSheets===true,sincronizarAgenda:s.sincronizarAgenda===true,notificarEquipo:s.notificarEquipo===true,invitarMandos:s.invitarMandos===true,lecturaProgramada:s.lecturaProgramada===true};
+  return {...(calendarioUio?{calendarioUio}:{}),ingresoUsuarios:s.ingresoUsuarios===true,clienteId,clienteSecreto:texto(s.clienteSecreto,8192,true),correo:correoCanonico(s.correo),calendario:base,automaticos:s.automaticos===true,permitirScripts:s.permitirScripts===true,plantillasInventario:s.plantillasInventario===true,permitirDrive:s.permitirDrive===true,permitirHojas:s.permitirHojas===true,reportesSheets:s.reportesSheets===true,sincronizarAgenda:s.sincronizarAgenda===true,notificarEquipo:s.notificarEquipo===true,invitarMandos:s.invitarMandos===true,lecturaProgramada:s.lecturaProgramada===true};
  }
  exigir(false);
 }
@@ -43,7 +45,7 @@ export async function google(config,path,opciones={},fetchImpl=fetch){
 }
 export async function sincronizarEventoGoogle(config,e,fetchImpl=fetch){
  e={...e,fecha_inicio:e.fecha_inicio instanceof Date?e.fecha_inicio.toISOString().slice(0,10):e.fecha_inicio,fecha_fin:e.fecha_fin instanceof Date?e.fecha_fin.toISOString().slice(0,10):e.fecha_fin};
- const id='ims'+e.id.replaceAll('-',''),prop={private:{imsEvento:e.id}},inicio=e.fecha_inicio,fin=new Date(Date.parse(finalEvento(e)+'T12:00Z')+86400000).toISOString().slice(0,10),body={id,summary:e.cliente+' · '+e.titulo,description:[e.observacion||'','Sede: '+(e.sede||''),'Estado: '+e.estado,'Responsable: '+(e.responsable_nombre||'Sin asignar'),'ITSANET IMS'].join('\n'),reminders:{useDefault:false,overrides:[{method:'popup',minutes:1440},{method:'email',minutes:1440},{method:'popup',minutes:60}]},start:{date:inicio},end:{date:fin},extendedProperties:prop};
+ const id='ims'+e.id.replaceAll('-',''),prop={private:{imsEvento:e.id}},inicio=e.fecha_inicio,fin=new Date(Date.parse(finalEvento(e)+'T12:00Z')+86400000).toISOString().slice(0,10),body={id,summary:e.cliente+' · '+e.titulo,description:[e.observacion||'','Sede: '+(e.sede||''),'Estado: '+e.estado,...(e.creador_ims?['Creado en IMS por: '+e.creador_ims]:[]),'Responsable: '+(e.responsable_nombre||'Sin asignar'),'ITSANET IMS'].join('\n'),reminders:{useDefault:false,overrides:[{method:'popup',minutes:1440},{method:'email',minutes:1440},{method:'popup',minutes:60}]},start:{date:inicio},end:{date:fin},extendedProperties:prop};
  if(e.requiereInicio===false||e.responsable_id||e.responsable_nombre?.trim()||Number(e.avance)>0||e.estado&&e.estado!=='Pendiente')body.reminders={useDefault:false};
  if(config.notificarEquipo){body.attendees=(e.asistentes||[]).map(email=>({email:correoCanonico(email)}));}const aviso=config.notificarEquipo?'all':'none';
  const prev=await google(config,'/events/'+id,{},fetchImpl);if(prev.status===200){const dato=await prev.json();exigir(dato.extendedProperties?.private?.imsEvento===e.id,'CONEXION_RECHAZADA','El evento remoto no pertenece a este Centro de Mando.');if(!config.notificarEquipo&&dato.attendees)body.attendees=dato.attendees;if(!e.eliminado){
@@ -75,6 +77,7 @@ export async function verificarEventoGoogle(config,eventoId,esperados,fetchImpl=
 
 // El trabajador solo confirma invitaciones tras comprobar el evento de IMS.
 export async function calendarioEvento(config,e,fetchImpl=fetch){
+ if(e.sede==='GYE')exigir(config.calendario!=='inventariosuio@itsanet.com'&&(!config.calendarioUio||config.calendario!==config.calendarioUio),'CONEXION_RECHAZADA','Revisa los calendarios por sede.');
  if(e.sede!=='UIO'||!config.calendarioUio||config.calendarioUio===config.calendario)return config;
  const previo=await google(config,'/events/ims'+e.id.replaceAll('-',''),{},fetchImpl);
  if(previo.status===200)return config;

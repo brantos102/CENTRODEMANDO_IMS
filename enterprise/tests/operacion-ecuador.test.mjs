@@ -47,3 +47,7 @@ test('Slotting en pre-entrega no se marca entregado',()=>{
  assert.throws(()=>transicion({...e,estado:'Entregado'},'preentrega',pf,'lider'));
  assert.throws(()=>transicion({...e,categoria:'WTW'},'preentrega',pf,'lider'));
 });
+test('GYE rechaza el calendario UIO incluso con configuración antigua',async()=>{
+ for(const calendario of ['inventariosuio@itsanet.com','uio@example.com'])
+  await assert.rejects(calendarioEvento({calendario,calendarioUio:'uio@example.com'},{sede:'GYE'},assert.fail),/calendarios por sede/);
+});

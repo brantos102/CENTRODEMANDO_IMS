@@ -1,0 +1,15 @@
+[Unit]
+Description=IMS Ecuador - medición de capacidad sin cambios
+ConditionHost=apps
+After=mysql.service
+[Service]
+Type=oneshot
+Environment=SUDO_USER=enicolalde
+ExecStart=/bin/bash /usr/local/lib/ims-limpieza-ec/capacidad.sh
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+TimeoutStartSec=180

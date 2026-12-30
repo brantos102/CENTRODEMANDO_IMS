@@ -1,0 +1,7 @@
+[Unit]
+Description=IMS Ecuador - capacidad diaria tras el corte
+[Timer]
+OnCalendar=*-*-* 19:15:00 America/Guayaquil
+Persistent=false
+[Install]
+WantedBy=timers.target
