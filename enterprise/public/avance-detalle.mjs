@@ -23,6 +23,16 @@ export function abrirAvance(codigo,cargar){
   try{
    const r=await cargar();if(!d.open)return;
    contenido.replaceChildren();
+   if(r.alcance){
+    const a=r.alcance,neto=a.original-a.excluidas;
+    const panel=tag('article'),info=tag('div');
+    info.append(tag('strong','Alcance autorizado · '+nf.format(neto?Math.floor(10000*a.contadas/neto)/100:0)+' %'),
+     tag('small',nf.format(a.contadas)+' de '+nf.format(neto)+' líneas vigentes · '+nf.format(a.pendientes)+' pendientes'),
+     tag('small',nf.format(a.excluidas)+' de '+nf.format(a.original)+' líneas excluidas'),
+     tag('small','Unidades originales '+nf.format(a.stock)+' · Excluidas '+nf.format(a.fuera)+' · Vigentes '+nf.format(a.vigente)),
+     tag('strong','Gráficos sobre el alcance original'));
+    panel.append(info);contenido.append(panel);
+   }
    for(const [clave,label] of [['unidades','Unidades previstas en líneas contadas'],['referencias','Referencias con C1'],['posiciones','Posiciones completas']]){
     const datos=r[clave],card=tag('article'),box=tag('div');contenido.append(card);card.append(box);
     if(datos){

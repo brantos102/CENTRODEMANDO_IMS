@@ -33,7 +33,7 @@ import {ErrorAuth,tokensIguales} from '../auth/credenciales.mjs';
 import {iniciarSesion,autenticar,cerrarSesion} from '../auth/sesiones.mjs';
 import {guardarConteo} from '../mysql/conteos.mjs';
 import {listarInventarios,listarLineas,consultarResumen} from '../mysql/consultas.mjs';
-import {ejecutarOperacion,contextoOperacion,consultarOperacion,previsualizarSerie,historialCapturas,avanceOperacion} from '../mysql/operacion-nativa.mjs';
+import {ejecutarOperacion,contextoOperacion,consultarOperacion,previsualizarSerie,historialCapturas,avanceOperacion,consultarAlcance} from '../mysql/operacion-nativa.mjs';
 import {servirEstatico} from './estaticos.mjs';
 import {sedesAutorizadasERP,autorizarSedeERP} from '../mysql/acceso-erp.mjs';
 import {crearInventarioERP,consultarOrigenERP} from '../mysql/crear-desde-erp.mjs';
@@ -342,7 +342,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           return json(res,200,await contextoOperacion(pool,principal));
         }
-        const op=/^\/api\/operacion\/(crear|ampliar|lineas|activar|asignar|estado|depot|campos_fila|modo_series|ajustar|nota|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
+        const op=/^\/api\/operacion\/(alcance|crear|ampliar|lineas|activar|asignar|estado|depot|campos_fila|modo_series|ajustar|nota|reiniciar|retirar|usuario|serie|hallazgo)$/.exec(url.pathname);
         if(req.method==='POST'&&op){
           if(!tokensIguales(req.headers['x-ims-csrf'],principal.csrf))throw new ErrorAuth('CSRF_INVALIDO','Consulta tu sesión.',403);
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
@@ -358,6 +358,8 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
           if([...url.searchParams.keys()].some(k=>!['clienteId','cursor'].includes(k))||['clienteId','cursor'].some(k=>url.searchParams.getAll(k).length>1))throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
           return json(res,200,await historialCapturas(pool,principal,historial[1],{tipo:historial[2],clienteId:url.searchParams.get('clienteId'),cursor:url.searchParams.get('cursor')||''}));
         }
+        const alcance=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)\/alcance$/.exec(url.pathname);
+        if(req.method==='GET'&&alcance)return json(res,200,await consultarAlcance(pool,principal,alcance[1]));
         const avance=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)\/avance$/.exec(url.pathname);if(req.method==='GET'&&avance)return json(res,200,await avanceOperacion(pool,principal,avance[1],url.searchParams.get('detalle')==='1'));
         const inv=/^\/api\/operacion\/inventarios\/([a-f0-9-]+)(\/analisis)?$/.exec(url.pathname);
         if(req.method==='GET'&&inv){

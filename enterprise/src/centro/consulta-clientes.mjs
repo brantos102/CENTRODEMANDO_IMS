@@ -1,3 +1,4 @@
+import {resumenVisible} from '../mysql/alcance-inventario.mjs';
 import {avanceDetalle} from '../dominio/avance-detalle.mjs';
 import {consolidadoAsignado} from './consolidado-visor.mjs';
 import {construirPlanilla,resumenCodigos} from './planilla.mjs';
@@ -92,14 +93,17 @@ export async function consultarClientes(c,p,pf,q){
   if(q.vista){
    exigir(!excel&&['mapa','analisis','series','adicionales','avance'].includes(q.vista),'SOLICITUD_INVALIDA','Vista inválida.');
    const campos=q.vista==='avance'
-    ? 'l.cliente_id,l.sku,d.posicion,x.categoria,COALESCE(x.depot,h.depot) depot,h.datos legado,l.conteo_1'
+    ? 'l.id,CAST(l.version AS CHAR) version,l.conteo_2,l.conteo_final,x.ajuste,l.cliente_id,l.sku,d.posicion,x.categoria,COALESCE(x.depot,h.depot) depot,h.datos legado,l.conteo_1'
     : 'i.sede,i.estado,l.cliente_id,l.sku,d.posicion,d.descripcion,d.serie,d.lote,x.abc,x.categoria,COALESCE(x.depot,h.depot) depot,COALESCE(x.ajuste,h.ajuste) ajuste,h.datos legado,l.conteo_1,l.conteo_2,l.conteo_final';
    const [filas]=await c.execute(`SELECT ${campos}
     ${base} LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id LEFT JOIN ims_nat_linea x ON x.linea_id=l.id LEFT JOIN ims_cm_linea_historica h ON h.linea_id=l.id
     WHERE ${alcance} AND i.id=?`,[...valores,q.inventario]);
    exigir(filas.length,'SIN_PERMISO','Inventario no disponible.');
    filas.forEach(completarHistorico);
-   if(q.vista==='avance')return avanceDetalle(filas,pf.modulos.analitica===false);
+   if(q.vista==='avance'){
+    const ciego=pf.modulos.analitica===false;
+    return {...avanceDetalle(filas,ciego),...await resumenVisible(c,q.inventario,filas,ciego)};
+   }
    const avance={total:filas.length};
    for(const [k,campo] of [['contadas','conteo_1'],['recontadas','conteo_2'],['finales','conteo_final']])
     avance[k]=filas.filter(f=>f[campo]!=null).length;

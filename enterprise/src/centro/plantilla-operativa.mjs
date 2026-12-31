@@ -1,3 +1,5 @@
+import {proteccionesConteo,limitarCopia} from './proteccion-conteo.mjs';
+import {editoresInventario} from './equipo-google.mjs';
 import {comprobarCarpetaDrive} from './drive-carpetas.mjs';
 import {CARPETAS_INVENTARIOS} from './origen-drive.mjs';
 import {decimal,textoDecimal} from '../dominio/analisis-wms.mjs';
@@ -22,9 +24,10 @@ export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token
  if(!reserva){const marker='pendiente:'+randomUUID();await pool.execute('INSERT INTO ims_cm_drive_objeto(cuenta,clave,drive_id) VALUES (?,?,?)',[config.cuenta,clave,marker]);const copia=await json('https://www.googleapis.com/drive/v3/files/'+PLANTILLA_UIO+'/copy?fields=id&supportsAllDrives=true',{method:'POST',headers,body:JSON.stringify({name:n.codigo_operativo,parents:[carpeta],appProperties:{imsInventario:id,imsOrigen:'PLANTILLA_UIO'}})});exigir(ID.test(copia.id||''),'GOOGLE_CREACION_PENDIENTE','Google no confirmó la copia. Revisa Drive antes de volver a crear.');await pool.execute('UPDATE ims_cm_drive_objeto SET drive_id=? WHERE cuenta=? AND clave=? AND drive_id=?',[copia.id,config.cuenta,clave,marker]);reserva={drive_id:copia.id,estado:'PENDIENTE'};}
  exigir(ID.test(reserva.drive_id),'GOOGLE_CREACION_PENDIENTE','Hay una copia sin confirmación. Revisa Drive; no se crea otra para evitar duplicados.');
  const archivo=reserva.drive_id;
- const propia=await json('https://www.googleapis.com/drive/v3/files/'+archivo+'?fields=id,appProperties',{method:'GET',headers});exigir(propia.appProperties?.imsInventario===id,'SIN_PERMISO','La copia no está identificada como este inventario.');
+ const propia=await json('https://www.googleapis.com/drive/v3/files/'+archivo+'?fields=id,appProperties,ownedByMe,driveId,writersCanShare',{method:'GET',headers});exigir(propia.appProperties?.imsInventario===id,'SIN_PERMISO','La copia no está identificada como este inventario.');
  if(reserva.estado!=='SUBIDO'){
-  const meta=await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+'?fields=sheets.properties',{method:'GET',headers});const hs=meta.sheets?.filter(s=>s.properties.title==='PLANILLA DE CONTEO FISICO');exigir(hs?.length===1,'GOOGLE_FORMATO_INVALIDO','La plantilla no tiene una planilla de conteo única.');const h=hs[0].properties,filas=hojas[1].filas,len=filas.length;exigir(len>1&&len<=10001,'SOLICITUD_INVALIDA','La plantilla requiere stock activo, hasta 10.000 líneas.');
+  await limitarCopia(json,headers,archivo,propia);
+  const meta=await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+'?fields=sheets(properties,protectedRanges)',{method:'GET',headers});const hs=meta.sheets?.filter(s=>s.properties.title==='PLANILLA DE CONTEO FISICO');exigir(hs?.length===1,'GOOGLE_FORMATO_INVALIDO','La plantilla no tiene una planilla de conteo única.');const h=hs[0].properties,filas=hojas[1].filas,len=filas.length;exigir(len>1&&len<=10001,'SOLICITUD_INVALIDA','La plantilla requiere stock activo, hasta 10.000 líneas.');
   const cabecera=await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+'?'+new URLSearchParams({ranges:"'PLANILLA DE CONTEO FISICO'!A1:AD2",includeGridData:'true',fields:'sheets(data(rowData(values)))'}),{method:'GET',headers});const rs=cabecera.sheets?.[0]?.data?.[0]?.rowData||[];
   for(const [col,nombre]of [[2,'ID'],[4,'CLIENTE'],[6,'PRODUCTO'],[14,'POSICION'],[16,'DEPOT']])exigir(normalizar(rs[0]?.values?.[col]?.formattedValue||'')===nombre,'GOOGLE_CABECERA_DISTINTA','La plantilla cambió sus columnas. Se conserva la copia sin rellenar; revisa con el equipo.');
   exigir([17,18,19].every(col=>rs[1]?.values?.[col]?.userEnteredValue?.formulaValue),'GOOGLE_FORMULAS_PENDIENTES','La plantilla no tiene fórmulas base R/S/T en la fila 2. Revisa la plantilla antes de rellenar la copia.');
@@ -33,6 +36,9 @@ export async function copiarPlantillaOperativa(pool,config,id,n,hojas,json,token
   // R:U permanecen como fórmulas de la plantilla. Se escriben únicamente datos de entrada.
   for(let start=1;start<len;start+=250)for(const [a,b]of [[0,17],[21,30]])requests.push({updateCells:{range:{sheetId:h.sheetId,startRowIndex:start,endRowIndex:Math.min(len,start+250),startColumnIndex:a,endColumnIndex:b},rows:filas.slice(start,start+250).map(r=>({values:r.slice(a,b).map(v=>({userEnteredValue:valor(v)}))})),fields:'userEnteredValue'}});
   if(h.gridProperties.rowCount>len)requests.push({repeatCell:{range:{sheetId:h.sheetId,startRowIndex:len,endRowIndex:h.gridProperties.rowCount,startColumnIndex:0,endColumnIndex:30},cell:{},fields:'userEnteredValue'}});
+  const cab=rs[0].values.map(v=>v.formattedValue);
+  const equipo=await editoresInventario(pool,id);
+  requests.push(...proteccionesConteo(h.sheetId,len,cab,equipo,hs[0].protectedRanges));
   await json('https://sheets.googleapis.com/v4/spreadsheets/'+archivo+':batchUpdate',{method:'POST',headers,body:JSON.stringify({requests})});
   await pool.execute("UPDATE ims_cm_drive_objeto SET estado='SUBIDO' WHERE cuenta=? AND clave=? AND drive_id=?",[config.cuenta,clave,archivo]);
  }

@@ -1,3 +1,4 @@
+import {autorizarAlcance,leerAlcance,cambiarAlcance,resumenVisible} from './alcance-inventario.mjs';
 import {avanceDetalle} from '../dominio/avance-detalle.mjs';
 import {validarNombreSede} from './nombre-inventario.mjs';
 import {completarABC} from '../mysql/abc.mjs';
@@ -80,7 +81,16 @@ async function transaccion(pool,p,fn){
  }
 }
 export {transaccion as transaccionOperativa};
+export async function consultarAlcance(pool,p,id){
+ return transaccion(pool,p,async c=>{
+  const n=await acceso(c,p,id,SUPER,true);
+  await autorizarAlcance(c,p,n);
+  const {pendientes,resumen}=await leerAlcance(c,id);
+  return {codigo:n.codigo_operativo,estado:n.estado,version:n.version,pendientes,resumen};
+ });
+}
 const CAMPOS={
+ alcance:['inventarioId','versionEsperada','accion','motivo','lineas'],
  retirar:['inventarioId','versionEsperada','codigo','motivo'],
  nota:['inventarioId','clienteId','lineaId','versionLinea','observacion','nuevaPosicion'],
  reiniciar:['inventarioId','versionEsperada','lineaId','versionLinea','motivo','desdeEtapa'],
@@ -115,6 +125,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   if(['crear','usuario'].includes(tipo))await ambito(c,p,s.sede,tipo==='usuario');
   else n=await acceso(c,p,s.inventarioId,['serie','hallazgo','nota'].includes(tipo)?null:SUPER,!['serie','hallazgo','nota'].includes(tipo),true);
   if(['serie','hallazgo','nota'].includes(tipo))exigir(n.perfiles.some(r=>r.cliente_id===s.clienteId&&Number(r.puede_contar)===1&&['SUPERVISOR','OPERADOR'].includes(r.rol)),'SIN_PERMISO','Cliente no autorizado para captura.');
+  if(tipo==='alcance')await autorizarAlcance(c,p,n);
   if(tipo==='ampliar'){
    exigir(legadoCentro&&p.centroHabilitado&&(await politicaConteo(c,p,n)).puedeAjustar,'SIN_PERMISO','Requiere líder o administrador asignado.');
    const [[accesoSede]]=await c.execute('SELECT sede FROM ims_cm_acceso WHERE actor_id=? AND sede=? FOR SHARE',[p.actorId,n.sede]);
@@ -145,7 +156,12 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   if(n&&!['serie','hallazgo','nota'].includes(tipo))mismaVersion(n,s);
   let antes=n?{estado:n.estado,version:n.version,borrador:!!n.borrador}:null;
   let result,persistir;
-  if(tipo==='crear'){
+  if(tipo==='alcance'){
+   exigir(!Number(n.borrador)&&['EN_PROCESO','EN_VALIDACION'].includes(n.estado),'INVENTARIO_NO_EDITABLE','Solo se modifica el alcance de inventarios abiertos.');
+   const a=await leerAlcance(c,n.id,true);
+   antes.resumen=a.resumen;
+   result={inventarioId:n.id,...cambiarAlcance(a,s,p),version:await nuevaVersion(c,n)};
+  }else if(tipo==='crear'){
    const codigo=texto(s.codigo,255,false);exigir(/^\d{6}_.+/.test(codigo),'SOLICITUD_INVALIDA','Usa el código literal AAMMDD_CLIENTE; la fecha se registra por separado.');
    const inicio=fecha(s.fechaInicio),programada=s.fechaProgramada?fecha(s.fechaProgramada):null;
    const responsable=texto(s.responsable??'',255);
@@ -312,10 +328,16 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
     SUM(CASE WHEN l.conteo_1 IS NOT NULL AND (x.depot IS NULL OR
      (CASE WHEN l.conteo_2 IS NULL OR l.conteo_final IS NULL OR l.conteo_1=l.conteo_2 THEN l.conteo_1 ELSE l.conteo_final END + COALESCE(x.ajuste,0))<>x.depot)
      THEN 1 ELSE 0 END) diferencias
-    FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id WHERE l.inventario_id=? AND TRIM(UPPER(x.categoria))<>'DIF_INV' AND TRIM(l.sku)<>''`,[n.id]);
-   const incompleto=Number(av.contadas)<Number(av.total)||Number(av.total)===0;
+    FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id WHERE l.inventario_id=? AND TRIM(UPPER(COALESCE(x.categoria,'')))<>'DIF_INV' AND TRIM(l.sku)<>''`,[n.id]);
+   const alcance=legadoCentro&&s.estado==='ENTREGADO'?await leerAlcance(c,n.id,true):null;
+   if(alcance){
+    exigir(alcance.resumen.original===Number(av.total)&&alcance.resumen.contadas===Number(av.contadas),'VERSION_DESACTUALIZADA','Revisa el alcance antes de entregar.');
+    exigir(!alcance.resumen.pendientes&&alcance.resumen.contadas>0,'INVENTARIO_NO_EDITABLE','Quedan '+alcance.resumen.pendientes+' líneas sin C1 ni exclusión autorizada. Completa el conteo o solicita revisión a Administración. Se requiere al menos una captura.');
+   }
+   const incompleto=Number(av.contadas)+(alcance?.excluidas.length||0)<Number(av.total)||Number(av.total)===0;
    if(s.estado==='ENTREGADO'){
     exigir(typeof s.confirmarIncompleto==='boolean');fecha(s.fechaEntrega);
+    if(alcance?.excluidas.length)exigir(s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','Revisa y confirma las '+alcance.excluidas.length+' exclusiones autorizadas antes de entregar. Se conservará el total original.');
     exigir((!incompleto&&!Number(av.diferencias))||s.confirmarDiferencias===true,'PREENTREGA_REQUERIDA','Líneas con diferencias: '+Number(av.diferencias||0)+'. Contadas: '+Number(av.contadas)+' de '+Number(av.total)+'. Las pendientes no son auditables. Cancelar deja el inventario en pre-entrega, fuera del consolidado de entregados. ¿Deseas marcarlo como ENTREGADO e incluirlo en el próximo consolidado con los datos actuales?');
     exigir(!incompleto||s.confirmarIncompleto,'CONFIRMACION_REQUERIDA','Solo se contaron '+Number(av.contadas)+' de '+Number(av.total)+' líneas. Las pendientes no son auditables. Marca la confirmación para entregar de todos modos.');evidenciaEntrega(s);
    }else exigir(s.confirmarIncompleto===undefined&&s.fechaEntrega===undefined);
@@ -326,7 +348,7 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
    if(legadoCentro&&s.estado==='ENTREGADO'&&claveCentro){const [[propio]]=await c.execute("SELECT o.archivo FROM ims_cm_origen_google o WHERE o.inventario_id=? AND EXISTS(SELECT 1 FROM ims_cm_auditoria a WHERE a.tipo='crear-inventario' AND JSON_UNQUOTE(JSON_EXTRACT(a.resultado,'$.inventarioId'))=o.inventario_id)",[n.id]);if(propio)await c.execute("INSERT INTO ims_cm_trabajo(id,actor_id,tipo,parametros,resultado) VALUES (?,?,'PLANILLA_GOOGLE',?,'{}')",[randomUUID(),p.actorId,JSON.stringify({inventarioId:n.id,actualizarPanelEntrega:true})]);}
    if(legadoCentro&&s.estado==='ENTREGADO')await entregarCronograma(c,{inventarioId:n.id,actorId:p.actorId,operacionId:s.operacionId});
    if(legadoCentro&&!cierre&&claveCentro){const [vs]=await c.execute('SELECT evento_id FROM ims_cm_vinculo WHERE inventario_id=?',[n.id]);for(const v of vs)await encolarCambioCalendario(c,v.evento_id,claveCentro);}
-   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?{...evidenciaEntrega(s),confirmarDiferencias:s.confirmarDiferencias===true,diferencias:Number(av.diferencias||0)}:{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
+   result={inventarioId:n.id,estado:s.estado,...(s.estado==='ENTREGADO'?{...evidenciaEntrega(s),...(alcance?{alcance:alcance.resumen,excluidas:alcance.excluidas}:{}),confirmarDiferencias:s.confirmarDiferencias===true,diferencias:Number(av.diferencias||0)}:{}),...(cierre||reapertura?{motivo:s.motivo.trim()}:{}),fechaEntrega:s.fechaEntrega??null,incompleto,contadas:Number(av.contadas),total:Number(av.total),publicacionKpi:false,version:await nuevaVersion(c,n)};
   }
   const salida={ok:true,operacionId:s.operacionId,...result};
   await c.execute('INSERT INTO ims_nat_evento(actor_id,operacion_id,tipo,inventario_id,payload_sha256,resultado,antes,despues) VALUES (?,?,?,?,?,?,?,?)',
@@ -411,10 +433,11 @@ export async function historialCapturas(pool,p,id,{clienteId,cursor='',tipo='ser
 
 export async function avanceOperacion(pool,p,id,detalle=false){return transaccion(pool,p,async c=>{const n=await acceso(c,p,id),politica=await politicaConteo(c,p,n);
  if(detalle){
-  const [filas]=await c.execute(`SELECT l.cliente_id,l.sku,l.conteo_1,d.posicion,x.categoria,x.depot FROM ims_op_linea l
+  const [filas]=await c.execute(`SELECT l.id,CAST(l.version AS CHAR) version,l.cliente_id,l.sku,l.conteo_1,l.conteo_2,l.conteo_final,d.posicion,x.categoria,x.depot,x.ajuste FROM ims_op_linea l
    JOIN ims_nat_perfil z ON z.inventario_id=l.inventario_id AND z.cliente_id=l.cliente_id AND z.actor_id=?
    JOIN ims_nat_linea x ON x.linea_id=l.id LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id WHERE l.inventario_id=?`,[p.actorId,id]);
-  return avanceDetalle(filas,politica.conteoCiego!==false);
+  const ciego=politica.conteoCiego!==false;
+  return {...avanceDetalle(filas,ciego),...await resumenVisible(c,id,filas,ciego)};
  }
  const [[config]]=await c.execute("SELECT resultado FROM ims_nat_evento WHERE inventario_id=? AND tipo='campos_fila' ORDER BY CAST(JSON_UNQUOTE(JSON_EXTRACT(resultado,'$.version')) AS UNSIGNED) DESC LIMIT 1",[id]);
  const [[a]]=await c.execute(`SELECT COUNT(*) lineas,SUM(l.conteo_1 IS NOT NULL) c1,SUM(l.conteo_2 IS NOT NULL) c2,SUM(l.conteo_final IS NOT NULL) c3,SUM(l.conteo_1 IS NULL) pendientesC1 FROM ims_op_linea l JOIN ims_nat_perfil p ON p.inventario_id=l.inventario_id AND p.cliente_id=l.cliente_id AND p.actor_id=? WHERE l.inventario_id=?`,[p.actorId,id]);return {inventarioId:id,estado:n.estado,borrador:!!n.borrador,versionCampos:String(n.version),camposFila:config?JSON.parse(config.resultado).campos:[],stockVisibleOperarios:[true,1,'1'].includes(n.mostrar_depot),puedeSupervisar:n.perfiles.every(x=>x.rol==='SUPERVISOR'),...politica,totales:Object.fromEntries(Object.entries(a).map(([k,v])=>[k,String(v||0)]))};});}

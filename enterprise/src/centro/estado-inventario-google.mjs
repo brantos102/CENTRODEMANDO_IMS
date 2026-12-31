@@ -1,13 +1,14 @@
 import {normalizar} from '../migracion/modelo.mjs';
 import {entregarCronograma} from './legado.mjs';
 
-export function evaluarEstadoGoogle(grupo, actual = 'EN_PROCESO') {
+export function evaluarEstadoGoogle(grupo, actual = 'EN_PROCESO', conflictos=0) {
  const origen = normalizar(grupo.estadoOrigen || '');
  if (actual === 'ENTREGADO') return {estadoDestino: actual, cambioEstado: false, entregaPendiente: null};
  if (origen !== 'ENTREGADO') {
   const destino = origen === 'ENVALIDACION' ? 'EN_VALIDACION' : ['ENPROCESO','ENCURSO','PENDIENTE','PROGRAMADO'].includes(origen) ? 'EN_PROCESO' : actual;
   return {estadoDestino: destino, cambioEstado: destino !== actual, entregaPendiente: null};
  }
+ if(conflictos)return {estadoDestino:actual,cambioEstado:false,entregaPendiente:'CONFLICTOS_GOOGLE_PENDIENTES'};
  if (grupo.fechaFin && grupo.fechaFin < grupo.fechaInicio) {
   return {estadoDestino: actual, cambioEstado: false, entregaPendiente: 'FECHA_ENTREGA_PENDIENTE'};
  }
@@ -29,6 +30,13 @@ export async function guardarEstadoGoogle(c, p, grupo, revision, inventarioId, o
  const [[decision]]=await c.execute("SELECT operacion_id FROM ims_nat_evento WHERE inventario_id=? AND tipo='estado' LIMIT 1",[inventarioId]);
  if(decision&&!panelProduccion)return {estadoDestino:revision.estadoActual||'EN_PROCESO',cambioEstado:false,entregaPendiente:null,decisionOperativaConservada:true};
  const cambio = evaluarEstadoGoogle(grupo, revision.estadoActual || 'EN_PROCESO', revision.conflictos?.length || 0);
+ if(cambio.cambioEstado&&cambio.estadoDestino==='ENTREGADO'){
+  const pendiente=entregaPendiente=>({estadoDestino:revision.estadoActual||'EN_PROCESO',cambioEstado:false,entregaPendiente});
+  // El panel no incluye el detalle de líneas. Esperar a la conciliación de la hoja.
+  if(panelProduccion)return pendiente('CONCILIACION_GOOGLE_PENDIENTE');
+  const [[base]]=await c.execute("SELECT COUNT(*) total,COUNT(l.conteo_1) contadas FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id WHERE l.inventario_id=? AND TRIM(l.sku)<>'' AND TRIM(UPPER(COALESCE(x.categoria,'')))<>'DIF_INV'",[inventarioId]);
+  if(!Number(base.total)||Number(base.total)!==Number(base.contadas))return pendiente('ENTREGA_REQUIERE_REVISION_IMS');
+ }
  const fechaAnterior=anterior?.fecha_fin instanceof Date?anterior.fecha_fin.toISOString().slice(0,10):anterior?.fecha_fin;
  if (cambio.cambioEstado || (revision.estadoActual === 'ENTREGADO' && grupo.fechaFin && grupo.fechaFin >= grupo.fechaInicio && fechaAnterior!==grupo.fechaFin)) {
   await c.execute('UPDATE ims_op_inventario SET estado=? WHERE id=?', [cambio.estadoDestino, inventarioId]);

@@ -1,3 +1,4 @@
+import {gestionarAlcance} from './alcance.mjs';
 import {abrirAvance} from './avance-detalle.mjs';
 import {memoriaVista} from './presentacion-conteo.mjs';
 import {icono} from './iconos.mjs';
@@ -158,6 +159,7 @@ function rotuloModo(visible){
 }
 function mostrarModo(r){
  if(r.inventarioId!==inv?.id)return;
+ $('ims-alcance').hidden=r.puedeExcluir!==true||modulosUI.gestion===false;
  ojoModo.hidden=r.puedeConfigurarCantidades!==true||modulosUI.gestion===false;
  rotuloModo(r.stockVisibleOperarios);
 }
@@ -321,6 +323,7 @@ async function revisarRuta(){
  }catch(e){if(vigente())box.textContent=e.message;}
 }
 
+$('ims-alcance').onclick=()=>{if(inv)void gestionarAlcance(inv.id,api);};
 $('ims-detalle-avance').onclick=()=>{
  if(!inv)return;
  const id=inv.id;

@@ -143,14 +143,18 @@ test('entrega sin fecha conserva la ausencia y una lectura posterior completa la
  const [[e]]=await pool.execute('SELECT e.estado,e.fecha_fin FROM ims_cm_evento e JOIN ims_cm_vinculo v ON v.evento_id=e.id WHERE v.inventario_id=?',[id]);assert.equal(e.estado,'Entregado');assert.equal(e.fecha_fin,'2026-11-20');
 });
 
-test('entrega con diferencia conserva el conteo local y consolida sus KPI y conserva la incidencia para auditoría',async t=>{
+test('una diferencia conserva el conteo local y bloquea la publicación automática',async t=>{
  const {consolidarCentro}=await import('../../src/centro/reportes.mjs');
  const f=await base(t,[{c1:'10'}]);await guardarConteo({pool:runtime,principal:{actorId:f.actor},soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,lineaId:f.lineas[0].id,versionEsperada:'0',etapa:1,cantidad:'9'}});
  f.g.estadoOrigen='Entregado';f.g.fechaFin='2026-11-19';const p=await plan(f,f.g);assert.equal(p.grupos[0].conflictos,1);
  await aplicarDeltaGoogle(runtime,{actorId:f.actor},clave,{planId:p.planId,grupos:[f.g.id],operacionId:randomUUID()});
  const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[0].id]);assert.equal(l.conteo_1,'9.000000000');
- const r=await consolidarCentro(runtime,{actorId:f.actor},{operacionId:randomUUID(),publicar:true});assert.ok(r.incidencias.some(i=>i.inventarioId===f.id&&i.motivo==='CONFLICTOS_GOOGLE_PENDIENTES'));
- const [pub]=await pool.execute('SELECT inventario_id FROM ims_cm_publicacion WHERE inventario_id=?',[f.id]);assert.equal(pub.length,1);const [[aud]]=await pool.execute('SELECT resultado FROM ims_cm_publicacion WHERE inventario_id=?',[f.id]);assert.equal(JSON.parse(aud.resultado).auditoria.conflictosGoogle,1);
+ const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);
+ assert.equal(i.estado,'EN_PROCESO');
+ const [[o]]=await pool.execute('SELECT conflictos FROM ims_cm_origen_google WHERE inventario_id=?',[f.id]);
+ assert.equal(Number(o.conflictos),1);
+ await consolidarCentro(runtime,{actorId:f.actor},{operacionId:randomUUID(),publicar:true});
+ const [pub]=await pool.execute('SELECT inventario_id FROM ims_cm_publicacion WHERE inventario_id=?',[f.id]);assert.equal(pub.length,0);
 });
 
 test('actualización completa se recupera tras reiniciar y sincroniza entrega, cronograma y métricas una sola vez',async t=>{
@@ -184,7 +188,7 @@ test('actualización completa se recupera tras reiniciar y sincroniza entrega, c
  assert.equal(actual,null);assert.deepEqual(pasosManual,['GOOGLE_APLICAR','PUBLICACION']);
 });
 
-test('consulta ligera refleja la entrega del panel sin exigir incorporación de capturas',async t=>{
+test('consulta ligera mantiene el inventario abierto hasta conciliar el detalle',async t=>{
  const {refrescarGoogle}=await import('../../src/centro/refresco-google.mjs');
  const {consultarCentro}=await import('../../src/centro/servicio.mjs');
  const f=await base(t,[{c1:'10'}]);const cab=Array(20).fill({});for(const [i,v]of [[4,'CLIENTE'],[11,'FECHA'],[12,'ESTADO']])cab[i]=cell(v);
@@ -197,7 +201,7 @@ test('consulta ligera refleja la entrega del panel sin exigir incorporación de 
  const opciones={anio:'2026',cliente:async()=>({panel:async()=>panel,centro:async()=>({cronograma,usuarios:[]})})};
  const r=await refrescarGoogle(runtime,{actorId:f.actor},clave,randomUUID(),opciones);
  assert.equal(r.requiereInventarios,true);assert.equal(r.capturasModificadas,false);
- const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(i.estado,'ENTREGADO');assert.equal(r.estadosActualizados,1);
+ const [[i]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(i.estado,'EN_PROCESO');assert.equal(r.estadosActualizados,0);assert.ok(r.incidencias.some(x=>x.codigo==='CONFLICTOS_GOOGLE_PENDIENTES'));
  assert.deepEqual((await pool.execute('SELECT id,conteo_1,conteo_2,conteo_final,version FROM ims_op_linea WHERE inventario_id=?',[f.id]))[0],antes);
  assert.equal((await pool.execute('SELECT conflictos FROM ims_cm_origen_google WHERE inventario_id=?',[f.id]))[0][0].conflictos,4);
  const [[version]]=await pool.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[f.id]);
@@ -212,9 +216,9 @@ test('entrega automática con diferencias conserva las capturas locales y no rel
  await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,lineaId:f.lineas[0].id,versionEsperada:'0',etapa:1,cantidad:'9'}});
  f.g.estadoOrigen='Entregado';f.g.fechaFin='2026-11-19';const pl=await plan(f,f.g);
  const r=await aplicarDeltaGoogle(runtime,p,clave,{planId:pl.planId,grupos:[f.g.id],operacionId:randomUUID(),automatico:true});
- assert.equal(r.estadosActualizados,1);assert.equal(r.capturasAgregadas,0);assert.ok(r.incidencias.some(i=>i.motivo==='CONFLICTOS_GOOGLE_PENDIENTES'));
+ assert.equal(r.estadosActualizados,0);assert.equal(r.capturasAgregadas,0);assert.ok(r.incidencias.some(i=>i.motivo==='CONFLICTOS_GOOGLE_PENDIENTES'));
  for(const [i,esperado]of [[0,'9.000000000'],[1,null]]){const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[i].id]);assert.equal(l.conteo_1,esperado);}
- const [[inv]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(inv.estado,'ENTREGADO');
+ const [[inv]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(inv.estado,'EN_PROCESO');
 });
 
 test('cliente nuevo no incluido en equivalencias conserva su nombre exacto',async t=>{
@@ -224,9 +228,13 @@ test('cliente nuevo no incluido en equivalencias conserva su nombre exacto',asyn
  const [clientes]=await pool.execute('SELECT c.nombre FROM ims_op_cliente c JOIN ims_op_inventario_cliente ic ON ic.cliente_id=c.id WHERE ic.inventario_id=?',[r.gruposAplicados[0].inventarioId]);assert.deepEqual(clientes.map(c=>c.nombre),[nombre]);assert.equal((await aplicarDeltaGoogle(runtime,{actorId:f.actor},clave,req)).repetida,true);
 });
 
-test('entrega directa con pendientes y reapertura motivada prevalecen sobre el estado posterior de Google',async t=>{
- const {ejecutarOperacion}=await import('../../src/mysql/operacion-nativa.mjs');const f=await base(t,[{c1:null}]),p={actorId:f.actor};let [[n]]=await pool.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[f.id]);
- const r=await ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',legadoCentro:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada:String(n.version),estado:'ENTREGADO',fechaEntrega:'2026-12-03',confirmarIncompleto:true,justificacionEntrega:'Entrega operativa con novedades administrativas'}});assert.equal(r.estado,'ENTREGADO');
+test('entrega con exclusión autorizada y reapertura motivada prevalecen sobre el estado posterior de Google',async t=>{
+ const {ejecutarOperacion}=await import('../../src/mysql/operacion-nativa.mjs');const f=await base(t,[{c1:null},{c1:null}]),p={actorId:f.actor,centroHabilitado:true};let [[n]]=await pool.execute('SELECT version FROM ims_nat_inventario WHERE inventario_id=?',[f.id]);
+ const entregar=versionEsperada=>ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',legadoCentro:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada,estado:'ENTREGADO',fechaEntrega:'2026-12-03',confirmarIncompleto:true,confirmarDiferencias:true,justificacionEntrega:'Entrega operativa con revisión del alcance'}});
+ await guardarConteo({pool:runtime,principal:p,soloNativos:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,lineaId:f.lineas[1].id,versionEsperada:'0',etapa:1,cantidad:'10'}});
+ await assert.rejects(entregar(String(n.version)),e=>e.codigo==='INVENTARIO_NO_EDITABLE');
+ const adm=await ejecutarOperacion({pool:runtime,principal:p,tipo:'alcance',legadoCentro:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada:String(n.version),accion:'excluir',motivo:'Pasillo cerrado por mantenimiento',lineas:[{id:f.lineas[0].id,version:'0'}]}});
+ const r=await entregar(adm.version);assert.equal(r.estado,'ENTREGADO');assert.equal(r.alcance.excluidas,1);assert.equal(r.excluidas[0].id,f.lineas[0].id);
  await ejecutarOperacion({pool:runtime,principal:p,tipo:'estado',legadoCentro:true,solicitud:{operacionId:randomUUID(),inventarioId:f.id,versionEsperada:r.version,estado:'EN_PROCESO',motivo:'Revisión posterior decidida por el líder'}});
  f.g.estadoOrigen='Entregado';f.g.fechaFin='2026-12-03';const planificado=await plan(f,f.g);await aplicarDeltaGoogle(runtime,p,clave,{planId:planificado.planId,grupos:[f.g.id],operacionId:randomUUID()});const [[actual]]=await pool.execute('SELECT estado FROM ims_op_inventario WHERE id=?',[f.id]);assert.equal(actual.estado,'EN_PROCESO');const [[l]]=await pool.execute('SELECT conteo_1 FROM ims_op_linea WHERE id=?',[f.lineas[0].id]);assert.equal(l.conteo_1,null);
 });

@@ -410,3 +410,14 @@ dialog.ims-revision-stock .ims-stock-detalle:has(tfoot) :is(th,td):first-child{w
  #avance-detallado article{gap:10px;padding:9px}
  #avance-detallado b{width:86px;font-size:14px}
 }
+#alcance-ims{width:min(94vw,760px);max-height:90dvh;overflow:auto;box-sizing:border-box;border:0;border-radius:16px;background:white;color:#15305a;padding:20px;font:14px/1.5 system-ui}
+#alcance-ims::backdrop{background:#13284999}
+#alcance-ims button{padding:9px 12px;border:0;border-radius:8px;background:#174eb1;color:white;margin:4px}
+#alcance-ims button:disabled{opacity:.55}
+#alcance-ims>button{float:right}
+#alcance-ims :is(input:not([type=checkbox]),textarea,select){padding:9px;margin:4px 0;border:1px solid #aabad4;background:white;color:#152d50;max-width:100%}
+#alcance-ims textarea{width:100%;box-sizing:border-box;display:block}
+#alcance-ims .alcance-lista{overflow:auto;max-height:34dvh;margin:10px 0;border-block:1px solid #ccd9ed}
+#alcance-ims label{display:block;padding:7px;cursor:pointer;color:#142d58}
+#alcance-ims label:nth-child(even){background:#f1f6ff}
+#alcance-ims input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:10px}
