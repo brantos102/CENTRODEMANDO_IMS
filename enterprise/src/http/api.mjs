@@ -62,6 +62,11 @@ function json(res,status,body){
     'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});
   res.end(JSON.stringify(body));
 }
+// Alcance envía hasta 1000 pares UUID/versión en una sola decisión auditada.
+export function leerOperacion(req,tipo){
+  return leerJson(req,tipo==='alcance'?96*1024:undefined);
+}
+
 function leerJson(req,limite=16384){
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))
     return Promise.reject(new ErrorAuth('FORMATO_INVALIDO','Envía JSON.',415));
@@ -346,7 +351,7 @@ export function crearApi({altaERP=null,pool,publicUrl,soloLectura=false,operacio
         if(req.method==='POST'&&op){
           if(!tokensIguales(req.headers['x-ims-csrf'],principal.csrf))throw new ErrorAuth('CSRF_INVALIDO','Consulta tu sesión.',403);
           if(url.search)throw new ErrorAuth('SOLICITUD_INVALIDA','Parámetros inválidos.',400);
-          return json(res,200,await ejecutarOperacion({pool,principal,tipo:op[1],obtenerVista:(actor,id)=>gestorERP?.paraCrear(actor,id),solicitud:await leerJson(req),legadoCentro:centroHabilitado,claveCentro}));
+          return json(res,200,await ejecutarOperacion({pool,principal,tipo:op[1],obtenerVista:(actor,id)=>gestorERP?.paraCrear(actor,id),solicitud:await leerOperacion(req,op[1]),legadoCentro:centroHabilitado,claveCentro}));
         }
         if(req.method==='POST'&&url.pathname==='/api/operacion/serie/consultar'){
           const body=await leerJson(req);
