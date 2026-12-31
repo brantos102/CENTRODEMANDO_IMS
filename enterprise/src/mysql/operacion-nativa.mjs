@@ -158,7 +158,12 @@ export async function ejecutarOperacion({pool,principal:p,tipo,solicitud:s,obten
   let result,persistir;
   if(tipo==='alcance'){
    exigir(!Number(n.borrador)&&['EN_PROCESO','EN_VALIDACION'].includes(n.estado),'INVENTARIO_NO_EDITABLE','Solo se modifica el alcance de inventarios abiertos.');
-   const a=await leerAlcance(c,n.id,true);
+   const a=await leerAlcance(c,n.id,true).catch(e=>{
+    if(e instanceof ErrorConteo)throw e;
+    const codigo=Number.isInteger(e.errno)?e.errno:'INTERNO';
+    console.error('IMS_ALCANCE_LECTURA',codigo);
+    throw e;
+   });
    antes.resumen=a.resumen;
    result={inventarioId:n.id,...cambiarAlcance(a,s,p),version:await nuevaVersion(c,n)};
   }else if(tipo==='crear'){

@@ -12,7 +12,7 @@ export async function leerAlcance(c,id,bloquear=false){
  FROM ims_op_linea l JOIN ims_nat_linea x ON x.linea_id=l.id
  JOIN ims_op_cliente cl ON cl.id=l.cliente_id LEFT JOIN ims_op_detalle_linea d ON d.linea_id=l.id
  WHERE l.inventario_id=? AND TRIM(l.sku)<>'' AND TRIM(UPPER(COALESCE(x.categoria,'')))<>'DIF_INV'
- ORDER BY x.numero,l.id`+(bloquear?' FOR UPDATE':''),[id]);
+ ORDER BY x.numero,l.id`+(bloquear?' FOR UPDATE OF l,x FOR SHARE OF cl,d':''),[id]);
  return calcularAlcance(filas,await exclusionesVigentes(c,id,bloquear));
 }
 async function exclusionesVigentes(c,id,bloquear){

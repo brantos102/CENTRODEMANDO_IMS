@@ -317,7 +317,7 @@ def main():
                 validar_centro(datos,args.revision)
             else:
                 operacion.grants(erp_extras=operacion.ERP_TABLES if args.erp_creacion else ())
-            if args.actualizar_conteo and previa in ('a53c23aa4ceafd980004a96e6690e16a52f37df5', '9ec7b071af55d8e3df5840bbd85f6e7d34dc8d60', '79f70751c81cceb21d6c725afaf87680417db96f', '9702a52c87b126847514dfc8c76157fd8ec4827a', 'b36c488c4e3431a0cb359ac5c8121d4371e064a4', '957ae48f3ba3eda28a3fe1ad24a7ac9d3d65c122', '0053cdb47f40b1cdf6e29748cc54ae268af5d176', 'a3099b5ecde97c3953583ee3822ed0e3471e6d8b', 'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef'):
+            if args.actualizar_conteo and previa in ('a53c23aa4ceafd980004a96e6690e16a52f37df5', '8b37da048a81abedbd301cbe02fdaac2cacfa4a2', '9ec7b071af55d8e3df5840bbd85f6e7d34dc8d60', '79f70751c81cceb21d6c725afaf87680417db96f', '9702a52c87b126847514dfc8c76157fd8ec4827a', 'b36c488c4e3431a0cb359ac5c8121d4371e064a4', '957ae48f3ba3eda28a3fe1ad24a7ac9d3d65c122', '0053cdb47f40b1cdf6e29748cc54ae268af5d176', 'a3099b5ecde97c3953583ee3822ed0e3471e6d8b', 'bd5b17c2423e5df0bede5fae7104870000936941', 'a6d25b06be6d37ba3b411a8de053552c9a98d7a2', 'e1e02e473b63f88a6124f10e24dce3618a8310ef'):
                 def solo_consultar_triggers(sql):
                     exigir(sql.startswith("SELECT ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,HEX(ACTION_STATEMENT) FROM information_schema.TRIGGERS WHERE ") and ';' not in sql.rstrip(';'),
                            'Esta actualización ERP no permite modificar protecciones SQL.')

@@ -27,7 +27,7 @@ test('administración asignada, versión, auditoría e idempotencia',async()=>{
  if(q.includes('COUNT(*) AS n'))return [[{n:1}]];
  if(q.includes('SELECT 1 ok'))return [[{ok:1}]];
  if(q.includes('SELECT tipo,payload'))return [evento?[evento]:[]];
- if(q.includes('SELECT l.id,x.numero'))return [[f,cero]];
+ if(q.includes('SELECT l.id,x.numero')){assert.match(q,/FOR UPDATE OF l,x FOR SHARE OF cl,d$/);return [[f,cero]];}
  if(q.includes('INSERT INTO ims_nat_evento'))evento={tipo:args[2],payload_sha256:args[4],resultado:args[5]};
  return [[]];
  }};
